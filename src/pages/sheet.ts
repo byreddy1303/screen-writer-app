@@ -101,7 +101,7 @@ let desk: Desk | null = null, bar: DeskBar | null = null, opening: Promise<Desk>
  * blank one as wide as the pane), whether each slide's notes choose that for
  * themselves, and whether the notes have the window to themselves.
  */
-let part = 0.5, mag = 1, auto = true, alone = false
+let part = 0.5, mag = 1, auto = true, /** The note slide that was asked to be shown top to bottom. */ whole = '', alone = false
 const paired = () => document.body.classList.contains('pair')
 /** What lies on the desk itself. With notes open beside it, their slides are over there instead. */
 const laid = () => (paired() ? doc.slides() : doc.order)
@@ -116,6 +116,9 @@ const reader: Reader = {
     // It may have grown to the left or upwards. Whatever is on it should stay where it is in the window.
     const at = elOf(k).querySelector('.origin')?.getBoundingClientRect(), box = elOf(k).parentElement === stage ? window : beside
     size(doc.page(k))
+    // Notes that spread sideways stay in sight as a whole, as long as they can be read. Never in the middle of a stroke.
+    const p = doc.page(k), to = Math.max(0.6, p.own.w / p.w)
+    if (auto && paired() && w?.mode === 'browse' && !desk?.hauling && (to < mag - 0.01 || (to > mag + 0.01 && whole !== k))) { const was = zoomOf(k); mag = Math.min(1, to); zoomPane(was) }
     const n = elOf(k).querySelector('.origin')?.getBoundingClientRect()
     if (at && n) box.scrollBy({ left: n.left - at.left, top: n.top - at.top, behavior: 'instant' })
     w?.relayout()
@@ -132,7 +135,7 @@ const notes = () => (opening ??= Promise.all([import('../notes/desk'), import('.
     zoom(k) {
       const key = desk!.target(), p = doc.page(key), was = zoomOf(key)
       if (!paired()) { if (k === 'fit' || k === 'all') { custom = false; refit() } else { custom = true; setZoom(zoom * k) } return }
-      auto = k === 'fit' || k === 'all'
+      auto = k === 'fit' || k === 'all'; whole = k === 'all' ? key : ''
       if (k === 'fit') mag = p.own.w / p.w
       else if (k === 'all') { const z = Math.min((wide() - 44) / p.w, (innerHeight - beside.getBoundingClientRect().top - 78) / p.h); mag = z / ((wide() - 44) / p.own.w) } else mag = Math.max(0.15, Math.min(6, mag * k))
       zoomPane(was)
@@ -192,7 +195,7 @@ function sync() {
     size(doc.page(k)); if (shut) hide(doc.page(k)); else void show(doc.page(k))
   })
   // Come to another slide, notes that have spread sideways are all shown at once, as far as they can still be read.
-  if (auto && fresh.length) { mag = Math.max(0.6, Math.min(1, ...want.filter(k => !strip(k)).map(k => { const p = doc.page(k); return p.own.w / p.w }))); for (const k of want) size(doc.page(k)) }
+  if (auto && fresh.length) { whole = ''; mag = Math.max(0.6, Math.min(1, ...want.filter(k => !strip(k)).map(k => { const p = doc.page(k); return p.own.w / p.w }))); for (const k of want) size(doc.page(k)) }
   let end = stack.querySelector<HTMLElement>(':scope > .another')
   if (!end) end = h('button', { type: 'button', class: 'another', html: I.plus, onclick: () => { const k = d.addSlide(); elOf(k).scrollIntoView({ block: 'nearest', behavior: 'smooth' }) } }, 'Another note slide')
   stack.append(end); bar?.pins(); bar?.look()

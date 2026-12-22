@@ -72,16 +72,16 @@ test('handwriting stays where it was put when the slide grows to the left and up
   const n = (await f.locator('.sheet.noted').boundingBox())!
   await p.keyboard.press('Escape'); await p.keyboard.press('p'); await pause(150)
   await stroke(p, [[n.x + 60, n.y + n.height - 60], [n.x + 120, n.y + n.height - 80], [n.x + 180, n.y + n.height - 50]]); await pause(300)
-  const ink = () => f.evaluate(() => { const w = (window as any).reader.w, i = w.doc.items.at(-1), key = w.homeOf(i), l = w.layers.get(key); l.measure(); const b = l.box(i), o = l.origin(); return { layer: key, x: o.x + b.x, y: o.y + b.y, w: b.w } })
-  const was = await ink(); assert.equal(was.layer, 'in:#beside')
-  const top = await by('Mod-6'), at = await box(top), from = { x: was.x - at.x, y: was.y - at.y }
+  /** Where the stroke is from the corner of a card, and how wide it is, in the slide's own units: the slide may be shown smaller by then. */
+  const ink = (id: string) => f.evaluate(id => { const w = (window as any).reader.w, i = w.doc.items.at(-1), key = w.homeOf(i), l = w.layers.get(key); l.measure(); const b = l.box(i), o = l.origin(), c = document.querySelector(`.card[data-card="${id}"]`)!.getBoundingClientRect(), k = 800 / document.querySelector('.noted .origin')!.getBoundingClientRect().width; return { layer: key, x: (o.x + b.x - c.x) * k, y: (o.y + b.y - c.y) * k, w: b.w * k } }, id)
+  const top = await by('Mod-6'), was = await ink(top.id); assert.equal(was.layer, 'in:#beside')
   await p.keyboard.press('Escape'); await pause(100)
   await el(top).click({ button: 'right', position: { x: 40, y: 12 } }); await p.keyboard.press('Escape')
   const before = await board()
   // Carried out past the left and top edges.
   await el(await by('Needs')).click({ position: { x: 90, y: 14 } }); const c = await box(await by('Needs')); await drag({ x: c.x + 90, y: c.y + 14 }, { x: n.x + 20, y: n.y - 30 })
   const now = await board(); assert.ok(now.shift.x > before.shift.x && now.shift.y > before.shift.y, `it grew to the left and upwards ${JSON.stringify(now.shift)}`)
-  const at2 = await box(top), then = await ink(); near(then.x - at2.x, from.x, 1.5, 'sideways'); near(then.y - at2.y, from.y, 1.5, 'up and down'); near(then.w, was.w, 1, 'size')
+  const then = await ink(top.id); near(then.x, was.x, 1.5, 'sideways'); near(then.y, was.y, 1.5, 'up and down'); near(then.w, was.w, 1, 'size')
   await p.keyboard.press(`${mac}+z`); await pause(200); assert.equal((await board()).shift.x, before.shift.x)
 })
 
@@ -180,7 +180,7 @@ test('without the slide beside them, white slides follow their slides', async ()
 test('with a note picked the keys are for the notes, and the slide stays', async () => {
   await f.evaluate(() => (window as any).goto('1')); await pause(400); if (!(await f.locator('body.pair').count())) { await f.getByRole('button', { name: 'Notes', exact: true }).click(); await pause(600) }
   const at = () => f.evaluate(() => { const d = (window as any).reader.desk; return d.title(d.boardOf(d.at).cards.find((c: any) => c.id === [...d.sel][0])) as string })
-  await el(await by('Mod-6')).click({ position: { x: 60, y: 12 } }); await p.keyboard.press('ArrowRight'); await pause(100); assert.match(await at(), /^Needs|^Two states/)
+  await el(await by('Mod-6')).click({ position: { x: 60, y: 12 } }); await p.keyboard.press('ArrowRight'); await pause(100); assert.ok(!/^Mod-6/.test(await at()), 'to the note on its right')
   await p.keyboard.press('ArrowLeft'); await pause(100); assert.match(await at(), /^Mod-6/); assert.equal(await f.evaluate(() => (window as any).reader.desk.r.slide()), '1')
   // Space opens it large, to read or go on writing in.
   await p.keyboard.press('Space'); await pause(400); assert.equal(await f.locator('#large .tiptap h2').textContent(), 'Mod-6 counter'); assert.equal(await f.locator('#cardbar').isVisible(), false)

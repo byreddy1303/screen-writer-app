@@ -563,7 +563,8 @@ export class Desk implements Hand {
     const ok = stop(false), no = stop(true), esc = (k: KeyboardEvent) => { if (k.key === 'Escape') { k.preventDefault(); k.stopPropagation(); no(last) } }
     addEventListener('pointermove', go, true); addEventListener('pointerup', ok, true); addEventListener('pointercancel', no, true); addEventListener('keydown', esc, true)
   }
-  private hauling = false
+  /** Notes are being dragged. */
+  hauling = false
   private edging(e: { clientX: number; clientY: number }) {
     if (!this.hauling) return false
     const pane = document.getElementById('beside'), r = pane && this.r.paired() ? pane.getBoundingClientRect() : new DOMRect(0, 46, innerWidth, innerHeight - 46), by = (v: number, lo: number, hi: number) => (v < lo + 34 ? -Math.ceil((lo + 34 - v) / 4) : v > hi - 34 ? Math.ceil((v - hi + 34) / 4) : 0)
