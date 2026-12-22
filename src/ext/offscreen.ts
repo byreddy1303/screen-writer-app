@@ -1,5 +1,5 @@
 import { blobOf, drawInk, fitScale, html, judge, picturePdf, stitch, type Shot } from '../export/compose'
-import { bring, Doc, isPdf, keepPdf } from '../pages/document'
+import { asInTab, bring, Doc, isPdf, keepPdf } from '../pages/document'
 import { fileName, loadInk, saveInk } from '../platform/library'
 import type { CaptureSpec, Reply, ToComposer } from './messages'
 
@@ -27,10 +27,11 @@ async function deck(m: Extract<ToComposer, { type: 'deck' }>) {
   if (!isPdf(bytes)) throw new Error(`The site sent something that isn’t a PDF. ${own}`)
   const doc = await Doc.open(await keepPdf(bytes, m.title, { within: m.within }))
   try {
-    const have = (await loadInk(doc.meta.id))?.items ?? [], { add } = await bring(doc, have, m.from), items = [...have, ...add]
-    await saveInk(doc.meta, items)
-    const keys = m.only ? doc.written(items) : doc.order
-    if (!keys.length) throw new Error('You haven’t written on any slide yet.')
+    // The library's own copy keeps up as well, but keeps anything done to these marks there.
+    const have = (await loadInk(doc.meta.id))?.items ?? [], { add, gone } = await bring(doc, have, m.from), was = new Set(gone), kept = [...have.filter(i => !was.has(i)), ...add]
+    await saveInk(doc.meta, kept)
+    const { items, keys: all } = await asInTab(doc, kept, m.from), wrote = new Set(doc.written(items)), keys = m.only ? all.filter(k => wrote.has(k)) : all
+    if (!keys.length) throw new Error(m.only ? 'You haven’t written on any slide yet.' : 'Every slide is marked to be left out. Press X on one to put it back.')
     const pdf = await doc.toPdf(items, keys)
     return { url: URL.createObjectURL(new Blob([pdf as BlobPart], { type: 'application/pdf' })), file: fileName(m.only ? `${m.title} my notes` : m.title, 'pdf'), pages: keys.length }
   } finally { doc.close() }

@@ -4,7 +4,7 @@ import { dressPlainly } from '../app/ui'
 import { paint } from '../core/paint'
 import type { PenKind } from '../core/types'
 import { files, inExtension, kv } from '../platform/kv'
-import { fileName, inkKey, list, pageOf, putMeta, remove, restore, type Meta } from '../platform/library'
+import { dated, fileName, inkKey, list, pageOf, putMeta, remove, restore, type Meta } from '../platform/library'
 import { combine, keepPdf } from './document'
 import { drawPaper, PAPERS } from './paper'
 
@@ -158,7 +158,7 @@ $('export').onclick = async () => {
   try {
     const a = document.createElement('a')
     a.href = URL.createObjectURL(new Blob([(await fullCopy()) as BlobPart], { type: 'application/zip' }))
-    a.download = fileName('Screen Writer', 'kalam'); a.click(); toast('Saved in Downloads, with your PDFs inside.')
+    a.download = fileName(dated('Screen Writer'), 'kalam'); a.click(); toast('Saved in Downloads, with your PDFs inside.')
   } catch (e) { toast((e as Error).message) }
 }
 

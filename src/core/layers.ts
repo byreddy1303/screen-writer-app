@@ -1,7 +1,7 @@
 import { find, homesOf, locate, OURS, restless, thingOf, viewOf } from './anchor'
 import { above, meet, rectOf, stackAt, windowOf } from './frames'
 import { bounds, overlaps, union } from './geometry'
-import { atNight, colourCoat, isMarker, onMarker, paint, path2d, whiteCoat } from './paint'
+import { atNight, colourCoat, isMarker, onMarker, paint, path2d, washOf, whiteCoat } from './paint'
 import type { Cover, Item, LayerKey, Pt, Rect, Stroke } from './types'
 
 /** Highest z-index a page can use; the toolbar sits here and ink just below. */
@@ -23,8 +23,12 @@ const div = (css: string) => { const d = document.createElement('div'); d.style.
  */
 export type Kind = 'glow' | 'hl' | 'ink'
 export const BLEND: Record<Kind, 'difference' | 'multiply' | 'normal'> = { glow: 'difference', hl: 'multiply', ink: 'normal' }
-/** What the writer can tell a layer: whether an item lies on something dark now, and whether the paper itself has gone dark for the night. */
-export interface Sight { lit(i: Item): boolean; night(): boolean }
+/**
+ * What the writer can tell a layer: whether an item lies on something dark now,
+ * whether the paper itself has gone dark for the night, and whether there is no
+ * paper at all, only other apps showing through.
+ */
+export interface Sight { lit(i: Item): boolean; night(): boolean; glass(): boolean }
 
 export interface Tf { s: number; dx: number; dy: number; clip?: Rect }
 export const STILL: Tf = { s: 1, dx: 0, dy: 0 }
@@ -290,7 +294,8 @@ export class Layer {
     if (item.type === 'cover' || !overlaps(this.box(item), this.tile)) return
     if (isMarker(item) && this.outgrown(item)) return this.redraw()
     if (!isMarker(item)) { const now = this.sight.night() && this.sight.lit(item) ? atNight(item) : item; this.put('ink', item, c => paint(c, now), onMarker(now)) }
-    else if (!this.sight.lit(item)) this.put('hl', item, c => paint(c, item))
+    // Nothing can be blended with another app, so there the colour is pure and the whole sheet is see-through.
+    else if (!this.sight.lit(item)) this.put('hl', item, c => { c.fillStyle = this.sight.glass() ? item.color : washOf(item, false); c.fill(path2d(item)) })
     else {
       this.put('glow', item, c => { c.fillStyle = '#fff'; c.fill(path2d(item)) })
       this.put('hl', item, c => colourCoat(c, item))

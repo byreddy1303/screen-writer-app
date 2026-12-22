@@ -3,7 +3,7 @@ import { dress } from '../app/ui'
 import { luminance } from '../core/paint'
 import { Writer, type Env } from '../core/writer'
 import { blobOf, html, picturePdf, type Placed } from '../export/compose'
-import { fileName, loadPrefs, savePrefs, watchPrefs } from '../platform/library'
+import { dated, fileName, loadPrefs, savePrefs, watchPrefs } from '../platform/library'
 import type { Bridge } from './bridge'
 
 declare global { interface Window { mac: Bridge; writer: Writer } }
@@ -42,7 +42,7 @@ const env: Env = {
       const c = await picture(w, true)
       out = id === 'pdf' ? await picturePdf(c, 'Screen', '') : await blobOf(c)
     }
-    await mac.save(fileName('Screen', id), await bytes(out))
+    await mac.save(fileName(dated('Screen'), id), await bytes(out))
     return 'Saved in Downloads.'
   },
   menu: [
@@ -52,6 +52,8 @@ const env: Env = {
   run(id, w) {
     if (id === 'home') return mac.open('library')
     document.body.className = id === 'clear' ? '' : id
+    // With a board behind it, highlighter is blended with that. Over other apps there is nothing to blend with.
+    w.relight()
     if (id === 'black' && luminance(w.color ?? '#ffffff') < 0.35) w.setColor('#ffffff')
   },
   onMode: m => mac.mode(m),

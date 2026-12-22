@@ -1,3 +1,4 @@
+import { iconPath, SHAPES } from './shapes'
 import type { PenKind, ShapeKind, Tool } from './types'
 
 /*
@@ -45,6 +46,7 @@ const line = (d: string, extra = '') => `<svg class="i" viewBox="0 0 24 24" aria
 export const ICON = {
   browse: line('M6 3.5 18.5 11l-5.7 1.7L10 18.5z'),
   select: line('M12 4.5c4.7 0 8 2.3 8 5.5s-3.3 5.5-8 5.5-8-2.3-8-5.5 3.3-5.5 8-5.5M7.5 15c-.8.8-1 2.2 0 3s2.5.2 2.5-1.2c0-1-.8-1.7-2-1.8M9 18c.3 1-.2 2-1 2.5'),
+  area: line('M7.2 6.2c2-1.6 3.3.3 5-.3s3.9-1.6 5.5.2.3 3 1 4.7-.3 3.4-1.9 4.3-1.6 2.7-3.8 2.7-2.7-1.2-4.7-.7-4.1-.4-4-2.7.7-2.3.4-4 .5-2.7 2.5-4.2z', '<path d="M7.2 6.2c2-1.6 3.3.3 5-.3s3.9-1.6 5.5.2.3 3 1 4.7-.3 3.4-1.9 4.3-1.6 2.7-3.8 2.7-2.7-1.2-4.7-.7-4.1-.4-4-2.7.7-2.3.4-4 .5-2.7 2.5-4.2z" fill="currentColor" opacity=".22" stroke="none"/>'),
   text: line('M5 7V5h14v2M12 5v14M9.5 19h5'),
   note: line('M5 5h14v9l-5 5H5zM19 14h-5v5'),
   cover: line('M4 6h16v12H4zM4 12l6-6M4 18 16 6M10 18l10-10M16 18l4-4'),
@@ -69,10 +71,4 @@ export const ICON = {
   copy: line('M8 8h11v11H8zM5 15V5h10'),
 } satisfies Partial<Record<Tool, string>> & Record<string, string>
 
-export const SHAPE_ICON: Record<ShapeKind, string> = {
-  arrow: line('M5 19 19 5M10 5h9v9'),
-  line: line('M5 19 19 5'),
-  rect: line('M4 6h16v12H4z'),
-  ellipse: line('M12 5.5c5 0 8 2.9 8 6.5s-3 6.5-8 6.5-8-2.9-8-6.5 3-6.5 8-6.5'),
-  triangle: line('M12 5l8 14H4z'),
-}
+export const SHAPE_ICON = Object.fromEntries(SHAPES.map(k => [k, line(iconPath(k))])) as Record<ShapeKind, string>

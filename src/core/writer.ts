@@ -2,12 +2,14 @@ import { chooseHome, darkAt, homesOf, makeAnchor, pathTo, scrollerAt, thingOf, v
 import { above, meet, windowOf } from './frames'
 import { InkDoc } from './doc'
 import { innerDoc, setCovered } from './frames'
-import { bounds, dist, inPolygon, layText, rub, samples, textFont, touches, transform, union, LINE, NOTE_FONT, NOTE_PAD } from './geometry'
+import { bounds, dist, inPolygon, layText, overlaps, piece, rub, samples, segDist, textFont, touches, transform, union, LINE, NOTE_FONT, NOTE_PAD } from './geometry'
 import { Bars, BLEND, elementFor, Layer, makeHost, STILL, TOP, type Sight, type Tf } from './layers'
 import { shape, type Sample } from './hand'
 import { mostly } from './dark'
-import { atNight, colourCoat, isMarker, isWriting, loadPictures, luminance, paint, paintStroke, strokeShape } from './paint'
-import { recognise } from './recognise'
+import { atNight, isMarker, isWriting, loadPictures, luminance, paint, paintStroke, strokeShape, washOf } from './paint'
+import { boxOf, dotsOf, endsOf, isFormed, lookUnder, refit, restyled, type Dot } from './fit'
+import { arrow, isScribble, meant, perfect, region, wavy, type Mark } from './recognise'
+import { between, bow, dense, drawn, edges, flat3, gap, isLine, isWave, make, pairs, type Looks, type XY } from './shapes'
 import { DEFAULT_PREFS, FONTS, isPen, mergePrefs } from './types'
 import type { Stamp, Tape, Cover, Anchor, Item, LayerKey, Note, PenKind, PenStyle, Prefs, Pt, Rect, SavedInk, Shape, Stroke, TextItem, Tool } from './types'
 import { tidy } from './tidy'
@@ -52,11 +54,18 @@ export interface Env {
   night?(): boolean
 }
 
-interface Live { layer: Layer; pen: PenKind; style: PenStyle; pts: number[]; /** When each point arrived. */ at: number[]; ahead: Sample[]; ruled: boolean; pointer: string; flat: boolean; held: number; /** Whether it lies on something dark, and when that was last looked at. Only highlighter needs to know, and at night all ink in a note. */ glow: boolean; judged: number; hub?: Pt; snapped?: Shape | Stroke; fade: boolean }
+interface Live { layer: Layer; pen: PenKind; style: PenStyle; pts: number[]; /** When each point arrived. */ at: number[]; ahead: Sample[]; ruled: boolean; pointer: string; flat: boolean; held: number; /** Whether it lies on something dark, and when that was last looked at. Only highlighter needs to know, and at night all ink in a note. */ glow: boolean; judged: number; hub?: Pt; snapped?: Stroke; fade: boolean;
+  /** Drawn with the free-form highlighter: its inside is what matters. */
+  area?: true
+  /** Moving on from here means the shape wasn't finished. */
+  loose?: boolean
+  /** When it was last asked what this could be. */
+  asked?: number }
 type Gesture =
   | { kind: 'pen'; live: Live }
   | { kind: 'erase' }
-  | { kind: 'shape'; layer: Layer; a: Pt; b: Pt }
+  | { kind: 'shape'; layer: Layer; a: Pt; b: Pt; /** Made with the highlighter, on something dark. */ glow: boolean }
+  | { kind: 'fit'; layer: Layer; dot: Dot; item: Stroke | Shape; /** From the pointer to the dot itself. */ off: Pt }
   | { kind: 'cover'; layer: Layer; a: Pt; b: Pt }
   | { kind: 'lasso'; layer: Layer; loop: Pt[] }
   | { kind: 'move'; layer: Layer; from: Pt; start: Item[] }
@@ -65,9 +74,11 @@ type Gesture =
   | { kind: 'press'; layer: Layer; a: Pt; b: Pt }
   | { kind: 'write'; layer: Layer; a: Pt; b: Pt; tool: 'text' | 'note'; at: Pt }
   | { kind: 'hub' }
+  /** It has done its work, and the rest of the movement means nothing. */
+  | { kind: 'spent' }
 
 export const uid = () => crypto.randomUUID().slice(0, 13)
-const HOLD_MS = 480
+const HOLD_MS = 480, HOLD_AREA_MS = 380
 const FADE_AFTER = 2200, FADE_FOR = 900, LASER_MS = 900
 
 export class Writer {
@@ -94,6 +105,10 @@ export class Writer {
   private coat = document.createElement('canvas')
   private cctx = this.coat.getContext('2d')!
   private coated = false
+  /** The stroke being made with the highlighter goes on the same sheet as those already there, so that it joins them. */
+  private wash = document.createElement('canvas')
+  private wctx = this.wash.getContext('2d')!
+  private washed = false
   private bar: Toolbar
   private gesture: Gesture | null = null
   private pointer: Pt | null = null
@@ -115,9 +130,10 @@ export class Writer {
     for (const h of [this.glow, this.hl, this.ink]) h.root.innerHTML = `<style>${css}</style>`
     this.hl.host.style.mixBlendMode = BLEND.hl; this.glow.host.style.mixBlendMode = BLEND.glow
     this.ui.root.innerHTML = `<style>${css}</style>`
-    this.live.style.cssText = this.coat.style.cssText = 'position:fixed;left:0;top:0;pointer-events:none;'
-    this.liveHost.root.append(this.live); this.glow.root.append(this.coat)
-    this.coat.style.display = 'none'
+    this.live.style.cssText = this.coat.style.cssText = this.wash.style.cssText = 'position:fixed;left:0;top:0;pointer-events:none;'
+    this.liveHost.root.append(this.live); this.glow.root.append(this.coat); this.hl.root.append(this.wash)
+    this.wash.style.zIndex = '1'
+    this.coat.style.display = this.wash.style.display = 'none'
     this.surface.className = 'surface'
     // Inside our own app the tray wears the app's colours.
     if (document.documentElement.dataset.look) this.ui.host.dataset.look = document.documentElement.dataset.look
@@ -141,7 +157,10 @@ export class Writer {
   }
 
   onChange(cb: () => void) { this.listeners.add(cb) }
-  private emit() { this.listeners.forEach(l => l()); this.stage() }
+  private emit() {
+    this.listeners.forEach(l => l()); this.stage()
+    this.hl.host.style.opacity = this.glassOnly ? String(this.prefs.pens.marker.alpha) : ''
+  }
 
   /**
    * Keep our layers where they can be seen and used. In full screen only what
@@ -275,14 +294,16 @@ export class Writer {
       const a = document.activeElement
       if (a instanceof HTMLElement && a !== document.body && a !== this.ui.host) { if (a.localName !== 'iframe') a.blur(); else if (this.keysFrom === window) { a.blur(); window.focus() } }
       if (this.hidden) this.setHidden(false)
-    } else { this.selection.clear(); this.pointer = null }
+    } else { this.selection.clear(); this.fitted = null; this.pointer = null }
     this.env.onMode?.(mode)
     this.drawLiveSoon(); this.emit()
   }
 
   setTool(tool: Tool) {
     this.editor?.done()
-    if (tool !== 'select') this.selection.clear()
+    // Pressing the tool already in hand opens its settings, and those are for the shape that is picked.
+    if (tool !== 'select' && tool !== this.prefs.tool) this.selection.clear()
+    if (tool !== this.prefs.tool) this.fitted = null
     this.setPrefs({ tool, ...(isPen(tool) && { pen: tool }) })
     this.setMode('draw')
     this.drawLiveSoon()
@@ -295,8 +316,9 @@ export class Writer {
   }
 
   /** The style the current tool draws with, if it has one. */
-  get style(): PenStyle | null {
-    const { tool, pens, pen, shape } = this.prefs
+  get style(): Omit<PenStyle, 'size'> & Partial<PenStyle> | null {
+    const { tool, pens, pen, shape, area } = this.prefs
+    if (tool === 'area') return area
     if (isPen(tool)) return pens[tool]
     if (tool === 'shape') return shape
     if (tool === 'fade') return pens[pen === 'marker' ? 'fountain' : pen]
@@ -329,16 +351,47 @@ export class Writer {
 
   setSize(size: number) {
     const t = this.prefs.tool
+    if (this.picked) return this.setShape({ size: clamp(Math.round(size * 2) / 2, 1, 80) })
     if (t === 'text') this.prefs.text.size = clamp(Math.round(size), 10, 120)
     else if (t === 'stamp') this.prefs.stamp.size = clamp(Math.round(size), 24, 600)
     else if (t === 'eraser') this.prefs.eraser.size = clamp(Math.round(size), 6, 120)
-    else if (this.style) this.style.size = clamp(Math.round(size * 2) / 2, 1, 80)
+    else if (this.style?.size) this.style.size = clamp(Math.round(size * 2) / 2, 1, 80)
     this.setPrefs({}); this.drawLiveSoon()
   }
   get size(): number | null {
     const t = this.prefs.tool
+    if (this.picked) return this.picked.size
     return t === 'text' ? this.prefs.text.size : t === 'stamp' ? this.prefs.stamp.size : t === 'eraser' ? this.prefs.eraser.size : this.style?.size ?? null
   }
+
+  /** A shape that was clicked, whose looks are what the tray changes. */
+  private get picked(): Stroke | null {
+    const [i, more] = this.prefs.tool === 'shape' && this.selection.size === 1 ? this.selected() : []
+    return i && !more && i.type === 'stroke' && isFormed(i) && !!i.kind ? i : null
+  }
+  /** How shapes are drawn: the one that is picked, or else the next one. */
+  get shapeStyle(): Looks {
+    const p = this.prefs.shape, i = this.picked
+    if (!i) return p
+    return {
+      ...p, color: i.color, size: i.area ? p.size : i.size, alpha: i.alpha, pen: i.pen, fill: !!i.tint || !!i.area, ...(i.kind !== 'poly' && i.kind !== 'cut' && { kind: i.kind! }),
+      ...(i.wave && { waves: Math.round(280 / i.wave[0]) / 2, height: Math.round(i.wave[1] * 2) }), ...(i.bend !== undefined && { bend: i.bend }), ...(i.cells && { cols: i.cells[0], rows: i.cells[1] }),
+    }
+  }
+  setShape(p: Partial<Looks>) {
+    const i = this.picked
+    if (!i) { Object.assign(this.prefs.shape, p); this.setPrefs({}); return this.drawLiveSoon() }
+    // A slider sends a stream of small changes. Together they are one thing to undo.
+    if (!this.styling) this.doc.begin()
+    clearTimeout(this.styling)
+    this.styling = window.setTimeout(this.styled, 700)
+    const next = restyled(i, p, this.prefs.shape)
+    this.doc.change([i], [next])
+    if (isMarker(next) && !isMarker(i)) this.rejudge([next])
+    this.emit()
+  }
+  private styling = 0
+  private styled = () => { if (!this.styling) return; clearTimeout(this.styling); this.styling = 0; this.doc.end() }
 
   setHidden(hidden: boolean) {
     this.hidden = hidden
@@ -357,8 +410,8 @@ export class Writer {
     this.doc.change(here, [])
     this.toast(`Cleared this ${what}.`, { label: 'Undo', run: () => this.doc.undo() })
   }
-  undo() { this.selection.clear(); this.doc.undo() }
-  redo() { this.selection.clear(); this.doc.redo() }
+  undo() { this.styled(); this.selection.clear(); this.doc.undo() }
+  redo() { this.styled(); this.selection.clear(); this.doc.redo() }
 
   /** Everything except the ink itself disappears, for a clean picture. */
   async clean<T>(inkToo: boolean, f: () => Promise<T>): Promise<T> {
@@ -392,7 +445,7 @@ export class Writer {
   /** Swap to another page's ink without reloading, for sites that change address in place. */
   async reload() {
     void this.flush()
-    this.selection.clear(); this.lastAnchor = null; this.fading = []; this.lit.clear(); this.sure = false
+    this.selection.clear(); this.fitted = null; this.lastAnchor = null; this.fading = []; this.lit.clear(); this.sure = false
     const ink = await this.env.loadInk()
     this.doc.load(ink?.items ?? [])
   }
@@ -409,7 +462,7 @@ export class Writer {
   /** The page is showing this slide now, or (null) isn't a slide viewer. */
   setSlide(n: number | null) {
     if (n === this.slide) return
-    this.editor?.done(); this.selection.clear(); this.lastAnchor = null; this.fading = []
+    this.editor?.done(); this.selection.clear(); this.fitted = null; this.lastAnchor = null; this.fading = []
     this.slide = n
     // Anything written before the viewer was noticed belongs to the slide it was written on.
     if (n) this.doc.amend(this.doc.items.filter(i => i.slide === undefined).map(i => ({ ...i, slide: n })))
@@ -545,12 +598,15 @@ export class Writer {
   private readonly sight: Sight = {
     lit: i => this.lit.get(i.id) ?? (!isMarker(i) || ((!!i.glow || this.night) && this.sure)),
     night: () => this.night,
+    glass: () => this.glassOnly,
   }
+  /** Writing over other apps, with no board behind the ink. */
+  private get glassOnly() { return this.env.kind === 'mac' && !document.body.className }
   /** The paper itself has changed, as when night falls. */
   relight() { this.lit.clear(); this.sure = false; this.refresh() }
 
   private onDark(l: Layer, i: Item | number[], t: Tf = STILL): boolean | null {
-    const o = l.origin(), b = Array.isArray(i) || isMarker(i) ? null : bounds(i), pts = Array.isArray(i) ? i : isMarker(i) ? i.pts : [b!.x + b!.w / 2, b!.y + b!.h / 2, 0]
+    const o = l.origin(), b = Array.isArray(i) || isMarker(i) ? null : bounds(i), pts = Array.isArray(i) ? i : isMarker(i) ? lookUnder(i) : [b!.x + b!.w / 2, b!.y + b!.h / 2, 0]
     return this.under(() => mostly(pts, (px, py) => {
       const x = px * t.s + t.dx + o.x, y = py * t.s + t.dy + o.y
       return x < 0 || y < 0 || x >= innerWidth || y >= innerHeight ? null : darkAt(x, y)
@@ -704,6 +760,7 @@ export class Writer {
 
   private down = (e: PointerEvent) => {
     if (this.gesture) return
+    this.styled()
     // A click inside a frame earlier would leave the keyboard there.
     if (this.keysFrom === window && document.activeElement?.localName === 'iframe') { (document.activeElement as HTMLElement).blur(); window.focus() }
     this.bar.closePopover()
@@ -713,7 +770,11 @@ export class Writer {
     if (e.button !== 0 && !rubbing) return
     try { this.surface.setPointerCapture(e.pointerId) } catch { /* pointer already gone */ }
     this.pointer = { x: e.clientX, y: e.clientY }
+    // The dots of a shape come first. A press anywhere else puts them away and goes on as usual.
+    if (!rubbing && this.grab(e)) return this.drawLiveSoon()
+    this.fitted = null
     const tool: Tool = rubbing ? 'eraser' : this.prefs.tool
+    if (tool !== 'select' && this.selection.size) { this.selection.clear(); this.emit() }
     if (tool === 'eraser') {
       this.doc.begin(); this.gesture = { kind: 'erase' }
       this.eraseAt(e.clientX, e.clientY)
@@ -731,9 +792,11 @@ export class Writer {
           glow: (pen === 'marker' || this.night) && this.under(() => darkAt(e.clientX, e.clientY)),
         }
         if (this.mirrored) { const h = this.hubFor(e.clientX, e.clientY), o = layer.origin(); live.hub = { x: h.x - o.x, y: h.y - o.y } }
-        if (pen === 'marker' && !live.fade) this.liveHost.host.style.mixBlendMode = BLEND.hl
         this.gesture = { kind: 'pen', live }
-      } else if (tool === 'shape' || tool === 'cover') this.gesture = { kind: tool, layer, a: p, b: p }
+      } else if (tool === 'area') {
+        this.gesture = { kind: 'pen', live: { layer, pen: 'marker', area: true, style: { ...this.prefs.area, size: 2 }, pts: [p.x, p.y, 0.5], at: [e.timeStamp], ahead: [], ruled: false, pointer: e.pointerType, flat: true, held: 0, fade: false, judged: e.timeStamp, glow: this.under(() => darkAt(e.clientX, e.clientY)) } }
+      } else if (tool === 'shape') this.gesture = { kind: 'shape', layer, a: p, b: p, glow: (this.prefs.shape.pen === 'marker' || this.night) && this.under(() => darkAt(e.clientX, e.clientY)) }
+      else if (tool === 'cover') this.gesture = { kind: tool, layer, a: p, b: p }
       else if (tool === 'select') this.beginSelect(e, layer)
       else if (tool === 'stamp') this.gesture = { kind: 'press', layer, a: p, b: p }
       else if (tool === 'text' || tool === 'note') this.gesture = { kind: 'write', layer, a: p, b: p, tool, at: { x: e.clientX, y: e.clientY } }
@@ -744,16 +807,18 @@ export class Writer {
   private move = (e: PointerEvent) => {
     this.pointer = { x: e.clientX, y: e.clientY }
     const g = this.gesture
-    if (g) {
+    if (!g) this.point(e)
+    else if (g.kind !== 'spent') {
       this.bar.stepAside(e.clientX, e.clientY)
       const steps = e.getCoalescedEvents?.() ?? []
       const all = steps.length ? steps : [e]
       if (g.kind === 'pen') {
-        this.extend(g.live, all, e.shiftKey); this.foresee(g.live, e)
+        this.extend(g.live, all, e.shiftKey && !g.live.area); this.foresee(g.live, e)
         // A stroke may start on a white figure and run on over black.
-        if (g.live.pen === 'marker' && e.timeStamp - g.live.judged > 120) { g.live.judged = e.timeStamp; g.live.glow = this.onDark(g.live.layer, g.live.pts) ?? g.live.glow }
+        if (g.live.pen === 'marker' && e.timeStamp - g.live.judged > 120) { g.live.judged = e.timeStamp; g.live.glow = this.onDark(g.live.layer, g.live.area ? lookUnder(this.liveStroke(g.live)) : g.live.pts) ?? g.live.glow }
       }
       else if (g.kind === 'erase') for (const s of all) this.eraseAt(s.clientX, s.clientY)
+      else if (g.kind === 'fit') this.stretch(g, e)
       else if (g.kind === 'laser') { const t = performance.now(); for (const s of all) this.laser.push({ x: s.clientX, y: s.clientY, t }) }
       else {
         const p = g.kind === 'hub' ? { x: 0, y: 0 } : this.at(e, g.layer)
@@ -770,6 +835,11 @@ export class Writer {
 
   private extend(l: Live, all: PointerEvent[], shift: boolean) {
     const o = l.layer.origin()
+    if (l.snapped && l.loose) {
+      // Resting at a corner on the way round isn't the end of it: go on drawing.
+      const s = all[all.length - 1], n = l.pts.length
+      if (dist(s.clientX - o.x, s.clientY - o.y, l.pts[n - 3], l.pts[n - 2]) > 12) l.snapped = undefined
+    }
     if (l.snapped) return
     if (shift) {
       const last = all[all.length - 1], a = { x: l.pts[0], y: l.pts[1] }
@@ -783,32 +853,77 @@ export class Writer {
       if (dist(x, y, l.pts[n - 3], l.pts[n - 2]) < 0.4) continue
       if (Math.abs(pr - l.pts[2]) > 0.01) l.flat = false
       l.pts.push(round(x), round(y), Math.round(pr * 100) / 100); l.at.push(s.timeStamp)
-      // Holding still at the end of a stroke tidies it into a shape.
-      clearTimeout(l.held)
-      if (this.prefs.snapShapes) l.held = window.setTimeout(() => this.snap(l), HOLD_MS)
     }
+    // Holding still at the end of a stroke tidies it into a shape, or rubs out what was scribbled over.
+    const now = l.at[l.at.length - 1]
+    clearTimeout(l.held)
+    if ((l.area || this.prefs.snapShapes || this.prefs.scribble) && now - (l.asked ?? -1e4) > 300)
+      l.held = window.setTimeout(() => { l.asked = l.at[l.at.length - 1]; this.snap(l) }, Math.max(0, (l.area ? HOLD_AREA_MS : HOLD_MS) - (now - this.restedSince(l))))
+  }
+  /** Since when the pen has stayed in one small space. Hands shake, so it is never quite still, but slow careful drawing soon leaves a space this small. */
+  private restedSince(l: Live): number {
+    const room = l.area ? 16 : 9
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity, since = l.at[l.at.length - 1]
+    for (let i = l.at.length - 1; i >= 0; i--) {
+      const x = l.pts[i * 3], y = l.pts[i * 3 + 1]
+      x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y)
+      if (x1 - x0 > room || y1 - y0 > room) break
+      since = l.at[i]
+    }
+    return since
   }
 
   /** Where the browser expects the pen to be by the time this is on the glass. Drawn, but never kept. */
   private foresee(l: Live, e: PointerEvent) {
     const o = l.layer.origin()
-    l.ahead = l.ruled ? [] : (e.getPredictedEvents?.() ?? []).slice(0, 3).map(p => ({ x: p.clientX - o.x, y: p.clientY - o.y, p: this.pressure(p), t: p.timeStamp }))
+    l.ahead = l.ruled || l.area ? [] : (e.getPredictedEvents?.() ?? []).slice(0, 3).map(p => ({ x: p.clientX - o.x, y: p.clientY - o.y, p: this.pressure(p), t: p.timeStamp }))
   }
 
+  /** The pen has come to rest. Was it scribbling something out, or drawing a shape? */
   private snap(l: Live) {
-    const g = recognise(l.pts)
-    if (!g || this.gesture?.kind !== 'pen' || this.gesture.live !== l || (l.hub && g.kind !== 'line')) return
-    const base = { id: '', z: 0, layer: l.layer.key, color: l.style.color, size: l.style.size, alpha: l.style.alpha }
-    if (l.pen === 'marker') {
-      if (g.kind !== 'line') return
-      l.snapped = { ...base, type: 'stroke', pen: 'marker', pts: [g.a.x, g.a.y, 0.5, g.b.x, g.b.y, 0.5], sim: false, smooth: 0, made: 1 }
-    } else l.snapped = { ...base, type: 'shape', kind: g.kind, a: g.a, b: g.b, fill: false, size: Math.max(1.5, l.style.size * 0.7) }
+    if (this.gesture?.kind !== 'pen' || this.gesture.live !== l) return
+    const p = pairs(l.pts), marker = l.pen === 'marker'
+    if (this.prefs.scribble && !marker && !l.fade && !l.hub && isScribble(p)) {
+      const out = this.struck(l.layer, p)
+      if (out.length) {
+        this.gesture = { kind: 'spent' }
+        this.doc.change(out, [])
+        this.toast(out.length === 1 ? 'Scribbled out.' : `Scribbled out ${out.length} marks.`, { label: 'Undo', run: () => this.undo() }, 4000)
+        return this.drawLiveSoon()
+      }
+    }
+    if (!l.area && !this.prefs.snapShapes) return
+    const g = l.area ? perfect(p, true) : marker ? perfect(p, false) : wavy(p) ?? arrow(p) ?? perfect(p, false)
+    if (!g || ((l.hub || (marker && !l.area)) && g.kind !== 'line')) return
+    const b = edges(p), base = { id: '', z: 0, layer: l.layer.key, type: 'stroke' as const, pen: l.pen, ...l.style, sim: false, smooth: 0 }
+    l.loose = g.kind === 'line' || gap(p[0], p[p.length - 1]) > 0.35 * Math.max(b.w, b.h)
+    if (l.area && g.kind !== 'line') l.snapped = { ...base, area: true, pts: flat3(g.pts) }
+    else if (marker) l.snapped = { ...base, size: this.prefs.pens.marker.size, pts: flat3(g.pts), made: 1 }
+    else if (g.from && g.kind !== 'poly') l.snapped = { ...base, kind: g.kind, cut: true, from: g.from, ...(g.wave && { wave: g.wave }), pts: drawn(g.kind, [g.from[0], g.from[1]], [g.from[2], g.from[3]], l.style.size, { wave: g.wave }) }
+    else l.snapped = { ...base, kind: g.kind, cut: true, pts: flat3(g.shut ? [...g.pts, g.pts[0]] : g.pts) }
     this.drawLiveSoon()
+  }
+
+  /** The ink that a scribble was meant to rub out. */
+  private struck(from: Layer, p: XY[]): Item[] {
+    const o = from.origin(), b = edges(p), marks: Mark[] = []
+    for (const l of this.layers.values()) {
+      const q = l.origin(), dx = q.x - o.x, dy = q.y - o.y
+      for (const i of l.items) {
+        const r = l.box(i)
+        if (i.type === 'cover' || !overlaps({ ...r, x: r.x + dx, y: r.y + dy }, b)) continue
+        const t = l.tf(i), k = bounds(i), line: XY[] = i.type === 'stroke' ? pairs(i.pts) : i.type === 'shape' ? between(i.kind, [i.a.x, i.a.y], [i.b.x, i.b.y], i.size)
+          : [[0.15, 0.15], [0.85, 0.15], [0.5, 0.5], [0.15, 0.85], [0.85, 0.85]].map(([u, v]) => [k.x + k.w * u, k.y + k.h * v])
+        const area = i.type === 'stroke' && !!i.area
+        marks.push({ item: i, marker: isMarker(i), area, at: (i.type === 'stroke' || i.type === 'shape' ? dense(line, area, 6 / t.s) : line).map(([x, y]) => [x * t.s + t.dx + dx, y * t.s + t.dy + dy]) })
+      }
+    }
+    return meant(p, marks)
   }
 
   private constrain(a: Pt, b: Pt, line = false): Pt {
     const kind = line ? 'line' : this.prefs.tool === 'cover' ? 'rect' : this.prefs.shape.kind
-    if (kind === 'line' || kind === 'arrow') {
+    if (isLine(kind)) {
       const step = Math.PI / 12, t = Math.round(Math.atan2(b.y - a.y, b.x - a.x) / step) * step
       const r = dist(a.x, a.y, b.x, b.y)
       return { x: a.x + r * Math.cos(t), y: a.y + r * Math.sin(t) }
@@ -822,8 +937,11 @@ export class Writer {
     this.gesture = null
     this.bar.stepAside(null)
     if (!g) return
-    if (g.kind === 'pen') { this.commitPen(g.live); this.checkContrast(g.live, e) }
-    else if (g.kind === 'move' || g.kind === 'scale') { this.resettle(g.start); this.doc.end(); this.rejudge(this.selected()) }
+    if (g.kind === 'pen') { if (this.commitPen(g.live) && g.live.pen !== 'marker' && !g.live.fade) this.checkContrast(g.live.style.color, e) }
+    // A click on its dots or frame, without pulling, picks the shape.
+    else if ((g.kind === 'move' && g.start.every(i => this.doc.get(i.id) === i)) || (g.kind === 'fit' && this.doc.get(g.item.id) === g.item)) { this.doc.end(); if (this.prefs.tool !== 'select') this.pick(e.clientX, e.clientY) }
+    else if (g.kind === 'move' || g.kind === 'scale') { this.resettle(g.start); this.doc.end(); this.rejudge(g.start.map(i => this.doc.get(i.id)).filter(i => !!i)) }
+    else if (g.kind === 'fit') { this.doc.end(); const i = this.doc.get(g.item.id); if (i) this.rejudge([i]) }
     else if (g.kind === 'erase') this.doc.end()
     else if (g.kind === 'lasso') this.closeLasso(g)
     else if (g.kind === 'press') { const made = this.pressed(g); this.doc.change([], [this.home(g.layer, made)]) }
@@ -833,20 +951,21 @@ export class Writer {
       const box = { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(a.x - b.x), h: Math.abs(a.y - b.y) }
       if (Math.max(box.w, box.h) < 5) {
         if (g.kind === 'cover') { const c = this.hit(e.clientX, e.clientY, 2); if (c?.type === 'cover') this.flip(c.id) }
+        else this.pick(e.clientX, e.clientY)
       } else if (g.kind === 'cover') {
         this.doc.change([], [this.home<Cover>(layer, { id: '', z: 0, layer: layer.key, color: '#c9d6e8', type: 'cover', at: { x: box.x, y: box.y }, w: Math.max(16, box.w), h: Math.max(16, box.h), open: false })])
       } else {
-        const { kind, size, alpha, fill, color } = this.prefs.shape
-        this.doc.change([], [this.home<Shape>(layer, { id: '', z: 0, layer: layer.key, color, type: 'shape', kind, size, alpha, fill, a, b })])
+        this.place(layer, { id: '', z: 0, layer: layer.key, ...make(this.prefs.shape, a, b) }, g.kind === 'shape' && g.glow)
+        if (this.prefs.shape.pen !== 'marker') this.checkContrast(this.prefs.shape.color, e)
       }
     }
-    this.liveHost.host.style.mixBlendMode = ''
     this.drawLiveSoon()
   }
 
   /** How fast this hand usually writes, in pixels a millisecond. Learnt as it goes, so quick and careful writers both get lively lines. */
   private pace = 0.5
   private liveStroke(l: Live, done = false): Stroke {
+    if (l.area) return { id: '', z: 0, layer: l.layer.key, type: 'stroke', pen: 'marker', ...l.style, pts: l.pts, sim: false, smooth: 0.45, area: true }
     // A pad whose driver sends no pressure reports one constant value.
     const sim = l.pen !== 'marker' && l.flat
     let pts: number[]
@@ -865,24 +984,110 @@ export class Writer {
     return { id: '', z: 0, layer: l.layer.key, type: 'stroke', pen: l.pen, ...l.style, pts, sim: false, smooth: 0, made: 1 }
   }
 
-  private commitPen(l: Live) {
+  /** Keep a finished stroke. False if it turned out to be only a click. */
+  private commitPen(l: Live): boolean {
     clearTimeout(l.held)
-    let s = l.snapped ?? this.liveStroke(l, true)
-    if (isMarker(s) && !l.fade) { l.glow = this.onDark(l.layer, s.pts) ?? l.glow; if (l.glow) s = { ...s, glow: true } }
-    if (l.fade) { if (s.type === 'stroke') this.fading.push({ layer: l.layer, item: s, t: performance.now() }); return }
+    let s: Stroke | null = l.snapped ?? this.liveStroke(l, true)
+    if (l.area && !l.snapped) {
+      s = region(s, this.prefs.pens.marker.size)
+      // Not a loop but a swipe, so it is a line of highlighter like any other.
+      if (s && !s.area) { l.area = undefined; l.style = { ...l.style, size: this.prefs.pens.marker.size }; s = this.liveStroke(l, true) }
+      if (!s) { if (this.pointer) this.pick(this.pointer.x, this.pointer.y); return false }
+    }
+    if (l.fade) { this.fading.push({ layer: l.layer, item: s, t: performance.now() }); return true }
+    if (!l.hub) { this.neatSoon(this.place(l.layer, s, l.glow)); return true }
     const first = this.home(l.layer, s)
-    if (isMarker(first) || this.night) this.lit.set(first.id, l.glow)
-    if (!l.hub) { this.doc.change([], [first]); this.neatSoon(first); return }
+    if (this.night) this.lit.set(first.id, l.glow)
     // Repeats share the first one's place, so the whole figure moves as one.
     const to = this.layer(first.layer) ?? l.layer, o = l.layer.origin(), p = to.origin(), hub = { x: l.hub.x + o.x - p.x, y: l.hub.y + o.y - p.y }
     this.doc.change([], this.turns(hub).map((f, i) => (i ? { ...transform(first, f, 1), id: uid(), z: first.z + i } : first)))
+    return true
+  }
+  /** Put a finished stroke on the page. `glow` is whether it seemed to lie on something dark while it was drawn. If it is a shape, its dots come out. */
+  private place(layer: Layer, s: Stroke, glow: boolean): Stroke {
+    if (isMarker(s)) { glow = this.onDark(layer, lookUnder(s)) ?? glow; if (glow) s = { ...s, glow: true } }
+    const made = this.home(layer, s)
+    if (isMarker(made) || this.night) this.lit.set(made.id, glow)
+    this.fitted = isFormed(made) ? made.id : null
+    this.doc.change([], [made])
+    return made
+  }
+
+  /* ---------- resizing a shape by its dots ---------- */
+
+  /** The shape that was just made. Its dots are out until something else is pressed. */
+  private fitted: string | null = null
+  /** The shape whose dots are out: the one just made, or the only thing selected. */
+  private get target(): Stroke | Shape | null {
+    const i = (this.fitted && this.doc.get(this.fitted)) || (this.selection.size === 1 ? this.selected()[0] : null)
+    return i && this.mode === 'draw' && !this.hidden && isFormed(i) && this.visible(i) ? i : null
+  }
+  /** Where its dots are in the window, and the frame or line that joins them. */
+  private handles(i: Stroke | Shape): { dots: [Dot, number, number][]; frame?: Rect; line?: XY[] } | null {
+    const l = this.layers.get(i.layer)
+    if (!l?.items.includes(i)) return null
+    const t = l.tf(i), o = l.origin(), to = (x: number, y: number): XY => [x * t.s + t.dx + o.x, y * t.s + t.dy + o.y], dots = dotsOf(i), ends = endsOf(i)
+    if (ends) return { dots: dots.map(([k, x, y]) => [k, ...to(x, y)]), line: (i.kind === 'curve' ? bow(ends[0], ends[1], (i as Stroke).bend ?? 0) : ends).map(q => to(q[0], q[1])) }
+    const pad = (i.type === 'stroke' && i.area ? 0 : (i.size * t.s) / 2) + 5, b = boxOf(i), [x, y] = to(b.x, b.y), frame = { x: x - pad, y: y - pad, w: b.w * t.s + 2 * pad, h: b.h * t.s + 2 * pad }
+    // On something small the dots in the middle of its sides would crowd the corners.
+    const roomy = (k: Dot) => k.length > 1 || (/n|s/.test(k) ? frame.w : frame.h) > 46
+    return { frame, dots: dots.filter(d => roomy(d[0])).map(([k, u, v]) => { const q = to(u, v); return [k, q[0] + (k.includes('w') ? -pad : k.includes('e') ? pad : 0), q[1] + (k.includes('n') ? -pad : k.includes('s') ? pad : 0)] }) }
+  }
+  private dotAt(i: Stroke | Shape, x: number, y: number): Dot | 'move' | null {
+    const h = this.handles(i)
+    if (!h) return null
+    const [k, far] = h.dots.map(d => [d[0], Math.hypot(d[1] - x, d[2] - y)] as const).reduce((a, b) => (b[1] < a[1] ? b : a))
+    if (far <= 13) return k
+    if (h.line) return h.line.some((q, n) => n && segDist(x, y, h.line![n - 1][0], h.line![n - 1][1], q[0], q[1]) < 7) ? 'move' : null
+    const f = h.frame!, off = Math.max(f.x - x, x - f.x - f.w, f.y - y, y - f.y - f.h)
+    return Math.abs(off) < 5 ? 'move' : null
+  }
+  /** A press on a dot pulls the shape, and one on its frame moves it. */
+  private grab(e: PointerEvent): boolean {
+    const i = this.target, k = i && this.dotAt(i, e.clientX, e.clientY), layer = i && this.layers.get(i.layer), p = i && this.local(i, e.clientX, e.clientY)
+    if (!i || !k || !layer || !p) return false
+    this.doc.begin()
+    if (k === 'move') this.gesture = { kind: 'move', layer, from: this.at(e, layer), start: [i] }
+    else { const d = dotsOf(i).find(d => d[0] === k)!; this.gesture = { kind: 'fit', layer, dot: k, item: i, off: { x: d[1] - p.x, y: d[2] - p.y } } }
+    return true
+  }
+  private stretch(g: Extract<Gesture, { kind: 'fit' }>, e: PointerEvent) {
+    const now = this.doc.get(g.item.id), p = now && this.local(now, e.clientX, e.clientY)
+    if (p) this.replace([g.item], i => refit(i as Stroke | Shape, g.dot, p.x + g.off.x, p.y + g.off.y, e.shiftKey))
+  }
+  /** A click on a shape, with a tool that makes them, picks it up again. */
+  private pick(x: number, y: number) {
+    const find = (is: (i: Stroke | Shape, p: { x: number; y: number; s: number }) => boolean) => {
+      for (let n = this.doc.items.length - 1; n >= 0; n--) { const i = this.doc.items[n], p = isFormed(i) && this.visible(i) && this.local(i, x, y); if (p && is(i as Stroke, p)) return i }
+      return undefined
+    }
+    const i = find((i, p) => touches(i, p.x, p.y, 9 / p.s)) ?? find((i, p) => { const b = !endsOf(i) && boxOf(i); return !!b && p.x > b.x && p.y > b.y && p.x < b.x + b.w && p.y < b.y + b.h })
+    this.fitted = null
+    this.selection = new Set(i ? [i.id] : [])
+    this.drawLiveSoon(); this.emit()
+  }
+  private pointing: string | null = null
+  /** Show what a press here would do. */
+  private point(e: PointerEvent) {
+    const i = this.target, k = i ? this.dotAt(i, e.clientX, e.clientY) : null
+    if (k === this.pointing) return
+    this.pointing = k
+    if (!k) return this.bar.cursor()
+    this.setCursor({ nw: 'nwse-resize', se: 'nwse-resize', ne: 'nesw-resize', sw: 'nesw-resize', n: 'ns-resize', s: 'ns-resize', e: 'ew-resize', w: 'ew-resize', a: 'grab', b: 'grab', m: 'grab', move: 'move' }[k])
+  }
+  private drawHandles(c: CanvasRenderingContext2D, i: Stroke | Shape) {
+    const h = this.handles(i)
+    if (!h) return
+    for (const [w, col] of [[4, 'rgba(255,255,255,.8)'], [1.5, '#b0135a']] as const) if (h.frame) { c.lineWidth = w; c.strokeStyle = col; c.strokeRect(h.frame.x, h.frame.y, h.frame.w, h.frame.h) }
+    c.fillStyle = '#fff'; c.strokeStyle = '#b0135a'; c.lineWidth = 2
+    for (const [k, x, y] of h.dots) { c.beginPath(); c.arc(x, y, k === 'm' ? 4.5 : 5.5, 0, 7); c.fillStyle = k === 'm' ? '#ffe3a3' : '#fff'; c.fill(); c.stroke() }
   }
 
   /* ---------- neatening ---------- */
 
   private fresh: string[] = []
   private neatTimer = 0
-  private static writes(i: Item): i is Stroke { return i.type === 'stroke' && i.pen !== 'marker' }
+  private static writes(i: Item): i is Stroke { return i.type === 'stroke' && i.pen !== 'marker' && !i.kind }
 
   /** Once a word is finished, tidy it to match the writing around it. */
   private neatSoon(i: Item) {
@@ -977,11 +1182,11 @@ export class Writer {
 
   private judged = new Set<string>()
   /** Say so when the ink can barely be seen, such as black on a black slide. Once for each colour and slide. */
-  private checkContrast(l: Live, e: PointerEvent) {
-    const key = `${this.slide}|${l.style.color}`
-    if (l.pen === 'marker' || l.fade || this.judged.has(key) || (this.env.kind === 'mac' && !document.body.className)) return
+  private checkContrast(ink: string, e: PointerEvent) {
+    const key = `${this.slide}|${ink}`
+    if (this.judged.has(key) || this.glassOnly) return
     this.judged.add(key)
-    const dark = this.under(() => darkAt(e.clientX, e.clientY)), light = luminance(l.style.color)
+    const dark = this.under(() => darkAt(e.clientX, e.clientY)), light = luminance(ink)
     if (dark ? light > 0.2 : light < 0.92) return
     const it = this.doc.items[this.doc.items.length - 1], color = dark ? '#ffffff' : '#1d2f8f'
     this.toast(dark ? 'Dark ink hardly shows here.' : 'White ink hardly shows here.', {
@@ -1025,17 +1230,17 @@ export class Writer {
         const left = rub(it, p.x, p.y, r)
         if (!left) continue
         del.push(it)
-        for (const pts of left) { const id = uid(), lit = this.lit.get(it.id); if (lit !== undefined) this.lit.set(id, lit); add.push({ ...it, id, pts: pts.map(v => Math.round(v * 100) / 100), cut: true }) }
+        for (const pts of left) { const id = uid(), lit = this.lit.get(it.id); if (lit !== undefined) this.lit.set(id, lit); add.push({ ...piece(it, pts.map(v => Math.round(v * 100) / 100)), id }) }
       } else del.push(it)
     }
     this.doc.change(del, add)
   }
 
   selected(): Item[] { return this.doc.items.filter(i => this.selection.has(i.id)) }
-  private selectionBox(): { layer: Layer; box: Rect } | null {
+  private selectionBox(items = this.selected()): { layer: Layer; box: Rect } | null {
     // Measured on the first item's layer; the others may scroll with something else.
     let box: Rect | null = null, layer: Layer | undefined, o: Pt = { x: 0, y: 0 }
-    for (const i of this.selected()) {
+    for (const i of items) {
       const l = this.layers.get(i.layer)
       if (!l) continue
       if (!layer) { layer = l; o = l.origin() }
@@ -1105,7 +1310,7 @@ export class Writer {
   private resettle(start: Item[]) {
     const now = start.map(i => this.doc.get(i.id)).filter(i => !!i)
     if (this.glassy || !now.length || now.every(i => start.includes(i))) return
-    const sel = this.selected().length ? this.selectionBox() : null
+    const sel = this.selectionBox(now)
     if (!sel) return
     this.lastAnchor = null
     const { layer, anchor, dx, dy } = this.settle(sel.layer, sel.box)
@@ -1243,6 +1448,9 @@ export class Writer {
     if (this.shortcut(e)) { e.preventDefault(); e.stopImmediatePropagation() }
   }
 
+  /** The tool in hand takes the highlighter's colours. */
+  get bright() { const { tool } = this.prefs; return tool === 'marker' || tool === 'note' || tool === 'area' || (tool === 'shape' && this.shapeStyle.pen === 'marker') }
+
   private shortcut(e: KeyboardEvent): boolean {
     const k = e.key.toLowerCase(), mod = e.metaKey || e.ctrlKey
     if (mod && k === 'z') { if (e.shiftKey) this.redo(); else this.undo(); return true }
@@ -1257,10 +1465,16 @@ export class Writer {
       if (this.selection.size) { this.selection.clear(); this.drawLiveSoon(); this.emit() } else this.setMode('browse')
       return true
     }
-    if ((k === 'delete' || k === 'backspace') && this.selection.size) { this.deleteSelection(); return true }
+    if (k === 'delete' || k === 'backspace') {
+      const i = this.fitted && this.doc.get(this.fitted)
+      if (i) { this.fitted = null; this.doc.change([i], []); return true }
+      if (this.selection.size) { this.deleteSelection(); return true }
+    }
+    // Straight to the wavy underline, or whichever repeating line was used last.
+    if (k === 'u') { if (!isWave(this.prefs.shape.kind)) this.prefs.shape.kind = 'wave'; this.setTool('shape'); return true }
     if (k === '[' || k === ']') { if (this.size) this.setSize(this.size * (k === ']' ? 1.2 : 1 / 1.2) + (k === ']' ? 0.5 : -0.5)); return true }
     if (/^[1-6]$/.test(k)) {
-      const list = this.prefs.tool === 'marker' || this.prefs.tool === 'note' ? this.prefs.markerInks : this.prefs.inks
+      const list = this.bright ? this.prefs.markerInks : this.prefs.inks
       const c = list[+k - 1]; if (c) this.setColor(c)
       return true
     }
@@ -1280,11 +1494,12 @@ export class Writer {
    * the page on every frame, so its sheets reach only a little way round the stroke.
    */
   private reach(): Rect {
-    const all: Rect = { x: 0, y: 0, w: innerWidth, h: innerHeight }, l = this.gesture?.kind === 'pen' ? this.gesture.live : null
-    if (l?.pen !== 'marker' || l.hub || l.fade || this.fading.length || this.laser.length) return all
-    const o = l.layer.origin(), pad = l.style.size + 24, step = 160
+    const all: Rect = { x: 0, y: 0, w: innerWidth, h: innerHeight }, g = this.gesture, l = g?.kind === 'pen' && g.live.pen === 'marker' && !g.live.hub && !g.live.fade ? g.live : null
+    const shape = g?.kind === 'shape' && this.prefs.shape.pen === 'marker' ? g : null, on = l?.layer ?? shape?.layer
+    if (!on || this.fading.length || this.laser.length) return all
+    const o = on.origin(), pts = l ? l.pts : [shape!.a.x, shape!.a.y, 0, shape!.b.x, shape!.b.y, 0], pad = (l ? l.style.size : this.prefs.shape.size + this.prefs.shape.height) + 24, step = 160
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity
-    for (let i = 0; i < l.pts.length; i += 3) { x0 = Math.min(x0, l.pts[i]); y0 = Math.min(y0, l.pts[i + 1]); x1 = Math.max(x1, l.pts[i]); y1 = Math.max(y1, l.pts[i + 1]) }
+    for (let i = 0; i < pts.length; i += 3) { x0 = Math.min(x0, pts[i]); y0 = Math.min(y0, pts[i + 1]); x1 = Math.max(x1, pts[i]); y1 = Math.max(y1, pts[i + 1]) }
     const x = Math.floor((x0 + o.x - pad) / step) * step, y = Math.floor((y0 + o.y - pad) / step) * step
     return meet(all, { x, y, w: Math.ceil((x1 + o.x + pad - x) / step) * step, h: Math.ceil((y1 + o.y + pad - y) / step) * step })
   }
@@ -1304,8 +1519,8 @@ export class Writer {
     const f = (this.field = this.reach())
     this.fitLive(this.live, k)
     c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, this.live.width, this.live.height)
-    const wasCoated = this.coated
-    this.coated = false
+    const wasCoated = this.coated, wasWashed = this.washed
+    this.coated = this.washed = false
     const into = (l: Layer) => { const o = l.origin(); c.setTransform(k, 0, 0, k, (o.x - f.x) * k, (o.y - f.y) * k) }
     const g = this.gesture
 
@@ -1318,25 +1533,15 @@ export class Writer {
     }
     if (g?.kind === 'pen') {
       into(g.live.layer)
-      const made = g.live.snapped ?? this.liveStroke(g.live), s = this.night && g.live.glow ? atNight(made) : made, hub = g.live.hub
-      const path = s.type === 'stroke' ? strokeShape(s) : null, lit = isMarker(s) && g.live.glow
-      if (lit) { this.fitLive(this.coat, k); this.cctx.setTransform(1, 0, 0, 1, 0, 0); this.cctx.clearRect(0, 0, this.coat.width, this.coat.height) }
-      const one = () => {
-        if (lit) { this.cctx.setTransform(c.getTransform()); this.cctx.fillStyle = '#fff'; this.cctx.fill(path!); this.coated = true; colourCoat(c, s, path!) }
-        else if (path) paintStroke(c, s as Stroke, path)
-        else paint(c, s)
-      }
-      if (!hub) one()
+      const made = g.live.snapped ?? this.liveStroke(g.live), hub = g.live.hub
+      if (!hub) this.drawWet(c, k, made, g.live.glow)
       else for (const f of this.turns(hub)) {
         const a = f({ x: 0, y: 0 }), b = f({ x: 1, y: 0 }), d = f({ x: 0, y: 1 })
-        c.save(); c.transform(b.x - a.x, b.y - a.y, d.x - a.x, d.y - a.y, a.x, a.y); one(); c.restore()
+        c.save(); c.transform(b.x - a.x, b.y - a.y, d.x - a.x, d.y - a.y, a.x, a.y); this.drawWet(c, k, made, g.live.glow); c.restore()
       }
-      // An empty sheet over the whole window would still cost the browser a blend on every frame, so it is there only while needed.
-      if (this.coated !== wasCoated) this.coat.style.display = this.coated ? '' : 'none'
     } else if (g?.kind === 'shape') {
       into(g.layer)
-      const made: Shape = { id: '', z: 0, layer: 'page', type: 'shape', ...this.prefs.shape, a: g.a, b: g.b }
-      paint(c, this.night ? atNight(made) : made)
+      if (dist(g.a.x, g.a.y, g.b.x, g.b.y) >= 3) this.drawWet(c, k, { id: '', z: 0, layer: 'page', ...make(this.prefs.shape, g.a, g.b) }, g.glow)
     } else if (g?.kind === 'press') { into(g.layer); paint(c, this.pressed(g))
     } else if (g?.kind === 'write' && Math.abs(g.b.x - g.a.x) > 60) {
       into(g.layer); c.strokeStyle = '#b0135a'; c.lineWidth = 1.5; c.strokeRect(g.a.x, g.a.y - 20, g.b.x - g.a.x, 40)
@@ -1350,9 +1555,10 @@ export class Writer {
       c.setLineDash([6, 5]); c.lineWidth = 1.5; c.strokeStyle = '#b0135a'; c.stroke(); c.setLineDash([])
     }
 
-    const sel = this.selection.size ? this.selectionBox() : null, so = sel?.layer.origin()
+    const sel = this.selection.size ? this.selectionBox() : null, so = sel?.layer.origin(), target = !g || g.kind === 'fit' || g.kind === 'move' ? this.target : null
     this.bar.actions(sel && so && !g ? { x: so.x + sel.box.x, y: so.y + sel.box.y, w: sel.box.w, h: sel.box.h } : null)
-    if (sel) {
+    if (target) { c.setTransform(k, 0, 0, k, -f.x * k, -f.y * k); this.drawHandles(c, target) }
+    else if (sel) {
       into(sel.layer)
       const { x, y, w, h } = sel.box
       c.lineWidth = 1.5; c.strokeStyle = '#b0135a'; c.fillStyle = '#fff'
@@ -1393,8 +1599,24 @@ export class Writer {
         c.lineWidth = 1.5; c.strokeStyle = '#17213a'; c.stroke()
       }
     }
-    if (wasCoated && !this.coated) { this.coat.style.display = 'none'; this.coat.width = this.coat.height = 1 }
+    // An empty sheet over the whole window would still cost the browser a blend on every frame, so these are there only while needed.
+    for (const [c, is, was] of [[this.coat, this.coated, wasCoated], [this.wash, this.washed, wasWashed]] as const) if (is !== was) { c.style.display = is ? '' : 'none'; if (!is) c.width = c.height = 1 }
     if (this.laser.length || this.fading.length) this.drawLiveSoon()
+  }
+
+  /** Paint the stroke being made. Highlighter goes on the sheets that the finished ones are on, so that it already joins them. `c` says where. */
+  private drawWet(c: CanvasRenderingContext2D, k: number, s: Stroke, dark: boolean) {
+    const path = strokeShape(s)
+    if (!isMarker(s)) return paintStroke(c, this.night && dark ? atNight(s) : s, path)
+    const at = c.getTransform(), on = (cv: HTMLCanvasElement, x: CanvasRenderingContext2D, color: string) => {
+      this.fitLive(cv, k)
+      x.setTransform(1, 0, 0, 1, 0, 0); x.clearRect(0, 0, cv.width, cv.height)
+      x.setTransform(at); x.fillStyle = x.strokeStyle = color; x.fill(path)
+      // A region has no inside until it bends back, so its edge shows as well while it is being drawn.
+      if (s.area && s.smooth) { x.lineWidth = 2.5; x.lineJoin = x.lineCap = 'round'; x.beginPath(); for (let i = 0; i < s.pts.length; i += 3) x.lineTo(s.pts[i], s.pts[i + 1]); x.stroke() }
+    }
+    if (dark) { on(this.coat, this.cctx, '#fff'); this.coated = true }
+    on(this.wash, this.wctx, this.glassOnly ? s.color : washOf(s, dark)); this.washed = true
   }
 
   private beam(c: CanvasRenderingContext2D, now: number) {
@@ -1420,7 +1642,7 @@ export class Writer {
 }
 
 const KEYS: Record<string, Tool | 'pen'> = {
-  p: 'pen', h: 'marker', e: 'eraser', b: 'stamp', s: 'select', g: 'shape', t: 'text', n: 'note', c: 'cover', l: 'laser', f: 'fade', o: 'spot',
+  p: 'pen', h: 'marker', a: 'area', e: 'eraser', b: 'stamp', s: 'select', g: 'shape', t: 'text', n: 'note', c: 'cover', l: 'laser', f: 'fade', o: 'spot',
 }
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v))
 const round = (v: number) => Math.round(v * 10) / 10

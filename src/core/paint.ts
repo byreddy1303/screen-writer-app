@@ -3,6 +3,7 @@ import { getStroke } from 'perfect-freehand'
 import { outline as inkEdge, trace, type Pencil } from './hand'
 import { LINE, NOTE_FONT, NOTE_PAD, bounds, layText, noteFont, wrap } from './geometry'
 import { turned } from './dark'
+import { insidePath, regionPath, ribbon } from './ribbon'
 import type { Item, PenKind, Shape, Stroke, TextItem } from './types'
 
 type Ctx = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D
@@ -23,15 +24,17 @@ const n = (v: number) => Math.round(v * 100) / 100
 const paths = new WeakMap<Item, string>()
 const path2ds = new WeakMap<Item, Path2D>()
 
-type Line = Pick<Stroke, 'pen' | 'pts' | 'size' | 'sim' | 'smooth' | 'cut' | 'made'>
+type Line = Pick<Stroke, 'pen' | 'pts' | 'size' | 'sim' | 'smooth' | 'cut' | 'made' | 'kind' | 'area'>
 /** Straight to the screen, without writing the curve out as text first. */
 export function strokeShape(s: Line): Path2D {
-  if (!s.made || s.pen === 'nib') return new Path2D(strokePath(s, true))
+  if (!s.made || s.pen === 'nib' || s.kind || s.area) return new Path2D(strokePath(s, true))
   const p = new Path2D()
   inkEdge(s.pts, s.size, p, s.pen === 'marker')
   return p
 }
 export function strokePath(s: Line, live = false): string {
+  if (s.area) return regionPath(s)
+  if (s.kind) return s.pen === 'nib' ? nibPath(s.pts, s.size, 0) : ribbon(s)
   if (s.made) {
     if (s.pen === 'nib') return nibPath(trace(s.pts), s.size, 0)
     let d = ''
@@ -218,16 +221,30 @@ const cut = (m: Motif) => { let p = blocks.get(m); if (!p) blocks.set(m, (p = ne
 const USUAL = 0.75
 export const isMarker = (i: Item): i is Stroke => i.type === 'stroke' && i.pen === 'marker'
 
+const mixed = new Map<string, string>()
+/**
+ * The colour a highlighter is painted in: solid, and paler the weaker it is.
+ * Multiplying a page by a paler solid colour looks the same as multiplying it
+ * by the colour at some strength. But painted solid on one sheet, strokes that
+ * cross leave no trace, so however much is scribbled it looks like one stroke.
+ * `lit`: it lies on something dark, where the usual strength is the full colour.
+ */
+export function washOf(s: Stroke, lit: boolean): string {
+  const a = lit ? Math.min(1, s.alpha / USUAL) : s.alpha, key = s.color + a
+  let c = mixed.get(key)
+  if (!c) {
+    const v = parseInt(s.color.slice(1, 7), 16)
+    if (mixed.size > 400) mixed.clear()
+    mixed.set(key, (c = '#' + [16, 8, 0].map(k => Math.round(((v >> k) & 255) * a + 255 * (1 - a)).toString(16).padStart(2, '0')).join('')))
+  }
+  return c
+}
 /**
  * Highlighter on something dark goes on in two coats: white that turns the
  * paper over, so black is white and white words are black, and then the colour,
  * just as on a light page. This is the second coat.
  */
-export const fullColour = (s: Stroke) => Math.min(1, s.alpha / USUAL)
-export function colourCoat(ctx: Ctx, s: Stroke, p = path2d(s)) {
-  ctx.globalAlpha = fullColour(s); ctx.fillStyle = s.color
-  ctx.fill(p); ctx.globalAlpha = 1
-}
+export function colourCoat(ctx: Ctx, s: Stroke, p = path2d(s)) { ctx.fillStyle = washOf(s, true); ctx.fill(p) }
 /** The first coat, as one shape however many strokes there are, because paper turned over twice is dark again. */
 export function whiteCoat(strokes: { item: Stroke; tf: { s: number; dx: number; dy: number } }[]): Path2D {
   const all = new Path2D()
@@ -249,12 +266,17 @@ export const onMarker = (i: Item): Item | null => (isWriting(i) && luminance(i.c
 /** The other way about: ink chosen for white paper, seen at night on dark. */
 export const atNight = <T extends Item>(i: T): T => (isWriting(i) && luminance(i.color) < PALE ? dye(i) : i)
 
+/** How strong a shape's tint is, beside its line. */
+export const TINT = 0.22
+
 export function luminance(hex: string) {
   const v = parseInt(hex.slice(1, 7), 16)
   return (0.2126 * (v >> 16) + 0.7152 * ((v >> 8) & 255) + 0.0722 * (v & 255)) / 255
 }
 
 export function paintStroke(ctx: Ctx, s: Stroke, p: Path2D) {
+  if (s.pen === 'marker') { ctx.fillStyle = washOf(s, false); return ctx.fill(p) }
+  if (s.tint) { ctx.globalAlpha = s.alpha * TINT; ctx.fillStyle = s.color; ctx.fill(new Path2D(insidePath(s))) }
   ctx.globalAlpha = s.alpha
   const g = s.pen === 'nib' ? undefined : FEEL[s.pen].grain
   ctx.fillStyle = g ? grain(ctx, g, s.color) : s.color
@@ -271,7 +293,7 @@ export function paint(ctx: Ctx, item: Item, forExport = false) {
       ctx.strokeStyle = ctx.fillStyle = item.color
       ctx.lineWidth = item.size; ctx.lineCap = ctx.lineJoin = 'round'
       const p = path2d(item)
-      if (item.fill && item.kind !== 'line' && item.kind !== 'arrow') { ctx.globalAlpha = item.alpha * 0.22; ctx.fill(p); ctx.globalAlpha = item.alpha }
+      if (item.fill && item.kind !== 'line' && item.kind !== 'arrow') { ctx.globalAlpha = item.alpha * TINT; ctx.fill(p); ctx.globalAlpha = item.alpha }
       ctx.stroke(p)
       ctx.globalAlpha = 1
       return

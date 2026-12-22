@@ -4,7 +4,7 @@ import { innerDoc, rectOf, reportOf, setReport } from '../core/frames'
 import type { SavedInk } from '../core/types'
 import { Writer, type Env } from '../core/writer'
 import { kv } from '../platform/kv'
-import { backup, fileName, getMeta, inkKey, lessonId, loadInk, loadPrefs, pageId, saveInk, savePrefs, watchPrefs, type Meta } from '../platform/library'
+import { backup, dated, fileName, getMeta, inkKey, lessonId, loadInk, loadPrefs, pageId, saveInk, savePrefs, watchPrefs, type Meta } from '../platform/library'
 import { copyView, savePage } from './capture'
 import type { FromFrame, ToFrame } from './frame'
 import { ask, type State, type ToPage } from './messages'
@@ -112,7 +112,7 @@ const env: Env = {
       case 'backup':
         if (!w.doc.size) throw new Error('There is no ink on this page yet.')
         await saveInk(meta(), [...w.doc.items])
-        await ask({ type: 'text', file: fileName(title, 'ink.json'), text: JSON.stringify(await backup([id])), mime: 'application/json' })
+        await ask({ type: 'text', file: fileName(dated(title), 'ink.json'), text: JSON.stringify(await backup([id])), mime: 'application/json' })
         return 'Saved an editable copy in Downloads.'
       default: return savePage(w, what as 'png' | 'pdf' | 'html')
     }

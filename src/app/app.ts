@@ -1,6 +1,6 @@
 import { CLOTHS, clothTile, coverFor, coverSvg, EDGE_OF, edgeTile, groundSvg, tileSvg, WAYS, type Border, type Cloth, type Cover, type Ground } from '../core/cloth'
 import { files, kv } from '../platform/kv'
-import { fileName, getMeta, putMeta, restore, type Meta, type Paper } from '../platform/library'
+import { dated, fileName, getMeta, putMeta, restore, type Meta, type Paper } from '../platform/library'
 import { drawPaper, PAGE, PAPERS } from '../pages/paper'
 import { fullCopy, takeIn } from './copies'
 import { enliven, fold, inRoom, lively, openBook } from './flourish'
@@ -410,7 +410,7 @@ async function settings() {
       act('Password', 'Your notes stay as they are. Only the lock changes.', 'Change password', async () => { const r = await ask({ title: 'Change password', fields: [{ name: 'old', label: 'Current password', type: 'password' }, { name: 'next', label: 'New password', type: 'password' }, { name: 'again', label: 'New password again', type: 'password' }, { name: 'hint', label: 'New hint, if you want one' }], go: 'Change password' }); if (!r) return; if (r.next.length < 6) return toast('Use at least 6 characters.'); if (r.next !== r.again) return toast('The new passwords don’t match.'); try { await vault.change(r.old, r.next, r.hint.trim() || undefined); toast('Password changed.') } catch (e) { toast((e as Error).message) } }),
       ...(can ? [act('Touch ID', touch ? 'On' : 'Off', touch ? 'Turn off' : 'Turn on', async () => { const r = await ask({ title: touch ? 'Turn off Touch ID' : 'Turn on Touch ID', fields: [{ name: 'p', label: 'Password', type: 'password' }], go: touch ? 'Turn off' : 'Turn on' }); if (!r) return; try { await vault.setTouch(r.p, !touch); void go(place, true) } catch (e) { toast((e as Error).message) } })] : [])]
       : [act('Private notes', 'A locked place for your own thoughts.', 'Set up', () => void go({ at: 'tijori' }))])),
-    group('Copies', act('Save a full copy', 'Everything in one file: notes, PDFs, pictures and ink. Tijori stays locked inside it.', 'Save a copy', async () => { toast('Gathering everything…'); try { await flushAll(); give(await fullCopy(), fileName(NAME, 'kalam'), 'application/zip'); toast('Saved in Downloads. Keep it on another disk.') } catch (e) { toast((e as Error).message) } }),
+    group('Copies', act('Save a full copy', 'Everything in one file: notes, PDFs, pictures and ink. Tijori stays locked inside it.', 'Save a copy', async () => { toast('Gathering everything…'); try { await flushAll(); give(await fullCopy(), fileName(dated(NAME), 'kalam'), 'application/zip'); toast('Saved in Downloads. Keep it on another disk.') } catch (e) { toast((e as Error).message) } }),
       act('Safety copies', 'Kalam also keeps the last three full copies by itself.', 'Show them', () => native.showCopies()),
       act('Bring a copy in', 'From another Mac, or from Screen Writer in Chrome. Nothing you have is replaced.', 'Choose a file', () => void choosePdf())),
     group('Chrome', h('p', {}, 'Screen Writer in Chrome writes on any web page. To bring its notebooks and PDFs here, open its library, choose “Save a full copy”, then bring that file in above.')),

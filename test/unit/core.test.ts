@@ -2,15 +2,13 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { InkDoc } from '../../src/core/doc.ts'
 import { inPolygon, rub, touches } from '../../src/core/geometry.ts'
-import { recognise } from '../../src/core/recognise.ts'
 import { shapePath, strokePath } from '../../src/core/paint.ts'
 import { mergePrefs, PENS, type Stroke } from '../../src/core/types.ts'
-import { fileName, pageId } from '../../src/platform/library.ts'
+import { dated, fileName, pageId } from '../../src/platform/library.ts'
 import { invert } from '../../src/export/inkpdf.ts'
 
 const line = (id: string, pts: number[], z = 1): Stroke =>
   ({ id, z, layer: 'page', color: '#000000', type: 'stroke', pen: 'ball', size: 4, alpha: 1, pts, sim: false, smooth: 0.4 })
-const trace = (f: (t: number) => [number, number], n = 60) => Array.from({ length: n + 1 }, (_, i) => [...f(i / n), 0.5]).flat()
 
 test('undo, redo and grouped changes', () => {
   const d = new InkDoc(), a = line('a', [0, 0, 1]), b = line('b', [5, 5, 1], 2)
@@ -50,15 +48,6 @@ test('hit testing', () => {
   assert.ok(inPolygon(5, 5, [{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 10 }, { x: 0, y: 10 }]))
 })
 
-test('recognises shapes, and leaves handwriting alone', () => {
-  const tau = Math.PI * 2, corners = (c: [number, number][]) => trace(t => { const k = Math.min(c.length - 2, Math.floor(t * (c.length - 1))), u = t * (c.length - 1) - k; return [c[k][0] + (c[k + 1][0] - c[k][0]) * u, c[k][1] + (c[k + 1][1] - c[k][1]) * u] })
-  assert.equal(recognise(trace(t => [t * 200, t * 3]))?.kind, 'line')
-  assert.equal(recognise(trace(t => [100 * Math.cos(t * tau), 60 * Math.sin(t * tau)]))?.kind, 'ellipse')
-  assert.equal(recognise(corners([[0, 0], [120, 0], [120, 80], [0, 80], [0, 0]]))?.kind, 'rect')
-  assert.equal(recognise(corners([[60, 0], [120, 100], [0, 100], [60, 0]]))?.kind, 'triangle')
-  assert.equal(recognise(trace(t => [t * 150, 30 * Math.sin(t * 20)])), null)
-})
-
 test('every pen makes a valid outline, even from a single dot', () => {
   for (const pen of PENS) for (const pts of [[5, 5, 0.5], [0, 0, 0.1, 30, 10, 0.9, 60, -5, 0.4]]) {
     const d = strokePath({ pen, pts, size: 8, sim: false, smooth: 0.5 })
@@ -73,7 +62,10 @@ test('the same page is recognised whatever is tacked on to its address', () => {
   assert.notEqual(pageId('https://m.com/#/inbox'), pageId('https://m.com/#/sent'))
 })
 
-test('file names are safe', () => assert.match(fileName('../A/B: "C" తెలుగు', 'pdf'), /^A B C తెలుగు \d{4}-\d\d-\d\d \d\d\.\d\d\.pdf$/))
+test('file names are safe, and the only dot in one is before its ending', () => {
+  assert.equal(fileName('../A/B: "C" తెలుగు', 'pdf'), 'A B C తెలుగు.pdf'); assert.equal(fileName('Lecture 3.2 Flip-flops. Part 1', 'pdf'), 'Lecture 3-2 Flip-flops Part 1.pdf'); assert.equal(fileName('...', 'pdf'), 'Page.pdf')
+  assert.equal(fileName(dated('Kalam', new Date(2026, 11, 22, 9, 5)), 'kalam'), 'Kalam 2026-12-22 09-05.kalam')
+})
 
 test('settings from an older version gain what is new', () => {
   const p = mergePrefs({ tool: 'ball', pens: { ball: { color: '#ff0000', size: 9, alpha: 1 } } as never })

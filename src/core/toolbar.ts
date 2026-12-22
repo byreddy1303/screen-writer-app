@@ -1,19 +1,19 @@
 import { ICON, penSvg, SHAPE_ICON } from './art'
 import { BORDERS, edgeTile, motifPath, MOTIFS, tileSvg, WAYS, type Border } from './cloth'
 import { luminance, paint } from './paint'
+import { hasInside, isWave, make, nameOf, SHAPES, type Looks } from './shapes'
 import { isPen, PENS } from './types'
-import type { FontKind, PenKind, Prefs, Rect, ShapeKind, Tool } from './types'
+import type { FontKind, PenKind, Prefs, Rect, Tool } from './types'
 import type { Action, Writer } from './writer'
 
 const NAMES: Record<Tool, [string, string?]> = {
   fountain: ['Fountain pen', 'P'], ball: ['Ballpoint'], pencil: ['Pencil'], brush: ['Brush'], nib: ['Calligraphy pen'], chalk: ['Chalk'],
-  marker: ['Highlighter', 'H'], eraser: ['Eraser', 'E'], select: ['Select and move', 'S'], shape: ['Shapes', 'G'], text: ['Text', 'T'],
+  marker: ['Highlighter', 'H'], area: ['Free-form highlight', 'A'], eraser: ['Eraser', 'E'], select: ['Select and move', 'S'], shape: ['Shapes', 'G'], text: ['Text', 'T'],
   note: ['Sticky note', 'N'], cover: ['Cover, tap to reveal', 'C'], laser: ['Laser pointer', 'L'], fade: ['Fading ink', 'F'], spot: ['Spotlight', 'O'], stamp: ['Block prints and borders', 'B'],
 }
-const SHAPES: [ShapeKind, string][] = [['arrow', 'Arrow'], ['line', 'Line'], ['rect', 'Box'], ['ellipse', 'Circle'], ['triangle', 'Triangle']]
 const FONT_NAMES: [FontKind, string][] = [['sans', 'Plain'], ['hand', 'Handwritten'], ['serif', 'Book'], ['mono', 'Code']]
 
-type Pop = 'pen' | 'stamp' | 'shape' | 'eraser' | 'text' | 'color' | 'save' | 'more' | 'keys'
+type Pop = 'pen' | 'area' | 'stamp' | 'shape' | 'eraser' | 'text' | 'color' | 'save' | 'more' | 'keys'
 
 const h = <K extends keyof HTMLElementTagNameMap>(tag: K, props: Record<string, unknown> = {}, ...kids: (Node | string)[]) => {
   const el = document.createElement(tag)
@@ -114,6 +114,7 @@ export class Toolbar {
       keep(this.slides),
       group(
         this.toolButton('select', ICON.select),
+        this.toolButton('area', ICON.area, undefined, 'area'),
         this.toolButton('shape', SHAPE_ICON.arrow, undefined, 'shape'),
         this.toolButton('text', ICON.text, undefined, 'text'),
         this.toolButton('note', ICON.note),
@@ -182,20 +183,19 @@ export class Toolbar {
       if (id in NAMES || id === 'browse') b.setAttribute('aria-pressed', String(on))
       if (isPen(id as Tool)) b.style.setProperty('--c', p.pens[id as PenKind].color)
     }
-    this.btn.get('shape')!.innerHTML = SHAPE_ICON[p.shape.kind]
+    this.btn.get('shape')!.innerHTML = SHAPE_ICON[w.shapeStyle.kind] ?? SHAPE_ICON.arrow
+    this.btn.get('area')!.style.setProperty('--c', p.area.color)
     this.btn.get('undo')!.disabled = !w.doc.canUndo
     this.btn.get('redo')!.disabled = !w.doc.canRedo
     this.el.classList.toggle('resting', !drawing)
     this.renderInks()
     this.cursor()
     if (this.pop && this.popKind === 'pen' && !isPen(p.tool)) this.closePopover()
-    if (this.pop && ['pen', 'shape', 'eraser', 'text', 'stamp', 'more'].includes(this.popKind!) && !this.pop.contains(w.ui.root.activeElement)) this.fill()
+    if (this.pop && ['pen', 'area', 'shape', 'eraser', 'text', 'stamp', 'more'].includes(this.popKind!) && !this.pop.contains(w.ui.root.activeElement)) this.fill()
   }
 
-  private get usesMarkerInks() { return this.w.prefs.tool === 'marker' || this.w.prefs.tool === 'note' }
-
   private renderInks() {
-    const w = this.w, list = this.usesMarkerInks ? w.prefs.markerInks : w.prefs.inks
+    const w = this.w, list = w.bright ? w.prefs.markerInks : w.prefs.inks
     const now = w.selection.size ? w.selected()[0]?.color : w.color
     const key = list.join() + now
     if (this.inks.dataset.key === key) return
@@ -218,13 +218,13 @@ export class Toolbar {
     )
   }
 
-  private cursor() {
+  cursor() {
     const { w } = this, t = w.prefs.tool
     if (t === 'laser' || t === 'spot' || t === 'eraser') return w.setCursor('none')
     if (t === 'text') return w.setCursor('text')
     if (t === 'select') return w.setCursor('default')
-    if (isPen(t) || t === 'fade') {
-      const s = w.style!, r = Math.max(2, Math.min(30, s.size / 2)), d = Math.ceil(r * 2 + 6)
+    if (isPen(t) || t === 'fade' || t === 'area') {
+      const s = w.style!, r = Math.max(2, Math.min(30, (s.size ?? 9) / 2)), d = Math.ceil(r * 2 + 6)
       const ring = luminance(s.color) > 0.6 ? '#17213a' : '#fff'
       const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${d}" height="${d}"><circle cx="${d / 2}" cy="${d / 2}" r="${r}" fill="${s.color}" stroke="${ring}" stroke-width="1.5"/></svg>`
       return w.setCursor(`url("data:image/svg+xml,${encodeURIComponent(svg)}") ${d / 2} ${d / 2}, crosshair`)
@@ -382,13 +382,46 @@ export class Toolbar {
           ...(kind !== 'marker' && p.pressure ? [slider('Light touch', 0, 1, 0.05, p.touch, v => w.setPrefs({ touch: v }), pc)] : []))
         break
       }
-      case 'shape':
-        kids.push(h('div', { class: 'shapes', role: 'group', 'aria-label': 'Shape' }, ...SHAPES.map(([k, name]) =>
-          h('button', { type: 'button', 'aria-label': name, title: name, 'aria-pressed': p.shape.kind === k, html: SHAPE_ICON[k], onclick: () => { p.shape.kind = k; w.setPrefs({}); this.fill() } }))),
-          slider('Thickness', 1, 20, 0.5, p.shape.size, v => w.setSize(v), v => `${v}`),
-          toggle('Tint the inside', p.shape.fill, v => { p.shape.fill = v; w.setPrefs({}) }),
-          h('p', {}, 'Hold Shift for squares, circles and straight angles.'))
+      case 'area': {
+        const inks = p.small || this.cramped ? [h('div', { class: 'inks' }, ...p.markerInks.map(col =>
+          h('button', { class: 'ink' + (col === p.area.color ? ' on' : ''), type: 'button', style: `--c:${col}`, 'aria-label': `Colour ${col}`, 'aria-pressed': col === p.area.color, onclick: () => { w.setColor(col); this.fill() } })))] : []
+        kids.push(h('h2', {}, NAMES.area[0]), ...inks,
+          slider('Strength', 0.1, 1, 0.05, p.area.alpha, v => { p.area.alpha = v; w.setPrefs({}) }, pc),
+          h('p', {}, 'Draw around something and lift. It stays as you drew it.'),
+          h('p', {}, 'Hold still before you lift, and it becomes the perfect shape.'),
+          h('p', {}, 'Pull the dots to resize it. Click a shape to bring its dots back.'))
         break
+      }
+      case 'shape': {
+        const s = w.shapeStyle, set = (v: Partial<Looks>) => { w.setShape(v); this.fill() }, wavy = isWave(s.kind)
+        if (wavy) {
+          const c = h('canvas', { width: 520, height: 128, class: 'sample' })
+          preview = () => {
+            const now = w.shapeStyle, x = c.getContext('2d')!
+            c.classList.toggle('night', now.pen !== 'marker' && luminance(now.color) > 0.75)
+            x.setTransform(1, 0, 0, 1, 0, 0); x.clearRect(0, 0, c.width, c.height); x.scale(2, 2)
+            paint(x, { id: '', z: 0, layer: 'page', ...make(now, { x: 24, y: 32 }, { x: 236, y: 32 }) })
+          }
+          preview(); kids.push(c)
+        }
+        kids.push(
+          h('div', { class: 'shapes', role: 'group', 'aria-label': 'Shape' }, ...SHAPES.map(k =>
+            h('button', { type: 'button', 'aria-label': nameOf(k), title: nameOf(k), 'aria-pressed': s.kind === k, html: SHAPE_ICON[k], onclick: () => set({ kind: k }) }))),
+          h('h2', {}, 'Draw with'),
+          h('div', { class: 'shapes pens', role: 'group', 'aria-label': 'Draw with' }, ...PENS.map(k => {
+            const [name] = NAMES[k], { color, alpha, size } = p.pens[k]
+            return h('button', { type: 'button', 'aria-label': name, title: name, 'aria-pressed': s.pen === k, onclick: () => set({ pen: k, color, alpha, size: Math.min(k === 'marker' ? 40 : 20, size) }) }, penSample(k, s.pen === k ? s.color : color))
+          })),
+          slider('Thickness', 1, s.pen === 'marker' ? 40 : 20, 0.5, s.size, v => w.setShape({ size: v }), v => `${v}`),
+          ...(wavy ? [slider('Frequency', 1, 14, 0.5, s.waves, v => w.setShape({ waves: v }), v => `${v}`), slider('Height', 2, 48, 1, s.height, v => w.setShape({ height: v }), v => `${v}`)] : []),
+          ...(s.kind === 'curve' ? [slider('Bend', -1.5, 1.5, 0.05, Math.max(-1.5, Math.min(1.5, s.bend)), v => w.setShape({ bend: v }), v => `${Math.round(v * 100)}`)] : []),
+          ...(s.kind === 'table' ? [slider('Columns', 1, 16, 1, s.cols, v => w.setShape({ cols: v }), v => `${v}`), slider('Rows', 1, 16, 1, s.rows, v => w.setShape({ rows: v }), v => `${v}`)] : []),
+          ...(hasInside(s.kind) ? [toggle('Tint the inside', s.fill, v => w.setShape({ fill: v }))] : []),
+          h('p', {}, wavy ? 'Drag along the words. Or draw waves with any pen and hold still, and they come out even.'
+            : s.kind === 'curve' ? 'Pull its middle dot to bend it, right round into a loop.'
+              : 'Hold Shift for squares, circles and straight angles. Click a shape to change or resize it.'))
+        break
+      }
       case 'eraser':
         kids.push(choice('Eraser', [['no', 'Whole stroke'], ['yes', 'Precise']], p.eraser.precise ? 'yes' : 'no', v => { p.eraser.precise = v === 'yes'; w.setPrefs({}) }),
           ...(p.eraser.precise ? [slider('Size', 6, 120, 1, p.eraser.size, v => w.setSize(v), v => `${v}`)] : []),
@@ -429,6 +462,7 @@ export class Toolbar {
           toggle('Hide ink', w.hidden, v => w.setHidden(v)),
           item('Neaten the handwriting here', 'Levels words, and evens out their size and slant', () => { this.closePopover(); w.neatenNow() }),
           toggle('Tidy shapes', p.snapShapes, v => w.setPrefs({ snapShapes: v }), 'Hold still at the end of a stroke'),
+          toggle('Scribble to erase', p.scribble, v => w.setPrefs({ scribble: v }), 'Scribble over ink, then hold still'),
           ...(w.ui.host.dataset.look ? [] : [choice('Tray colour', [['auto', 'Match Mac'], ['light', 'Light'], ['dark', 'Dark']], p.theme, v => w.setPrefs({ theme: v }))]),
           h('hr'),
           ...w.env.menu.filter(a => a.when?.(w) ?? true).map(a => item(a.label, a.hint, () => { this.closePopover(); w.env.run(a.id, w) })),
@@ -438,7 +472,7 @@ export class Toolbar {
       }
       case 'keys':
         kids.push(h('h2', {}, 'While a pen is in hand'), h('dl', {}, ...([
-          ['P', 'Last pen'], ['H', 'Highlighter'], ['E', 'Eraser'], ['S', 'Select'], ['G', 'Shapes'], ['T', 'Text'], ['N', 'Sticky note'], ['B', 'Block prints'],
+          ['P', 'Last pen'], ['H', 'Highlighter'], ['A', 'Free-form highlight'], ['E', 'Eraser'], ['S', 'Select'], ['G', 'Shapes'], ['U', 'Wavy underline'], ['T', 'Text'], ['N', 'Sticky note'], ['B', 'Block prints'],
           ['C', 'Cover'], ['L', 'Laser'], ['F', 'Fading ink'], ['O', 'Spotlight'], ['1 – 6', 'Colours'], ['[  ]', 'Thinner, thicker'],
           ['⌘Z', 'Undo'], ['⇧⌘Z', 'Redo'], ['M', 'Smaller tray'], ['Esc', 'Use the page'], ...(w.pager ? [['←  →', 'Turn slides'] as const, ['X', 'Leave slide out'] as const] : []),
         ] as const).flatMap(([k, v]) => [h('dt', {}, h('kbd', {}, k)), h('dd', {}, v)])))
@@ -452,6 +486,16 @@ export class Toolbar {
     this.toast('Saving…')
     try { this.toast(await this.w.env.export(id, this.w)) } catch (e) { this.toast((e as Error).message || 'That could not be saved.') }
   }
+}
+
+/** A small squiggle in one pen, for its button. */
+function penSample(pen: PenKind, color: string) {
+  const c = h('canvas', { width: 64, height: 44 }), x = c.getContext('2d')!, pts: number[] = []
+  for (let k = 0; k <= 24; k++) pts.push(5 + k * 0.92, 11 - Math.sin((k / 12) * Math.PI) * (pen === 'marker' ? 0 : 5), 0.3 + 0.5 * Math.abs(Math.sin(k / 7)))
+  c.classList.toggle('night', pen !== 'marker' && luminance(color) > 0.75)
+  x.scale(2, 2)
+  paint(x, { id: '', z: 0, layer: 'page', type: 'stroke', pen, color, size: { marker: 12, nib: 6, ball: 2.5 }[pen as string] ?? 4.5, alpha: pen === 'marker' ? 0.75 : 1, pts, sim: false, smooth: 0.4 })
+  return c
 }
 
 /** A looping scribble showing the pen as it is set now. */

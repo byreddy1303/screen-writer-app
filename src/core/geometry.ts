@@ -1,4 +1,5 @@
 import { trace } from './hand'
+import { dense, pairs, within } from './shapes'
 import type { Item, Pt, Rect, Stroke, TextItem } from './types'
 import { FONTS } from './types'
 
@@ -131,6 +132,8 @@ function measure(item: Item): Rect {
 /** Points that stand for the item when testing it against a lasso. */
 export function samples(item: Item): Pt[] {
   if (item.type === 'stroke') {
+    // A shape is only corners, and a long side must count for as much as it is long.
+    if (item.kind || item.area) { const p = pairs(item.pts), b = bounds(item); return dense(p, !!item.area, Math.max(4, (b.w + b.h) / 40)).map(([x, y]) => ({ x, y })) }
     const out: Pt[] = []
     for (let i = 0; i < item.pts.length; i += 3) out.push({ x: item.pts[i], y: item.pts[i + 1] })
     return out
@@ -148,6 +151,10 @@ export function touches(item: Item, x: number, y: number, r: number): boolean {
   if (x < b.x - r || y < b.y - r || x > b.x + b.w + r || y > b.y + b.h + r) return false
   if (item.type === 'stroke') {
     const reach = r + item.size / 2, p = item.pts
+    if (item.area || item.tint) {
+      const q = pairs(p), z = q[q.length - 1]
+      if (within(x, y, q) || segDist(x, y, z[0], z[1], q[0][0], q[0][1]) <= reach) return true
+    }
     if (p.length === 3) return dist(x, y, p[0], p[1]) <= reach
     for (let i = 3; i < p.length; i += 3)
       if (segDist(x, y, p[i - 3], p[i - 2], p[i], p[i + 1]) <= reach) return true
@@ -172,12 +179,20 @@ export function touches(item: Item, x: number, y: number, r: number): boolean {
   return true
 }
 
+/** What an item becomes when only some of its line is left. A piece of a shape isn't a shape. */
+export function piece(s: Stroke, pts: number[]): Stroke {
+  const { kind, from: _f, wave: _w, bend: _b, cells: _c, tint: _t, ...rest } = s
+  return { ...rest, pts, cut: true, ...(kind && { kind: 'cut' as const }) }
+}
+
 /**
  * Rub a circle out of a stroke. Returns the pieces that survive, or null if
  * the circle missed it.
  */
 export function rub(stroke: Stroke, x: number, y: number, r: number): number[][] | null {
   if (!touches(stroke, x, y, r)) return null
+  // A region is one piece of colour, so it goes all at once.
+  if (stroke.area) return []
   const reach = r + stroke.size / 4
   // Fast strokes have points far apart; fill in so the cut lands where the eraser was.
   const p = stroke.made ? trace(stroke.pts, 2.5) : stroke.pts, dense: number[] = p.slice(0, 3)
@@ -205,6 +220,8 @@ export function transform<T extends Item>(item: T, f: (p: Pt) => Pt, scale: numb
     for (let i = 0; i < it.pts.length; i += 3) {
       const q = f({ x: it.pts[i], y: it.pts[i + 1] }); it.pts[i] = q.x; it.pts[i + 1] = q.y
     }
+    if (it.from) { const a = f({ x: it.from[0], y: it.from[1] }), b = f({ x: it.from[2], y: it.from[3] }); it.from = [a.x, a.y, b.x, b.y] }
+    if (it.wave) it.wave = [it.wave[0] * scale, it.wave[1] * scale]
     it.size *= scale
   } else if (it.type === 'shape' || it.type === 'tape') { it.a = f(it.a); it.b = f(it.b); it.size *= scale }
   else {

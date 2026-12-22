@@ -323,26 +323,43 @@ export class Doc {
   }
 }
 
-/**
- * Bring over what was done to these slides on the website: the ink, and which
- * slides to leave out. Ink was measured against the slide as shown there, so it
- * fits this page if the shapes match. Each thing is brought once, so ink erased
- * here, or a slide put back, stays that way.
- */
-export async function bring(doc: Doc, have: readonly Item[], from: string): Promise<{ add: Item[]; odd: number; out: number }> {
-  const { meta } = doc, saved = await kv.getMany<SavedInk & Meta>([inkKey(from), metaKey(from)])
-  const items = saved[inkKey(from)]?.items ?? [], skip = saved[metaKey(from)]?.skip ?? []
-  const had = new Set(meta.brought ?? []), ids = new Set(have.map(i => i.id)), add: Item[] = []
-  let odd = 0
-  for (const i of items) {
-    if (!i.slide || had.has(i.id) || ids.has(i.id)) continue
+/** What a tab has for these slides: its ink, measured against the pages here, and the slides it leaves out. */
+async function inTab(doc: Doc, from: string): Promise<{ marks: Item[]; ids: Set<string>; odd: Set<string>; skip: number[] }> {
+  const saved = await kv.getMany<SavedInk & Meta>([inkKey(from), metaKey(from)]), marks: Item[] = [], ids = new Set<string>(), odd = new Set<string>()
+  for (const i of saved[inkKey(from)]?.items ?? []) {
+    if (!i.slide) continue
+    ids.add(i.id)
     const p = doc.pages.get(String(i.slide)), a = i.anchor
-    if (!p || !a?.w || !a.h || Math.abs(a.h / a.w - p.h / p.w) > 0.04 * (p.h / p.w)) { odd++; continue }
+    // Ink was measured against the slide as shown there, so it fits this page if the shapes match.
+    if (!p || !a?.w || !a.h || Math.abs(a.h / a.w - p.h / p.w) > 0.04 * (p.h / p.w)) { odd.add(i.id); continue }
     const { slide: _, ...rest } = i
-    add.push({ ...rest, layer: 'page', anchor: { path: pathOf(p.key), x: a.x, y: a.y, w: a.w } } as Item)
+    marks.push({ ...rest, layer: 'page', anchor: { path: pathOf(p.key), x: a.x, y: a.y, w: a.w } } as Item)
   }
-  if (add.length) meta.brought = [...had, ...add.map(i => i.id)]
-  const done = new Set(meta.skipped ?? []), fresh = new Set(skip.filter(n => !done.has(n)).map(String))
+  return { marks, ids, odd, skip: saved[metaKey(from)]?.skip ?? [] }
+}
+/** Marks carried here from one tab. Older documents didn't note which tab, so theirs are taken to be from this one. */
+function carried({ brought = [], sources = {} }: Meta, from: string): Set<string> {
+  const known = new Set(Object.values(sources).flat())
+  return new Set([...(sources[from] ?? []), ...brought.filter(id => !known.has(id))])
+}
+
+/**
+ * Keep up with what was done to these slides on the website: ink added there,
+ * ink erased there, and which slides to leave out. Each mark is brought once,
+ * so one erased here, or a slide put back here, stays that way.
+ */
+export async function bring(doc: Doc, have: readonly Item[], from: string): Promise<{ add: Item[]; gone: Item[]; odd: number; out: number }> {
+  const { meta } = doc, tab = await inTab(doc, from), mine = carried(meta, from), had = new Set(meta.brought ?? []), here = new Set(have.map(i => i.id))
+  const add = tab.marks.filter(i => !had.has(i.id) && !here.has(i.id))
+  // A tab with no ink at all says nothing about what was erased: its record may simply have been cleared.
+  const gone = tab.ids.size ? have.filter(i => mine.has(i.id) && !tab.ids.has(i.id)) : []
+  // What was erased there is forgotten, so that it is brought again if undo puts it back.
+  if (tab.ids.size) for (const id of mine) if (!tab.ids.has(id)) { mine.delete(id); had.delete(id) }
+  for (const i of add) { mine.add(i.id); had.add(i.id) }
+  meta.brought = had.size ? [...had] : undefined
+  if (mine.size) meta.sources = { ...meta.sources, [from]: [...mine] }
+
+  const { skip } = tab, done = new Set(meta.skipped ?? []), fresh = new Set(skip.filter(n => !done.has(n)).map(String))
   const left = doc.order.filter(k => !fresh.has(k)), out = doc.order.length - left.length
   // Unmarking a slide on the website later puts it back, if it was the mark that took it out.
   const back = (meta.skipped ?? []).filter(n => !skip.includes(n) && !left.includes(String(n))).map(String)
@@ -351,7 +368,17 @@ export async function bring(doc: Doc, have: readonly Item[], from: string): Prom
     doc.putBack(back)
   }
   meta.skipped = skip.length ? [...skip] : undefined
-  return { add, odd, out: left.length ? out : 0 }
+  return { add, gone, odd: [...tab.odd].filter(id => !had.has(id)).length, out: left.length ? out : 0 }
+}
+
+/**
+ * The PDF that a tab stands for: its ink exactly as it is there now, and none
+ * of the slides it leaves out, whatever was brought here before. Marks and
+ * pages added only here are in it too.
+ */
+export async function asInTab(doc: Doc, have: readonly Item[], from: string): Promise<{ items: Item[]; keys: string[] }> {
+  const { marks, skip } = await inTab(doc, from), mine = carried(doc.meta, from), theirs = new Set(marks.map(i => i.id)), out = new Set(skip.map(String))
+  return { items: [...have.filter(i => !mine.has(i.id) && !theirs.has(i.id)), ...marks], keys: doc.order.filter(k => !out.has(k)) }
 }
 
 /**

@@ -1,9 +1,17 @@
 import type { Border, Motif } from './cloth'
 
 export type PenKind = 'fountain' | 'ball' | 'pencil' | 'brush' | 'nib' | 'chalk' | 'marker'
-export type ShapeKind = 'line' | 'arrow' | 'rect' | 'ellipse' | 'triangle'
+/** Drawn from one end to the other. The second row repeats along the way. */
+export type LineKind = 'line' | 'arrow' | 'darrow' | 'curve' | WaveKind
+export type WaveKind = 'wave' | 'zigzag' | 'loops' | 'clock'
+/** Drawn in a box. */
+export type BoxKind =
+  | 'rect' | 'round' | 'ellipse' | 'triangle' | 'rtri' | 'diamond' | 'para' | 'trap' | 'penta' | 'hexa' | 'star' | 'cloud' | 'bubble' | 'cyl'
+  | 'brace' | 'bracket' | 'check' | 'cross' | 'axes' | 'table'
+  | 'and' | 'or' | 'not' | 'nand' | 'nor' | 'xor' | 'flip'
+export type ShapeKind = LineKind | BoxKind
 export type Tool =
-  | PenKind | 'eraser' | 'select' | 'shape' | 'text' | 'note' | 'cover' | 'laser' | 'fade' | 'spot' | 'stamp'
+  | PenKind | 'area' | 'eraser' | 'select' | 'shape' | 'text' | 'note' | 'cover' | 'laser' | 'fade' | 'spot' | 'stamp'
 
 export interface Pt { x: number; y: number }
 export interface Rect { x: number; y: number; w: number; h: number }
@@ -59,9 +67,28 @@ export interface Stroke extends Base {
   made?: 1
   /** Highlighter written on something dark, so it has to lighten instead of darken. */
   glow?: boolean
+  /**
+   * A shape, drawn in this pen. `pts` holds only its corners, and the line
+   * between them is straight. `poly` is an outline with no name of its own, and
+   * `cut` a piece that the precise eraser left of a shape, which isn't one any more.
+   */
+  kind?: ShapeKind | 'poly' | 'cut'
+  /** The two points a shape was pulled between: x, y, x, y. It is drawn again from them when it is resized. */
+  from?: number[]
+  /** For a line that repeats: how long one wave is, and how far it swings to each side. */
+  wave?: [number, number]
+  /** For a curved arrow: how far it bows out, as a share of its length. Below zero it bows the other way. */
+  bend?: number
+  /** For a table: columns and rows. */
+  cells?: [number, number]
+  /** Its inside is tinted. */
+  tint?: boolean
+  /** Highlighter that fills the inside of `pts`. With `smooth` at 0 its sides are straight. */
+  area?: boolean
 }
+/** A shape from before 2.0. New ones are strokes, so that they can be drawn in any pen. */
 export interface Shape extends Base {
-  type: 'shape'; kind: ShapeKind; size: number; alpha: number; a: Pt; b: Pt; fill: boolean
+  type: 'shape'; kind: 'line' | 'arrow' | 'rect' | 'ellipse' | 'triangle'; size: number; alpha: number; a: Pt; b: Pt; fill: boolean
 }
 export type FontKind = 'sans' | 'hand' | 'serif' | 'mono'
 /**
@@ -87,7 +114,16 @@ export interface Prefs {
   tool: Tool
   pen: PenKind
   pens: Record<PenKind, PenStyle>
-  shape: PenStyle & { kind: ShapeKind; fill: boolean }
+  shape: PenStyle & {
+    kind: ShapeKind; fill: boolean; pen: PenKind
+    /** For lines that repeat: how many waves to a stretch of 140, and how high. */
+    waves: number; height: number
+    bend: number; cols: number; rows: number
+  }
+  /** The free-form highlighter. */
+  area: { color: string; alpha: number }
+  /** Scribbling over ink and holding still rubs it out. */
+  scribble: boolean
   text: { color: string; size: number; font: FontKind; bold: boolean }
   stamp: { what: 'motif' | 'border'; motif: Motif; border: Border; way: number; color: string; size: number }
   /** How many times each stroke is repeated around a centre. 0 for ordinary writing. */
@@ -126,7 +162,9 @@ export const DEFAULT_PREFS: Prefs = {
     chalk: { color: '#ef7d1a', size: 9, alpha: 1 },
     marker: { color: '#ffe03d', size: 22, alpha: 0.75 },
   },
-  shape: { color: '#d3233b', size: 4, alpha: 1, kind: 'arrow', fill: false },
+  shape: { color: '#d3233b', size: 4, alpha: 1, kind: 'arrow', fill: false, pen: 'ball', waves: 5, height: 10, bend: 0.3, cols: 4, rows: 4 },
+  area: { color: '#ffe03d', alpha: 0.75 },
+  scribble: true,
   text: { color: '#1d2f8f', size: 22, font: 'sans', bold: false },
   stamp: { what: 'motif', motif: 'mango', border: 'temple', way: 0, color: '#b0135a', size: 90 },
   mirror: 0,
@@ -157,7 +195,7 @@ export function mergePrefs(saved: Partial<Prefs> | undefined): Prefs {
   if (!saved) return base
   const out = { ...base, ...saved }
   out.pens = { ...base.pens, ...saved.pens }
-  for (const k of ['shape', 'text', 'note', 'eraser', 'dock', 'stamp'] as const) {
+  for (const k of ['shape', 'area', 'text', 'note', 'eraser', 'dock', 'stamp'] as const) {
     // Up to 2.0 a marker was saved over `stamp` by mistake, so take only what has the right shape.
     Object.assign(out, { [k]: { ...base[k], ...(typeof saved[k] === 'object' ? saved[k] : undefined) } })
   }

@@ -10,7 +10,7 @@ import type { SavedInk } from '../core/types'
 import { blobOf, html, type HtmlPage, judge } from '../export/compose'
 import { inExtension, kv } from '../platform/kv'
 import { files } from '../platform/kv'
-import { backup, fileName, getMeta, inkKey, loadInk, loadPrefs, putMeta, saveInk, savePrefs, watchPrefs, type Added, type Meta, type Paper } from '../platform/library'
+import { backup, dated, fileName, getMeta, inkKey, loadInk, loadPrefs, putMeta, saveInk, savePrefs, watchPrefs, type Added, type Meta, type Paper } from '../platform/library'
 import { bring, Doc, handout, isPdf, keepPdf, keyOf, type Page } from './document'
 import { choosePages } from './choose'
 import { Panel } from './panel'
@@ -402,7 +402,7 @@ const env: Env = {
       give(await html(out, meta.title, meta.src ?? ''), fileName(meta.title, 'html'))
     } else {
       await saveInk(meta, [...items()])
-      give(new Blob([JSON.stringify(await backup([meta.id]))], { type: 'application/json' }), fileName(meta.title, 'ink.json'))
+      give(new Blob([JSON.stringify(await backup([meta.id]))], { type: 'application/json' }), fileName(dated(meta.title), 'ink.json'))
     }
     return 'Saved in Downloads.'
   },
@@ -431,13 +431,14 @@ async function putPicture(f: Blob, at?: { x: number; y: number }) {
 }
 
 async function bringOver(from: string) {
-  const { add, odd, out } = await bring(doc, items(), from)
-  if (add.length) w.doc.change([], add)
+  const { add, gone, odd, out } = await bring(doc, items(), from)
+  if (add.length || gone.length) w.doc.change(gone, add)
   keep()
   if (out) { now = 0; layPages(); w.refresh() }
   panel.render()
   const on = new Set(add.map(keyOf)).size, said = [
     add.length && `Added your ink from ${on} slide${on === 1 ? '' : 's'} on the website.`,
+    gone.length && `Took away ${gone.length === 1 ? 'a mark' : `${gone.length} marks`} you erased there.`,
     out && `Left out the ${out === 1 ? 'slide' : `${out} slides`} you marked.`,
     odd && (add.length ? `${odd} mark${odd === 1 ? '' : 's'} didn’t line up and stayed there.` : 'Your ink on the website doesn’t line up with this PDF, so it stayed there.'),
   ].filter(Boolean)

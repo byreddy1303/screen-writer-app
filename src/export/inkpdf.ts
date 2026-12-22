@@ -1,6 +1,7 @@
 import { appendBezierCurve, clip, closePath, concatTransformationMatrix, drawObject, endPath, fill, LineCapStyle, LineJoinStyle, lineTo, moveTo, PDFDocument, popGraphicsState, pushGraphicsState, rgb, setFillingRgbColor, setGraphicsState, setLineJoin, type PDFOperator, type PDFPage } from 'pdf-lib'
 import { bounds, overlaps } from '../core/geometry'
-import { fullColour, hasGrain, isMarker, onMarker, pathOf } from '../core/paint'
+import { hasGrain, isMarker, onMarker, pathOf, TINT, washOf } from '../core/paint'
+import { insidePath } from '../core/ribbon'
 import type { Item, Rect, Shape, Stroke } from '../core/types'
 import { backdrop, marks, PAGE, roomMarks } from '../pages/paper'
 import type { Paper, Room } from '../platform/library'
@@ -34,17 +35,16 @@ function steps(d: string): PDFOperator[] {
   return out
 }
 /** Highlighter, all painted on one sheet that is then blended with the page once, as it is on screen. */
-function sheet(pdf: PDFDocument, page: PDFPage, how: 'Multiply' | 'Difference', list: (Placed & { item: Stroke })[], look: (p: Placed & { item: Stroke }) => { color: string; alpha: number }) {
+function sheet(pdf: PDFDocument, page: PDFPage, how: 'Multiply' | 'Difference', list: (Placed & { item: Stroke })[], look: (p: Placed & { item: Stroke }) => string) {
   if (!list.length) return
-  const states: Record<string, { Type: string; ca: number }> = {}, ops: PDFOperator[] = []
+  const ops: PDFOperator[] = []
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity
   for (const p of list) {
-    const { color, alpha } = look(p), v = parseInt(color.slice(1, 7), 16), name = `A${Math.round(alpha * 100)}`, b = spanOf(p)
-    states[name] = { Type: 'ExtGState', ca: alpha }
-    ops.push(setGraphicsState(name), setFillingRgbColor((v >> 16) / 255, ((v >> 8) & 255) / 255, (v & 255) / 255), ...steps(outlineOn(p)), fill())
+    const v = parseInt(look(p).slice(1, 7), 16), b = spanOf(p)
+    ops.push(setFillingRgbColor((v >> 16) / 255, ((v >> 8) & 255) / 255, (v & 255) / 255), ...steps(outlineOn(p)), fill())
     x0 = Math.min(x0, b.x - 2); y0 = Math.min(y0, b.y - 2); x1 = Math.max(x1, b.x + b.w + 2); y1 = Math.max(y1, b.y + b.h + 2)
   }
-  const form = pdf.context.formXObject(ops, { BBox: [x0, -y1, x1, -y0], Group: { Type: 'Group', S: 'Transparency', CS: 'DeviceRGB', I: true }, Resources: { ExtGState: states } } as never)
+  const form = pdf.context.formXObject(ops, { BBox: [x0, -y1, x1, -y0], Group: { Type: 'Group', S: 'Transparency', CS: 'DeviceRGB', I: true }, Resources: {} } as never)
   const drawn = page.node.newXObject('Marks', pdf.context.register(form)), blend = page.node.newExtGState('Blend', pdf.context.obj({ Type: 'ExtGState', BM: how }))
   page.pushOperators(pushGraphicsState(), setGraphicsState(blend), drawObject(drawn), popGraphicsState())
 }
@@ -62,8 +62,8 @@ export async function inkOnPage(pdf: PDFDocument, page: PDFPage, view: Matrix, p
   page.pushOperators(pushGraphicsState(), concatTransformationMatrix(a, b, -c, -d, e, f), setLineJoin(LineJoinStyle.Round))
   const ordered = placed.filter(p => !isMarker(p.item)), bright = placed.filter(isLit)
   // On something dark: white that turns the page over. Then all the colours, on it and on light paper.
-  sheet(pdf, page, 'Difference', bright, () => ({ color: '#ffffff', alpha: 1 }))
-  sheet(pdf, page, 'Multiply', placed.filter((p): p is Placed & { item: Stroke } => isMarker(p.item)), p => ({ color: p.item.color, alpha: p.item.glow ? fullColour(p.item) : p.item.alpha }))
+  sheet(pdf, page, 'Difference', bright, () => '#ffffff')
+  sheet(pdf, page, 'Multiply', placed.filter((p): p is Placed & { item: Stroke } => isMarker(p.item)), p => washOf(p.item, !!p.item.glow))
   for (let i = 0; i < ordered.length; i++) {
     const { item, tf } = ordered[i]
     if (asCurve(item)) {
@@ -71,9 +71,12 @@ export async function inkOnPage(pdf: PDFDocument, page: PDFPage, view: Matrix, p
       const d = pathOf(item)
       if (!d) continue
       const lay = (item: Stroke | Shape, color = hex(item.color)) => {
-        if (item.type === 'stroke') return page.drawSvgPath(d, { ...at, color, opacity: item.alpha })
+        if (item.type === 'stroke') {
+          if (item.tint) page.drawSvgPath(insidePath(item), { ...at, color, opacity: item.alpha * TINT })
+          return page.drawSvgPath(d, { ...at, color, opacity: item.alpha })
+        }
         const solid = item.fill && item.kind !== 'line' && item.kind !== 'arrow'
-        if (solid) page.drawSvgPath(d, { ...at, color, opacity: item.alpha * 0.22 })
+        if (solid) page.drawSvgPath(d, { ...at, color, opacity: item.alpha * TINT })
         page.drawSvgPath(d, { ...at, borderColor: color, borderWidth: item.size, borderOpacity: item.alpha, borderLineCap: LineCapStyle.Round })
       }
       lay(item, color)

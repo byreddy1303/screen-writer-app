@@ -48,6 +48,8 @@ export interface Meta {
   peek?: string
   /** Ids of ink already brought over from a website, so it is brought only once. */
   brought?: string[]
+  /** The same, by the page each came from. */
+  sources?: Record<string, string[]>
 }
 interface Stored extends SavedInk { stamp: string }
 
@@ -131,8 +133,17 @@ export async function restore(text: string): Promise<number> {
   return b.pages.length
 }
 
+/**
+ * A file is named after its title, with no dot in it anywhere. Where there is
+ * one, a Mac's save window shows the ending as part of the name to be edited,
+ * and clearing the rest takes ".pdf" with it, leaving a file nothing will open.
+ */
 export const fileName = (title: string, ext: string) => {
-  const base = title.replace(/[^\p{L}\p{M}\p{N} ._-]+/gu, ' ').replace(/\s+/g, ' ').replace(/^[. ]+/, '').trim().slice(0, 70) || 'Page'
-  const d = new Date(), two = (n: number) => String(n).padStart(2, '0')
-  return `${base} ${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}.${two(d.getMinutes())}.${ext}`
+  const base = title.replace(/(\d)\.(?=\d)/g, '$1-').replace(/[^\p{L}\p{M}\p{N} _-]+/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 80).trim() || 'Page'
+  return `${base}.${ext}`
+}
+/** For copies made again and again, such as backups: the title and when it was. */
+export const dated = (title: string, d = new Date()) => {
+  const two = (n: number) => String(n).padStart(2, '0')
+  return `${title} ${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}-${two(d.getMinutes())}`
 }
