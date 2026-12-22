@@ -91,14 +91,25 @@ Where a page has its own slide viewer, with a page-number box and "/ 49" after i
 - adds slide buttons to the tray. **←** and **→** turn slides with the pen still in hand
 - lets you press **X** to leave a slide out of your PDF. Press it again to put it back
 
-The save button then offers the PDF with your ink, only the slides you wrote on, or the PDF opened to edit first. These use the site's own download link. If it can't be fetched directly, press the site's download button with the pens out, then **Write on it**.
+The save button then offers the PDF with your ink, only the slides you wrote on, or the PDF opened to edit first. A PDF taken from the tab is always what the tab shows: ink you erased and slides you left out stay out. These use the site's own download link. If it can't be fetched directly, press the site's download button with the pens out, then **Write on it**.
+
+## Shapes and highlighting
+
+- **Shapes** (G) has 35, from boxes and brackets to logic gates, axes and tables, drawn in any pen. Pull a shape's dots to resize it. Click one to change its pen, colour or thickness, or turn it into another.
+- **Wavy underlines** (U) can be as thick, tight and high as you like. Pull an end and it gains waves instead of stretching.
+- **A curved arrow** bends by its middle dot, right round into a loop, for state diagrams.
+- **The free-form highlighter** (A) fills whatever you draw around. Lift to keep it as drawn, or hold still first and it becomes the perfect box, circle or stepped outline.
+- **Hold still** with any pen and a rough circle, box, triangle, arrow or wave is redrawn cleanly in that pen.
+- **Scribble** over ink and hold still to rub it out.
+- Highlighter of one colour joins into one piece however much you scribble, on screen and in everything you save.
 
 ## Keys
 
 | In Kalam | | With a pen in hand | |
 |---|---|---|---|
 | ⌘N, ⇧⌘N | New note, new notebook | P, H, E | Last pen, highlighter, eraser |
-| ⌘O | Open a PDF | G, T, N | Shapes, text, sticky note |
+| ⌘O | Open a PDF | A, G, U | Free-form highlighter, shapes, wavy underline |
+| | | T, N | Text, sticky note |
 | ⌘J | Today's journal | S | Select, move, resize |
 | ⌘1 to ⌘5 | Library, Calendar, Journal, Tijori, Culture | C | Cover, tap to reveal |
 | ⌘F | Search | L, F, O | Laser, fading ink, spotlight |
@@ -110,7 +121,7 @@ The save button then offers the PDF with your ink, only the slides you wrote on,
 
 In Chrome, **⌥W** takes the pens out and **⌥Q** switches between writing and using the page.
 
-- Hold still at the end of a stroke and a rough line, circle, box or triangle becomes a clean one.
+- Hold Shift for squares, circles and straight angles.
 - Click the pen you're holding to change its thickness, smoothing, pressure, and how much to neaten your handwriting.
 - Eighteen block prints and twelve woven borders can be stamped anywhere, from a mango to a Bathukamma.
 - Right-click, or the second button on your pen, erases while held.

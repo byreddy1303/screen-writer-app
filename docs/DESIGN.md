@@ -32,6 +32,8 @@ Ink on a slide or picture is measured against that picture, so it scales with th
 
 Ink on a website's slide is stored as a position on that slide, so it can be placed on the matching page of the site's PDF (`bring` in `src/pages/document.ts`), provided the shapes match. Ink and left-out marks are each carried over once: something erased or put back in the reader isn't overruled by the website later.
 
+A PDF taken from the tab is put together from the tab's own ink and marks (`asInTab`), whatever was carried over before. The library's copy is brought up to date at the same time: ink erased on the website goes, but ink changed here is kept. Each document notes which tab its ink came from, because one PDF can belong to two lectures.
+
 `Doc` holds a document's pages, order and saving, and knows nothing about the screen. The reader, the library's combine button and the extension's hidden page all use it. The hidden page has no storage of its own, so the background worker fetches for it (`carriedKV`).
 
 ## Handwriting
@@ -49,6 +51,22 @@ Every point the pad reports is used, including those the browser bundles between
 What is dark is judged from a small map of the slide, picture or video, at nine places along the stroke (`src/core/dark.ts`), because slides often have white figures pasted on black. It is looked at again every second, since slides load late, sites have a day and a night, and videos move on. Light paper is never turned over, or it would show a black bar. Anything saved is judged afresh from the finished page.
 
 In a note at night the same judgement decides which ink is shown pale: on the dark page, but not on a white picture in it.
+
+## Highlighter that joins
+
+A highlighter's sheet is blended with the page by `multiply`. Multiplying by a colour at some strength equals multiplying by a paler, solid one, so every stroke is painted solid (`washOf` in `src/core/paint.ts`) and the sheet is blended once. Strokes that cross then leave no trace. The stroke being drawn goes on the same sheet, and pictures, HTML and PDFs are made the same way. Over other Mac apps there is no page to blend with, so there the colour is pure and the whole sheet is see-through.
+
+## Shapes
+
+Every shape is a list of points (`src/core/shapes.ts`), stored as an ordinary stroke in whichever pen drew it. So moving, erasing, night colours and PDFs needed nothing new. `src/core/ribbon.ts` inks them with exact corners. A shape also remembers the two points it was pulled between and is drawn again from them when resized, which keeps corners round and arrowheads their size.
+
+**Reading a hand** (`src/core/recognise.ts`). A rough loop is trimmed where its ends overran, calmed, and straightened. How much of its line runs in four directions at right angles tells a box from a circle, however messy they are. For a long loop that says nothing, since most of it runs level anyway, so the outline that fits better decides. `test/unit/shaky.ts` draws with a simulated unsteady hand, and the tests ask for at least 90 to 98 right out of 100, depending on the shape, with no letter ever taken for one.
+
+**Holding still** means staying inside a space 9 pixels wide for half a second. A pen is never quite still, and slow careful drawing leaves a space that small long before then.
+
+**Scribbling out** takes the ink a scribble covers before the ink it only crosses, and ink before highlights, so a table's lines survive when a digit in it is crossed out.
+
+The format is the one the extension used in 1.3 and 1.4, so ink from there opens unchanged. `test/fixtures/ink-1.4.0.json` was made by that version.
 
 ## Saving
 

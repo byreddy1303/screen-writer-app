@@ -94,8 +94,7 @@ test('moved from the black slide to light paper it becomes an ordinary highlight
   const s = await box('#slide'), a = await box('#words')
   await tool(page, 'Highlighter'); await stroke(page, row(s.x + 640, s.y + 180, 120), 2)
   await tool(page, 'Select and move'); await stroke(page, [[s.x + 700, s.y + 180], [s.x + 700, s.y + 300], [a.x + 700, a.y + 18]], 8)
-  await page.screenshot({ path: `${OUT}/moved.png` })
-  const last = (await probe<It[]>(r, page, 'items')).at(-1)!; console.log('#', JSON.stringify(last).slice(0, 400))
+  const last = (await probe<It[]>(r, page, 'items')).at(-1)!
   assert.equal(!!last.glow, false)
   const at = await seen(); assert.ok(light(at(a.x + 750, a.y + 6)) > 190)
   await page.keyboard.press('Control+z')

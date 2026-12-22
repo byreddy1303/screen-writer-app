@@ -338,6 +338,7 @@ export class Writer {
       const old = this.selected()
       return this.doc.change(old, old.map(i => ({ ...i, color })))
     }
+    this.fitted = null
     if (t === 'text') p.text.color = color
     else if (t === 'note') p.note.color = color
     else if (t === 'stamp') { p.stamp.color = color; p.stamp.what = 'motif' }
@@ -351,7 +352,7 @@ export class Writer {
 
   setSize(size: number) {
     const t = this.prefs.tool
-    if (this.picked) return this.setShape({ size: clamp(Math.round(size * 2) / 2, 1, 80) })
+    if (t === 'shape') return this.setShape({ size: clamp(Math.round(size * 2) / 2, 1, 80) })
     if (t === 'text') this.prefs.text.size = clamp(Math.round(size), 10, 120)
     else if (t === 'stamp') this.prefs.stamp.size = clamp(Math.round(size), 24, 600)
     else if (t === 'eraser') this.prefs.eraser.size = clamp(Math.round(size), 6, 120)
@@ -379,8 +380,10 @@ export class Writer {
     }
   }
   setShape(p: Partial<Looks>) {
-    const i = this.picked
-    if (!i) { Object.assign(this.prefs.shape, p); this.setPrefs({}); return this.drawLiveSoon() }
+    // While the dots of a shape just made are still out, its sliders tune that one as well as the next. Choosing another shape or pen is about the next one only.
+    const tuning = Object.keys(p).every(k => /^(size|waves|height|bend|cols|rows|fill)$/.test(k)), made = this.prefs.tool === 'shape' && tuning && this.fitted ? this.doc.get(this.fitted) : null, i = this.picked ?? (made?.type === 'stroke' && made.kind ? made : null)
+    if (!this.picked) { Object.assign(this.prefs.shape, p); if (!tuning) this.fitted = null; this.setPrefs({}) }
+    if (!i) return this.drawLiveSoon()
     // A slider sends a stream of small changes. Together they are one thing to undo.
     if (!this.styling) this.doc.begin()
     clearTimeout(this.styling)
@@ -684,13 +687,14 @@ export class Writer {
    * the layer it was drawn on. Returns what to store with it, and how far to
    * shift it if it ends up somewhere else.
    */
-  private settle(from: Layer, box: Rect): { layer: LayerKey; anchor?: Anchor; dx: number; dy: number } {
+  private settle(from: Layer, box: Rect, own = false): { layer: LayerKey; anchor?: Anchor; dx: number; dy: number } {
     if (this.glassy) return { layer: 'screen', dx: 0, dy: 0 }
     const o = from.origin(), win: Rect = { x: o.x + box.x, y: o.y + box.y, w: box.w, h: box.h }
     const fat: Rect = { x: win.x - 2, y: win.y - 2, w: win.w + 4, h: win.h + 4 }
     const share = (r: Rect) => { const m = meet(fat, r); return (m.w * m.h) / (fat.w * fat.h) }
     // Letters of one word must move as one, so writing close in time and place shares its home and anchor.
-    const last = this.lastAnchor, now = performance.now(), near = 90, was = last && this.layers.get(last.layer)
+    // What marks the words it lies on (`own`) goes with those, unless it touches the last thing made.
+    const last = this.lastAnchor, now = performance.now(), near = own ? 0 : 90, was = last && this.layers.get(last.layer)
     if (last && was && now - last.t < 5000) {
       const p = was.origin(), here: Rect = { ...win, x: win.x - p.x, y: win.y - p.y }
       if (here.x < last.box.x + last.box.w + near && here.x + here.w > last.box.x - near &&
@@ -719,7 +723,7 @@ export class Writer {
 
   /** Finish a new item drawn on `from`: give it a place in the pile, and a home. */
   private home<T extends Item>(from: Layer, item: T, box: Rect = bounds(item)): T {
-    const { layer, anchor, dx, dy } = this.settle(from, box)
+    const { layer, anchor, dx, dy } = this.settle(from, box, item.type === 'stroke' && (item.pen === 'marker' || isWave(item.kind)))
     const at = dx || dy ? transform(item, p => ({ x: p.x + dx, y: p.y + dy }), 1) : item
     const made = { ...at, id: uid(), z: this.doc.topZ + 1, layer, anchor }
     if (!anchor) delete made.anchor
@@ -1017,6 +1021,7 @@ export class Writer {
 
   /** The shape that was just made. Its dots are out until something else is pressed. */
   private fitted: string | null = null
+  private get penning() { return isPen(this.prefs.tool) || this.prefs.tool === 'fade' }
   /** The shape whose dots are out: the one just made, or the only thing selected. */
   private get target(): Stroke | Shape | null {
     const i = (this.fitted && this.doc.get(this.fitted)) || (this.selection.size === 1 ? this.selected()[0] : null)
@@ -1030,14 +1035,17 @@ export class Writer {
     if (ends) return { dots: dots.map(([k, x, y]) => [k, ...to(x, y)]), line: (i.kind === 'curve' ? bow(ends[0], ends[1], (i as Stroke).bend ?? 0) : ends).map(q => to(q[0], q[1])) }
     const pad = (i.type === 'stroke' && i.area ? 0 : (i.size * t.s) / 2) + 5, b = boxOf(i), [x, y] = to(b.x, b.y), frame = { x: x - pad, y: y - pad, w: b.w * t.s + 2 * pad, h: b.h * t.s + 2 * pad }
     // On something small the dots in the middle of its sides would crowd the corners.
-    const roomy = (k: Dot) => k.length > 1 || (/n|s/.test(k) ? frame.w : frame.h) > 46
+    // With a pen in hand the middles are left out too: that is just where an arrow would start from a circle.
+    const roomy = (k: Dot) => k.length > 1 || (!this.penning && (/n|s/.test(k) ? frame.w : frame.h) > 46)
     return { frame, dots: dots.filter(d => roomy(d[0])).map(([k, u, v]) => { const q = to(u, v); return [k, q[0] + (k.includes('w') ? -pad : k.includes('e') ? pad : 0), q[1] + (k.includes('n') ? -pad : k.includes('s') ? pad : 0)] }) }
   }
   private dotAt(i: Stroke | Shape, x: number, y: number): Dot | 'move' | null {
     const h = this.handles(i)
     if (!h) return null
     const [k, far] = h.dots.map(d => [d[0], Math.hypot(d[1] - x, d[2] - y)] as const).reduce((a, b) => (b[1] < a[1] ? b : a))
-    if (far <= 13) return k
+    if (far <= (this.penning ? 9 : 13)) return k
+    // The next stroke may well begin on the edge of the last, so a pen takes hold of nothing but dots.
+    if (this.penning) return null
     if (h.line) return h.line.some((q, n) => n && segDist(x, y, h.line![n - 1][0], h.line![n - 1][1], q[0], q[1]) < 7) ? 'move' : null
     const f = h.frame!, off = Math.max(f.x - x, x - f.x - f.w, f.y - y, y - f.y - f.h)
     return Math.abs(off) < 5 ? 'move' : null

@@ -2,6 +2,7 @@ import { degrees, PDFDocument, rgb, type PDFPage } from 'pdf-lib'
 import * as pdfjs from 'pdfjs-dist'
 import { loadPictures, setPictures } from '../core/paint'
 import { transform } from '../core/geometry'
+import { isLine } from '../core/shapes'
 import type { Item, SavedInk } from '../core/types'
 import { lightFigures, tonesOf } from '../core/dark'
 import { isMarker } from '../core/paint'
@@ -247,7 +248,10 @@ export class Doc {
     return items.filter(i => i.anchor?.path === path).map(i => {
       // In page units: x becomes h - y, and y becomes x.
       const a = i.anchor!, k = w / a.w!, on = (q: { x: number; y: number }) => ({ x: h - (q.y - a.y) * k, y: (q.x - a.x) * k })
-      return { ...transform(i, on, k), anchor: { path, x: 0, y: 0, w: wide } }
+      const made = { ...transform(i, on, k), anchor: { path, x: 0, y: 0, w: wide } }
+      // A shape is drawn upright between its two points, so one lying on its side has to go by its corners from now on.
+      if (made.type === 'stroke' && made.from && !isLine(made.kind)) delete made.from
+      return made
     })
   }
 
