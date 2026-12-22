@@ -1,3 +1,4 @@
+import type { Tones } from './dark'
 import type { Rect } from './types'
 
 /**
@@ -5,7 +6,10 @@ import type { Rect } from './types'
  * From another site the browser keeps them private, so our script inside the
  * frame reports what it shows, and that report stands in for the real thing.
  */
-export interface Report { art: Rect | null; dark: boolean; scroll: { x: number; y: number } }
+/** Marks what we add to a page, so that we never mistake it for part of the page. */
+export const OURS = 'data-screen-writer'
+
+export interface Report { art: Rect | null; tones: Tones | null; scroll: { x: number; y: number } }
 const reports = new WeakMap<Element, Report>()
 export const setReport = (frame: Element, r: Report) => { reports.set(frame, r) }
 export const reportOf = (frame: Element) => reports.get(frame)
@@ -44,9 +48,9 @@ export function rectOf(el: Element): Rect {
   return { x: r.x + o.x, y: r.y + o.y, w: r.width, h: r.height }
 }
 
-/** Everything under a point, topmost first, looking into frames and web components. */
+/** Everything of the page's own under a point, topmost first, looking into frames and web components. */
 export function stackAt(x: number, y: number, doc: Document | ShadowRoot = document): Element[] {
-  return doc.elementsFromPoint(x, y).filter(el => el.getRootNode() === doc).flatMap(el => {
+  return doc.elementsFromPoint(x, y).filter(el => el.getRootNode() === doc && !el.hasAttribute(OURS)).flatMap(el => {
     const shadow = shadowOf(el)
     if (shadow) return [...stackAt(x, y, shadow), el]
     const inner = innerDoc(el)
@@ -90,6 +94,9 @@ export function reported(path: string, frame: Element): Rect | null | undefined 
   if (what === '@doc') return { x: o.x - r.scroll.x, y: o.y - r.scroll.y, w: o.w, h: 0 }
   return r.art && { x: o.x + r.art.x, y: o.y + r.art.y, w: r.art.w, h: r.art.h }
 }
+
+/** Where the slide in another site's frame is in the window. */
+export const artOf = (frame: Element) => reported(joinPath('', '@art'), frame) ?? null
 
 const clippers = new WeakMap<Element, Element[]>()
 /**

@@ -1,0 +1,23 @@
+<!doctype html><meta charset="utf-8"><title>Viewer</title>
+<style>body { margin: 0; background: #fff; font: 15px sans-serif } :fullscreen { background: #fff } canvas, video { display: block; width: 1000px; height: 562px } #n { width: 40px } button { padding: 5px 12px }</style>
+<div><button id="p" aria-label="Previous page">Prev</button> <input id="n" type="text" value="1"><span>/ 9</span> <button id="x" aria-label="Next page">Next</button> <button id="full">Full screen</button> <span id="pressed"></span></div>
+<canvas id="c" width="1600" height="900"></canvas>
+<script>
+  const n = document.getElementById('n'), c = document.getElementById('c'), g = c.getContext('2d')
+  function draw() {
+    const light = n.value === '3'
+    g.fillStyle = light ? '#fff' : '#000'; g.fillRect(0, 0, 1600, 900)
+    g.fillStyle = light ? '#111' : '#fff'; g.font = '60px Georgia'; g.fillText(`Slide ${n.value}: the ready queue`, 120, 200)
+  }
+  draw()
+  document.getElementById('x').onclick = () => { n.value = Math.min(9, +n.value + 1); draw() }
+  document.getElementById('p').onclick = () => { n.value = Math.max(1, +n.value - 1); draw() }
+  document.getElementById('full').onclick = () => document.documentElement.requestFullscreen()
+  addEventListener('pointerdown', e => { document.getElementById('pressed').textContent = `${e.clientX | 0},${e.clientY | 0}` })
+  if (/video/.test(location.search)) {
+    // A lecture recorded in front of a black board.
+    const v = document.createElement('video'); v.muted = true; v.srcObject = c.captureStream(10); c.replaceWith(v); v.play(); setInterval(draw, 100)
+    for (const id of ['p', 'n', 'x']) document.getElementById(id).remove()
+    document.querySelector('span').remove()
+  }
+</script>

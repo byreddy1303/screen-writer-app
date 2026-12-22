@@ -2,7 +2,8 @@ import { edgeTile, motifPath, paintTile, WAYS, type Motif } from './cloth'
 import { getStroke } from 'perfect-freehand'
 import { outline as inkEdge, trace, type Pencil } from './hand'
 import { LINE, NOTE_FONT, NOTE_PAD, bounds, layText, noteFont, wrap } from './geometry'
-import type { Item, PenKind, Shape, Stroke } from './types'
+import { turned } from './dark'
+import type { Item, PenKind, Shape, Stroke, TextItem } from './types'
 
 type Ctx = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D
 
@@ -52,6 +53,8 @@ export function strokePath(s: Line, live = false): string {
     end: { taper: s.cut || live ? 0 : f.end * s.size, cap: f.cap ?? true },
   })
   if (outline.length < 3) return ''
+  // Round the same way as strokes made now. Joined into one shape, two that wound against each other would leave a hole where they cross.
+  outline.reverse()
   let d = `M${n(outline[0][0])} ${n(outline[0][1])}Q`
   for (let i = 0; i < outline.length; i++) {
     const [x0, y0] = outline[i], [x1, y1] = outline[(i + 1) % outline.length]
@@ -123,7 +126,7 @@ export function pathOf(item: Stroke | Shape): string {
   if (d === undefined) paths.set(item, (d = item.type === 'stroke' ? strokePath(item) : shapePath(item)))
   return d
 }
-function path2d(item: Stroke | Shape) {
+export function path2d(item: Stroke | Shape) {
   let p = path2ds.get(item)
   if (!p) path2ds.set(item, (p = item.type === 'stroke' ? strokeShape(item) : new Path2D(pathOf(item))))
   return p
@@ -211,8 +214,40 @@ const cut = (m: Motif) => { let p = blocks.get(m); if (!p) blocks.set(m, (p = ne
 
 /* ---------- drawing ---------- */
 
-/** On dark pages highlighter is thinned to this, so light text stays readable through it. */
-export const DARK_MARKER = 0.4
+/** How strong the highlighter comes out of the box. On dark paper that is the full colour. */
+const USUAL = 0.75
+export const isMarker = (i: Item): i is Stroke => i.type === 'stroke' && i.pen === 'marker'
+
+/**
+ * Highlighter on something dark goes on in two coats: white that turns the
+ * paper over, so black is white and white words are black, and then the colour,
+ * just as on a light page. This is the second coat.
+ */
+export const fullColour = (s: Stroke) => Math.min(1, s.alpha / USUAL)
+export function colourCoat(ctx: Ctx, s: Stroke, p = path2d(s)) {
+  ctx.globalAlpha = fullColour(s); ctx.fillStyle = s.color
+  ctx.fill(p); ctx.globalAlpha = 1
+}
+/** The first coat, as one shape however many strokes there are, because paper turned over twice is dark again. */
+export function whiteCoat(strokes: { item: Stroke; tf: { s: number; dx: number; dy: number } }[]): Path2D {
+  const all = new Path2D()
+  for (const { item, tf } of strokes) all.addPath(path2d(item), new DOMMatrix([tf.s, 0, 0, tf.s, tf.dx, tf.dy]))
+  return all
+}
+
+const dyed = new WeakMap<Item, Item>()
+function dye<T extends Item>(i: T): T {
+  let d = dyed.get(i)
+  if (!d) dyed.set(i, (d = { ...i, color: turned(i.color) }))
+  return d as T
+}
+const PALE = 0.45
+/** Handwriting, shapes and typed words. The rest brings its own background or colours. */
+export const isWriting = (i: Item): i is Stroke | Shape | TextItem => (i.type === 'stroke' ? i.pen !== 'marker' : i.type === 'shape' || i.type === 'text')
+/** Ink pale enough for dark paper can't be read on a bright highlighter, so there it is written dark. Null if it needs no change. */
+export const onMarker = (i: Item): Item | null => (isWriting(i) && luminance(i.color) >= PALE ? dye(i) : null)
+/** The other way about: ink chosen for white paper, seen at night on dark. */
+export const atNight = <T extends Item>(i: T): T => (isWriting(i) && luminance(i.color) < PALE ? dye(i) : i)
 
 export function luminance(hex: string) {
   const v = parseInt(hex.slice(1, 7), 16)

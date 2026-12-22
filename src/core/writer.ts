@@ -3,9 +3,10 @@ import { above, meet, windowOf } from './frames'
 import { InkDoc } from './doc'
 import { innerDoc } from './frames'
 import { bounds, dist, inPolygon, layText, rub, samples, textFont, touches, transform, union, LINE, NOTE_FONT, NOTE_PAD } from './geometry'
-import { Bars, elementFor, Layer, makeHost, TOP } from './layers'
+import { Bars, BLEND, elementFor, Layer, makeHost, STILL, TOP, type Sight, type Tf } from './layers'
 import { shape, type Sample } from './hand'
-import { DARK_MARKER, loadPictures, luminance, paint, paintStroke, strokeShape } from './paint'
+import { mostly } from './dark'
+import { atNight, colourCoat, isMarker, isWriting, loadPictures, luminance, paint, paintStroke, strokeShape } from './paint'
 import { recognise } from './recognise'
 import { DEFAULT_PREFS, FONTS, isPen, mergePrefs } from './types'
 import type { Stamp, Tape, Cover, Anchor, Item, LayerKey, Note, PenKind, PenStyle, Prefs, Pt, Rect, SavedInk, Shape, Stroke, TextItem, Tool } from './types'
@@ -45,9 +46,11 @@ export interface Env {
   picture?(): void
   /** Leaves out ink that belongs to something not on show, such as a removed page. */
   shows?(item: Item): boolean
+  /** For a typed note: its paper is dark now, so ink meant for white paper is shown pale. */
+  night?(): boolean
 }
 
-interface Live { layer: Layer; pen: PenKind; style: PenStyle; pts: number[]; /** When each point arrived. */ at: number[]; ahead: Sample[]; ruled: boolean; pointer: string; flat: boolean; held: number; glow: boolean; hub?: Pt; snapped?: Shape | Stroke; fade: boolean }
+interface Live { layer: Layer; pen: PenKind; style: PenStyle; pts: number[]; /** When each point arrived. */ at: number[]; ahead: Sample[]; ruled: boolean; pointer: string; flat: boolean; held: number; /** Whether it lies on something dark, and when that was last looked at. Only highlighter needs to know, and at night all ink in a note. */ glow: boolean; judged: number; hub?: Pt; snapped?: Shape | Stroke; fade: boolean }
 type Gesture =
   | { kind: 'pen'; live: Live }
   | { kind: 'erase' }
@@ -77,14 +80,18 @@ export class Writer {
   readonly layers = new Map<LayerKey, Layer>()
   selection = new Set<string>()
 
-  private hl = makeHost('highlighter', TOP - 4)
-  private glow = makeHost('glow', TOP - 3)
+  private glow = makeHost('glow', TOP - 4)
+  private hl = makeHost('highlighter', TOP - 3)
   private ink = makeHost('ink', TOP - 2)
   private liveHost = makeHost('live', TOP - 1)
   readonly ui = makeHost('ui', TOP)
   private surface = document.createElement('div')
   private live = document.createElement('canvas')
   private lctx = this.live.getContext('2d')!
+  /** Under the stroke being made with the highlighter: the white that turns dark paper over. */
+  private coat = document.createElement('canvas')
+  private cctx = this.coat.getContext('2d')!
+  private coated = false
   private bar: Toolbar
   private gesture: Gesture | null = null
   private pointer: Pt | null = null
@@ -103,12 +110,12 @@ export class Writer {
       // On our own pages the title bar (z-index 12) stays above the ink and within reach.
       this.hosts.forEach((h, i) => { h.host.style.zIndex = String([9, 10, 11, 13, 14][i]) })
     }
-    for (const h of [this.hl, this.glow, this.ink]) h.root.innerHTML = `<style>${css}</style>`
-    this.hl.host.style.mixBlendMode = 'multiply'
-    Object.assign(this.glow.host.style, { mixBlendMode: 'screen', opacity: DARK_MARKER })
+    for (const h of [this.glow, this.hl, this.ink]) h.root.innerHTML = `<style>${css}</style>`
+    this.hl.host.style.mixBlendMode = BLEND.hl; this.glow.host.style.mixBlendMode = BLEND.glow
     this.ui.root.innerHTML = `<style>${css}</style>`
-    this.live.style.cssText = 'position:fixed;left:0;top:0;pointer-events:none;'
-    this.liveHost.root.append(this.live)
+    this.live.style.cssText = this.coat.style.cssText = 'position:fixed;left:0;top:0;pointer-events:none;'
+    this.liveHost.root.append(this.live); this.glow.root.append(this.coat)
+    this.coat.style.display = 'none'
     this.surface.className = 'surface'
     // Inside our own app the tray wears the app's colours.
     if (document.documentElement.dataset.look) this.ui.host.dataset.look = document.documentElement.dataset.look
@@ -188,9 +195,9 @@ export class Writer {
     this.stops.push(() => ro.disconnect())
     // Catches changes that resize nothing we watch: tabs, accordions, late-loading lists.
     const tick = setInterval(() => { if (document.hidden) return
-      this.attach(); this.rehome(); this.relayout()
+      this.attach(); this.rehome(); this.relayout(); this.look()
     }, 1000)
-    this.stops.push(() => clearInterval(tick))
+    this.stops.push(() => { clearInterval(tick); clearTimeout(this.lookTimer) })
     // Viewers scroll, drag and re-centre their slide in ways that send no event we can hear, so watch the slide itself.
     // This runs only while such ink is on show.
     this.stops.push(() => { cancelAnimationFrame(this.following); this.following = 0 })
@@ -199,7 +206,12 @@ export class Writer {
   }
 
   destroy() {
-    void this.flush(); this.stops.forEach(f => f()); this.stops = []
+    void this.flush()
+    for (const f of this.stops) try { f() } catch { /* an update cut us off from it already */ }
+    this.stops = []
+    if (this.keysFrom !== window) try { this.keysFrom.removeEventListener('keydown', this.key, true) } catch { /* that page has gone */ }
+    // With no ink left, a repaint already on its way has nothing to draw.
+    this.doc.load([])
     this.layers.forEach(l => l.destroy()); this.layers.clear()
     for (const h of this.hosts) h.host.remove()
   }
@@ -283,7 +295,7 @@ export class Writer {
 
   setHidden(hidden: boolean) {
     this.hidden = hidden
-    for (const h of [this.hl, this.glow, this.ink]) h.host.style.display = hidden ? 'none' : ''
+    for (const h of [this.glow, this.hl, this.ink]) h.host.style.display = hidden ? 'none' : ''
     if (!hidden) this.relayoutSoon()
     this.emit()
   }
@@ -333,14 +345,15 @@ export class Writer {
   /** Swap to another page's ink without reloading, for sites that change address in place. */
   async reload() {
     void this.flush()
-    this.selection.clear(); this.lastAnchor = null; this.fading = []
+    this.selection.clear(); this.lastAnchor = null; this.fading = []; this.lit.clear(); this.sure = false
     const ink = await this.env.loadInk()
     this.doc.load(ink?.items ?? [])
   }
 
   /* ---------- slides ---------- */
 
-  private get hosts() { return [this.hl, this.glow, this.ink, this.liveHost, this.ui] }
+  /** From the bottom up. */
+  private get hosts() { return [this.glow, this.hl, this.ink, this.liveHost, this.ui] }
 
   visible(i: Item) {
     return (this.env.shows?.(i) ?? true) && (!i.slide || i.slide === this.slide)
@@ -367,7 +380,9 @@ export class Writer {
   /** What is on show has changed: repaint from scratch. */
   refresh() {
     this.spread()
-    for (const l of this.layers.values()) { l.measure(); if (!l.sync()) l.redraw() }
+    for (const l of this.layers.values()) l.measure()
+    this.look(false)
+    for (const l of this.layers.values()) if (!l.sync()) l.redraw()
     this.editor?.place(); this.drawLiveSoon(); this.emit()
   }
 
@@ -388,7 +403,7 @@ export class Writer {
       const around = homesOf(el).find(h => h.el !== el || h.how === 'on')
       if (around) parent = this.layer(`${around.how}:${pathTo(around.el)}`, around.el)
     }
-    l = new Layer(key, inside ? el : null, parent, { ink: this.ink.root, hl: this.hl.root, glow: this.glow.root }, id => this.flip(id), this.scrolledNow)
+    l = new Layer(key, inside ? el : null, parent, { ink: this.ink.root, hl: this.hl.root, glow: this.glow.root }, this.sight, id => this.flip(id), this.scrolledNow)
     this.layers.set(key, l)
     return l
   }
@@ -428,8 +443,13 @@ export class Writer {
     if (one && one.type !== 'cover' && this.visible(one) && one.z >= this.doc.topZ) {
       const l = this.layers.get(one.layer)
       const moved = l?.measure()
-      if (l && !l.sync()) { if (moved) l.redraw(); else l.draw(one) }
-    } else for (const l of this.layers.values()) { l.measure(); if (!l.sync()) l.redraw() }
+      // Highlighter over pale ink on a dark slide changes that ink, so then everything is painted again.
+      if (l && !l.sync()) { if (moved || (isMarker(one) && this.sight.lit(one))) l.redraw(); else l.draw(one) }
+    } else {
+      for (const l of this.layers.values()) l.measure()
+      this.look(false)
+      for (const l of this.layers.values()) if (!l.sync()) l.redraw()
+    }
     this.drawLiveSoon(); this.emit()
   }
 
@@ -441,12 +461,13 @@ export class Writer {
   relayout() {
     this.spread()
     for (const l of this.layers.values()) { const moved = l.measure(); if (!l.sync() && moved) l.redraw() }
-    this.editor?.place(); this.sizeLive(); this.drawLiveSoon()
+    this.editor?.place(); this.drawLiveSoon()
   }
   private bars = new Bars()
   private scrolledNow = () => this.scrolled()
   private scrolled = (e?: Event) => {
     const box = e?.target instanceof Element ? e.target : null
+    this.look(true, true)
     for (const l of this.layers.values()) {
       // Ink that isn't carried by this box but is glued to something in it has to be moved by hand.
       const stuck = box && l.el !== box && !(l.el && box.contains(l.el)) && l.items.some(i => { const t = i.anchor && thingOf(i.anchor); return t && t !== box && box.contains(t) })
@@ -460,6 +481,87 @@ export class Writer {
   private under<T>(f: () => T): T {
     this.surface.style.pointerEvents = 'none'
     try { return f() } finally { this.surface.style.pointerEvents = '' }
+  }
+
+  /* ---------- highlighter on dark and light ---------- */
+
+  /** Whether each highlighter stroke seen so far lies on something dark just now, and at night in a note, all other ink. */
+  private lit = new Map<string, boolean>()
+  private get night() { return !!this.env.night?.() }
+  /**
+   * Whether every stroke that was made on something dark, and has been seen
+   * since, still lies on something dark. Then one not seen yet surely does too.
+   * Any other is taken to be on light paper until it is seen: a highlight that
+   * shows a moment late is better than a black bar.
+   */
+  private sure = false
+  private readonly sight: Sight = {
+    lit: i => this.lit.get(i.id) ?? (!isMarker(i) || ((!!i.glow || this.night) && this.sure)),
+    night: () => this.night,
+  }
+  /** The paper itself has changed, as when night falls. */
+  relight() { this.lit.clear(); this.sure = false; this.refresh() }
+
+  private onDark(l: Layer, i: Item | number[], t: Tf = STILL): boolean | null {
+    const o = l.origin(), b = Array.isArray(i) || isMarker(i) ? null : bounds(i), pts = Array.isArray(i) ? i : isMarker(i) ? i.pts : [b!.x + b!.w / 2, b!.y + b!.h / 2, 0]
+    return this.under(() => mostly(pts, (px, py) => {
+      const x = px * t.s + t.dx + o.x, y = py * t.s + t.dy + o.y
+      return x < 0 || y < 0 || x >= innerWidth || y >= innerHeight ? null : darkAt(x, y)
+    }))
+  }
+
+  private lookTimer = 0
+  private retries = 0
+  private from = 0
+  private lookSoon(ms = 110) { if (!this.lookTimer) this.lookTimer = window.setTimeout(() => { this.lookTimer = 0; this.look() }, ms) }
+  /**
+   * See what the highlighter in view lies on. Paper that is light must never be
+   * turned over, or it shows a black bar, and what is beneath can change:
+   * slides load late, sites have a day and a night, videos move on.
+   */
+  private look(repaint = true, onlyNew = false) {
+    if (this.gesture || document.hidden) return
+    const seen: [Layer, Item, Tf][] = [], { night } = this
+    for (const l of this.layers.values()) {
+      const o = l.origin()
+      for (const i of l.items) {
+        if (!isMarker(i) && !(night && isWriting(i))) continue
+        const b = l.box(i), x = b.x + o.x, y = b.y + o.y
+        if (x < innerWidth && y < innerHeight && x + b.w > 0 && y + b.h > 0) seen.push([l, i, l.tf(i)])
+      }
+    }
+    // Everything new, and a few of the rest in turn, so a page full of highlighter costs no more than a page with a little.
+    const fresh = seen.filter(([, i]) => !this.lit.has(i.id)), changed = new Set<Layer>(), before = this.sure
+    if (onlyNew && !fresh.length) return
+    const known = onlyNew ? [] : seen.filter(([, i]) => this.lit.has(i.id)), some = known.length > 8 ? Array.from({ length: 8 }, (_, k) => known[(this.from + k) % known.length]) : known
+    if (!onlyNew) this.from += 8
+    for (const [l, i, t] of [...fresh, ...some]) {
+      const is = this.onDark(l, i, t)
+      if (is === null) continue
+      if (is !== this.sight.lit(i)) changed.add(l)
+      this.lit.set(i.id, is)
+    }
+    const met = this.doc.items.filter(i => this.lit.has(i.id) && isMarker(i) && (i.glow || night))
+    this.sure = met.length > 0 && met.every(i => this.lit.get(i.id))
+    if (this.sure !== before) for (const l of this.layers.values()) if (l.items.some(i => isMarker(i) && !this.lit.has(i.id))) changed.add(l)
+    if (repaint) for (const l of changed) l.redraw()
+    // A slide that should be dark and isn't is probably still being drawn.
+    if (seen.some(([, i]) => isMarker(i) && i.glow && this.lit.get(i.id) === false)) { if (this.retries++ < 30) this.lookSoon(150) } else this.retries = 0
+  }
+
+  /** After something is moved: is it on something dark now? */
+  private rejudge(items: Item[]) {
+    const fresh: Item[] = []
+    for (const i of items) {
+      const l = (isMarker(i) || this.night) && this.layers.get(i.layer)
+      if (!l) continue
+      const is = this.onDark(l, i, l.tf(i))
+      if (is === null) continue
+      this.lit.set(i.id, is)
+      if (isMarker(i) && is !== !!i.glow) { const { glow: _, ...rest } = i; fresh.push(is ? { ...rest, glow: true } : rest) }
+    }
+    if (fresh.length) this.doc.amend(fresh)
+    this.refresh()
   }
 
   private get glassy() { return this.prefs.pinned || this.env.kind === 'mac' }
@@ -576,11 +678,11 @@ export class Writer {
         const pen = isPen(tool) ? tool : this.prefs.pen === 'marker' ? 'fountain' : this.prefs.pen
         const live: Live = {
           layer, pen, style: { ...this.prefs.pens[pen] }, pts: [p.x, p.y, this.pressure(e)], at: [e.timeStamp], ahead: [], ruled: false,
-          pointer: e.pointerType, flat: true, held: 0, fade: tool === 'fade',
-          glow: pen === 'marker' && this.under(() => darkAt(e.clientX, e.clientY)),
+          pointer: e.pointerType, flat: true, held: 0, fade: tool === 'fade', judged: e.timeStamp,
+          glow: (pen === 'marker' || this.night) && this.under(() => darkAt(e.clientX, e.clientY)),
         }
         if (this.mirrored) { const h = this.hubFor(e.clientX, e.clientY), o = layer.origin(); live.hub = { x: h.x - o.x, y: h.y - o.y } }
-        if (pen === 'marker' && !live.fade) Object.assign(this.liveHost.host.style, { mixBlendMode: live.glow ? 'screen' : 'multiply', opacity: live.glow ? DARK_MARKER : 1 })
+        if (pen === 'marker' && !live.fade) this.liveHost.host.style.mixBlendMode = BLEND.hl
         this.gesture = { kind: 'pen', live }
       } else if (tool === 'shape' || tool === 'cover') this.gesture = { kind: tool, layer, a: p, b: p }
       else if (tool === 'select') this.beginSelect(e, layer)
@@ -597,7 +699,11 @@ export class Writer {
       this.bar.stepAside(e.clientX, e.clientY)
       const steps = e.getCoalescedEvents?.() ?? []
       const all = steps.length ? steps : [e]
-      if (g.kind === 'pen') { this.extend(g.live, all, e.shiftKey); this.foresee(g.live, e) }
+      if (g.kind === 'pen') {
+        this.extend(g.live, all, e.shiftKey); this.foresee(g.live, e)
+        // A stroke may start on a white figure and run on over black.
+        if (g.live.pen === 'marker' && e.timeStamp - g.live.judged > 120) { g.live.judged = e.timeStamp; g.live.glow = this.onDark(g.live.layer, g.live.pts) ?? g.live.glow }
+      }
       else if (g.kind === 'erase') for (const s of all) this.eraseAt(s.clientX, s.clientY)
       else if (g.kind === 'laser') { const t = performance.now(); for (const s of all) this.laser.push({ x: s.clientX, y: s.clientY, t }) }
       else {
@@ -646,7 +752,7 @@ export class Writer {
     const base = { id: '', z: 0, layer: l.layer.key, color: l.style.color, size: l.style.size, alpha: l.style.alpha }
     if (l.pen === 'marker') {
       if (g.kind !== 'line') return
-      l.snapped = { ...base, type: 'stroke', pen: 'marker', pts: [g.a.x, g.a.y, 0.5, g.b.x, g.b.y, 0.5], sim: false, smooth: 0, made: 1, ...(l.glow && { glow: true }) }
+      l.snapped = { ...base, type: 'stroke', pen: 'marker', pts: [g.a.x, g.a.y, 0.5, g.b.x, g.b.y, 0.5], sim: false, smooth: 0, made: 1 }
     } else l.snapped = { ...base, type: 'shape', kind: g.kind, a: g.a, b: g.b, fill: false, size: Math.max(1.5, l.style.size * 0.7) }
     this.drawLiveSoon()
   }
@@ -668,7 +774,7 @@ export class Writer {
     this.bar.stepAside(null)
     if (!g) return
     if (g.kind === 'pen') { this.commitPen(g.live); this.checkContrast(g.live, e) }
-    else if (g.kind === 'move' || g.kind === 'scale') { this.resettle(g.start); this.doc.end() }
+    else if (g.kind === 'move' || g.kind === 'scale') { this.resettle(g.start); this.doc.end(); this.rejudge(this.selected()) }
     else if (g.kind === 'erase') this.doc.end()
     else if (g.kind === 'lasso') this.closeLasso(g)
     else if (g.kind === 'press') { const made = this.pressed(g); this.doc.change([], [this.home(g.layer, made)]) }
@@ -685,7 +791,7 @@ export class Writer {
         this.doc.change([], [this.home<Shape>(layer, { id: '', z: 0, layer: layer.key, color, type: 'shape', kind, size, alpha, fill, a, b })])
       }
     }
-    Object.assign(this.liveHost.host.style, { mixBlendMode: '', opacity: '' })
+    this.liveHost.host.style.mixBlendMode = ''
     this.drawLiveSoon()
   }
 
@@ -707,14 +813,16 @@ export class Writer {
         if (far > 24 && took > 30) this.pace = clamp(this.pace * 0.92 + (far / took) * 0.08, 0.12, 2.5)
       }
     }
-    return { id: '', z: 0, layer: l.layer.key, type: 'stroke', pen: l.pen, ...l.style, pts, sim: false, smooth: 0, made: 1, ...(l.glow && { glow: true }) }
+    return { id: '', z: 0, layer: l.layer.key, type: 'stroke', pen: l.pen, ...l.style, pts, sim: false, smooth: 0, made: 1 }
   }
 
   private commitPen(l: Live) {
     clearTimeout(l.held)
-    const s = l.snapped ?? this.liveStroke(l, true)
+    let s = l.snapped ?? this.liveStroke(l, true)
+    if (isMarker(s) && !l.fade) { l.glow = this.onDark(l.layer, s.pts) ?? l.glow; if (l.glow) s = { ...s, glow: true } }
     if (l.fade) { if (s.type === 'stroke') this.fading.push({ layer: l.layer, item: s, t: performance.now() }); return }
     const first = this.home(l.layer, s)
+    if (isMarker(first) || this.night) this.lit.set(first.id, l.glow)
     if (!l.hub) { this.doc.change([], [first]); this.neatSoon(first); return }
     // Repeats share the first one's place, so the whole figure moves as one.
     const to = this.layer(first.layer) ?? l.layer, o = l.layer.origin(), p = to.origin(), hub = { x: l.hub.x + o.x - p.x, y: l.hub.y + o.y - p.y }
@@ -868,7 +976,7 @@ export class Writer {
         const left = rub(it, p.x, p.y, r)
         if (!left) continue
         del.push(it)
-        for (const pts of left) add.push({ ...it, id: uid(), pts: pts.map(v => Math.round(v * 100) / 100), cut: true })
+        for (const pts of left) { const id = uid(), lit = this.lit.get(it.id); if (lit !== undefined) this.lit.set(id, lit); add.push({ ...it, id, pts: pts.map(v => Math.round(v * 100) / 100), cut: true }) }
       } else del.push(it)
     }
     this.doc.change(del, add)
@@ -1022,7 +1130,7 @@ export class Writer {
       Object.assign(el.style, {
         left: `${o.x + item.at.x * t.s + t.dx}px`, top: `${o.y + item.at.y * t.s + t.dy}px`,
         font: item.type === 'text' ? textFont({ ...item, size: size * t.s }) : `500 ${size * t.s}px ${FONTS.sans}`,
-        lineHeight: String(LINE), color: item.type === 'text' ? item.color : luminance(item.color) > 0.45 ? '#17213a' : '#fff',
+        lineHeight: String(LINE), color: item.type === 'text' ? (this.night ? atNight(item) : item).color : luminance(item.color) > 0.45 ? '#17213a' : '#fff',
         background: item.type === 'note' ? item.color : '', width: item.w ? `${item.w * t.s}px` : '',
         padding: item.type === 'note' ? `${NOTE_PAD * t.s}px` : '',
       })
@@ -1116,12 +1224,25 @@ export class Writer {
 
   /* ---------- the live canvas ---------- */
 
-  private sizeLive() {
-    const k = Math.min(3, devicePixelRatio || 1), w = Math.round(innerWidth * k), h = Math.round(innerHeight * k)
-    if (this.live.width !== w || this.live.height !== h) {
-      this.live.width = w; this.live.height = h
-      this.live.style.width = innerWidth + 'px'; this.live.style.height = innerHeight + 'px'
-    }
+  /** The part of the window the live sheet covers. */
+  private field: Rect = { x: 0, y: 0, w: 0, h: 0 }
+  /**
+   * All of the window, except for the highlighter: that has to be blended with
+   * the page on every frame, so its sheets reach only a little way round the stroke.
+   */
+  private reach(): Rect {
+    const all: Rect = { x: 0, y: 0, w: innerWidth, h: innerHeight }, l = this.gesture?.kind === 'pen' ? this.gesture.live : null
+    if (l?.pen !== 'marker' || l.hub || l.fade || this.fading.length || this.laser.length) return all
+    const o = l.layer.origin(), pad = l.style.size + 24, step = 160
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity
+    for (let i = 0; i < l.pts.length; i += 3) { x0 = Math.min(x0, l.pts[i]); y0 = Math.min(y0, l.pts[i + 1]); x1 = Math.max(x1, l.pts[i]); y1 = Math.max(y1, l.pts[i + 1]) }
+    const x = Math.floor((x0 + o.x - pad) / step) * step, y = Math.floor((y0 + o.y - pad) / step) * step
+    return meet(all, { x, y, w: Math.ceil((x1 + o.x + pad - x) / step) * step, h: Math.ceil((y1 + o.y + pad - y) / step) * step })
+  }
+  private fitLive(c: HTMLCanvasElement, k: number) {
+    const { x, y, w, h } = this.field, W = Math.max(1, Math.round(w * k)), H = Math.max(1, Math.round(h * k))
+    if (c.width !== W || c.height !== H) { c.width = W; c.height = H }
+    Object.assign(c.style, { left: x + 'px', top: y + 'px', width: w + 'px', height: h + 'px' })
   }
   private drawLiveSoon() {
     if (this.liveQueued) return
@@ -1131,29 +1252,42 @@ export class Writer {
 
   private drawLive() {
     const c = this.lctx, k = Math.min(3, devicePixelRatio || 1), now = performance.now()
-    this.sizeLive()
+    const f = (this.field = this.reach())
+    this.fitLive(this.live, k)
     c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, this.live.width, this.live.height)
-    const into = (l: Layer) => { const o = l.origin(); c.setTransform(k, 0, 0, k, o.x * k, o.y * k) }
+    const wasCoated = this.coated
+    this.coated = false
+    const into = (l: Layer) => { const o = l.origin(); c.setTransform(k, 0, 0, k, (o.x - f.x) * k, (o.y - f.y) * k) }
     const g = this.gesture
 
     this.fading = this.fading.filter(f => now - f.t < FADE_AFTER + FADE_FOR)
     for (const f of this.fading) {
       into(f.layer)
       const left = 1 - Math.max(0, now - f.t - FADE_AFTER) / FADE_FOR
-      paint(c, { ...f.item, alpha: f.item.alpha * left })
+      const shown = this.night ? atNight(f.item) : f.item
+      paint(c, { ...shown, alpha: shown.alpha * left })
     }
     if (g?.kind === 'pen') {
       into(g.live.layer)
-      const s = g.live.snapped ?? this.liveStroke(g.live), hub = g.live.hub
-      const path = s.type === 'stroke' ? strokeShape(s) : null, one = () => { if (path) paintStroke(c, s as Stroke, path); else paint(c, s) }
+      const made = g.live.snapped ?? this.liveStroke(g.live), s = this.night && g.live.glow ? atNight(made) : made, hub = g.live.hub
+      const path = s.type === 'stroke' ? strokeShape(s) : null, lit = isMarker(s) && g.live.glow
+      if (lit) { this.fitLive(this.coat, k); this.cctx.setTransform(1, 0, 0, 1, 0, 0); this.cctx.clearRect(0, 0, this.coat.width, this.coat.height) }
+      const one = () => {
+        if (lit) { this.cctx.setTransform(c.getTransform()); this.cctx.fillStyle = '#fff'; this.cctx.fill(path!); this.coated = true; colourCoat(c, s, path!) }
+        else if (path) paintStroke(c, s as Stroke, path)
+        else paint(c, s)
+      }
       if (!hub) one()
       else for (const f of this.turns(hub)) {
         const a = f({ x: 0, y: 0 }), b = f({ x: 1, y: 0 }), d = f({ x: 0, y: 1 })
         c.save(); c.transform(b.x - a.x, b.y - a.y, d.x - a.x, d.y - a.y, a.x, a.y); one(); c.restore()
       }
+      // An empty sheet over the whole window would still cost the browser a blend on every frame, so it is there only while needed.
+      if (this.coated !== wasCoated) this.coat.style.display = this.coated ? '' : 'none'
     } else if (g?.kind === 'shape') {
       into(g.layer)
-      paint(c, { id: '', z: 0, layer: 'page', type: 'shape', ...this.prefs.shape, a: g.a, b: g.b })
+      const made: Shape = { id: '', z: 0, layer: 'page', type: 'shape', ...this.prefs.shape, a: g.a, b: g.b }
+      paint(c, this.night ? atNight(made) : made)
     } else if (g?.kind === 'press') { into(g.layer); paint(c, this.pressed(g))
     } else if (g?.kind === 'write' && Math.abs(g.b.x - g.a.x) > 60) {
       into(g.layer); c.strokeStyle = '#b0135a'; c.lineWidth = 1.5; c.strokeRect(g.a.x, g.a.y - 20, g.b.x - g.a.x, 40)
@@ -1177,7 +1311,7 @@ export class Writer {
       c.beginPath(); c.arc(x + w + 8, y + h + 8, 6, 0, 7); c.fill(); c.stroke()
     }
 
-    c.setTransform(k, 0, 0, k, 0, 0)
+    c.setTransform(k, 0, 0, k, -f.x * k, -f.y * k)
     this.laser = this.laser.filter(p => now - p.t < LASER_MS)
     const tool = this.prefs.tool, drawing = this.mode === 'draw'
     if (drawing && tool === 'laser' && this.pointer) this.beam(c, now)
@@ -1210,6 +1344,7 @@ export class Writer {
         c.lineWidth = 1.5; c.strokeStyle = '#17213a'; c.stroke()
       }
     }
+    if (wasCoated && !this.coated) { this.coat.style.display = 'none'; this.coat.width = this.coat.height = 1 }
     if (this.laser.length || this.fading.length) this.drawLiveSoon()
   }
 

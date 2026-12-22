@@ -1,4 +1,4 @@
-import { blobOf, drawInk, fitScale, html, picturePdf, stitch, type Shot } from '../export/compose'
+import { blobOf, drawInk, fitScale, html, judge, picturePdf, stitch, type Shot } from '../export/compose'
 import { bring, Doc, isPdf, keepPdf } from '../pages/document'
 import { fileName, loadInk, saveInk } from '../platform/library'
 import type { CaptureSpec, Reply, ToComposer } from './messages'
@@ -10,10 +10,11 @@ async function build(shots: Shot[], s: CaptureSpec): Promise<Blob> {
   const scale = fitScale(s.width, s.height, shots[0]?.k ?? s.dpr)
   const base = stitch(shots, s.width, s.height, scale)
   shots.forEach(x => x.image.close())
+  const placed = judge(s.placed, base, scale)
   if (s.format === 'html') {
-    return html([{ base, placed: s.placed, scale, width: s.width }], s.title, s.url)
+    return html([{ base, placed, scale, width: s.width }], s.title, s.url)
   }
-  drawInk(base.getContext('2d')!, s.placed, scale)
+  drawInk(base.getContext('2d')!, placed, scale)
   return s.format === 'pdf' ? picturePdf(base, s.title, s.url) : blobOf(base)
 }
 

@@ -79,7 +79,5 @@ dialog.past { width: min(860px, calc(100vw - 40px)) } .cols { display: grid; gri
 
 .focus #top > .group:not(.end), .focus #foot, .focus #after, .focus .group.end > :not([title^="Just"]) { display: none } .focus #band { height: 10px }
 .lost { display: grid; place-content: center; height: 100vh; margin: 0; color: var(--dim); font-size: 18px }
-/* On dark paper, ink written on light paper is turned over but keeps its colour, and highlighter glows instead of darkening. */
-.night [data-screen-writer=ink], .night [data-screen-writer=live] { filter: invert(1) hue-rotate(180deg) } .night [data-screen-writer=highlighter] { mix-blend-mode: screen !important; opacity: .42 } :root:not(.night) [data-screen-writer=glow] { mix-blend-mode: multiply !important; opacity: 1 !important }
 .out { --paper: #fff; --ink: #1b2142; --dim: #59617d; --wall: #f1f4f0; --wall2: #edf1ec; --rule: #cbd6ce; --go: #b0135a; --soft: #f9ecf2 } .out .hide { border-bottom: 0 }
 @media (max-width: 760px) { #head, #text > .tiptap, #after { padding-inline: 32px } .hand { margin-inline: -16px } .date { margin-left: 0 } #pen span { display: none } #pen { padding: 5px 7px } }

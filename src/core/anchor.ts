@@ -1,13 +1,10 @@
-import { above, findPath, foreign, inFrame, joinPath, joinShadow, meet, rectOf, reported, reportOf, stackAt, windowOf } from './frames'
+import { darkSpot, toneOf, tonesHere } from './dark'
+import { above, artOf, findPath, foreign, inFrame, joinPath, joinShadow, meet, rectOf, reported, reportOf, stackAt, windowOf } from './frames'
 import type { Anchor, Pt, Rect } from './types'
 
-export const OURS = 'data-screen-writer'
-const isOurs = (el: Element) => el.hasAttribute(OURS)
-
-/** The page's own elements under a point, topmost first, ignoring Screen Writer's. */
-export function elementsAt(x: number, y: number): Element[] {
-  return stackAt(x, y).filter(el => !isOurs(el))
-}
+export { OURS } from './frames'
+/** The page's own elements under a point, topmost first. */
+export const elementsAt = (x: number, y: number): Element[] => stackAt(x, y)
 
 function canScroll(el: Element): boolean {
   const doc = el.ownerDocument
@@ -111,24 +108,16 @@ export function graphicAt(x: number, y: number, slides: boolean): Element | null
   }) ?? null
 }
 
-/** Whether what's behind a point is dark. Looks at the actual pixels of a slide where the browser allows it. */
+/** Whether what's behind a point is dark. Looks at the actual pixels of a slide, picture or video where the browser allows it. */
 export function darkAt(x: number, y: number): boolean {
-  const frame = elementsAt(x, y)[0], told = frame && reportOf(frame)
-  if (told?.art) return told.dark
-  const pic = graphicAt(x, y, true) ?? document.elementFromPoint(x, y)?.closest('[data-sheet]')?.querySelector('canvas')
-  if (pic && pic.localName !== 'video') try {
-    const r = rectOf(pic), n = 8, c = new OffscreenCanvas(n, n).getContext('2d')!
-    const w = pic.localName === 'canvas' ? (pic as HTMLCanvasElement).width : (pic as HTMLImageElement).naturalWidth, k = w / r.w, half = 14
-    c.drawImage(pic as HTMLCanvasElement, (x - r.x - half) * k, (y - r.y - half) * k, 2 * half * k, 2 * half * k, 0, 0, n, n)
-    const d = c.getImageData(0, 0, n, n).data
-    let light = 0, solid = 0
-    for (let i = 0; i < d.length; i += 4) { light += (d[i] * 0.2126 + d[i + 1] * 0.7152 + d[i + 2] * 0.0722) * d[i + 3]; solid += d[i + 3] }
-    if (solid > 255 * n * n * 0.5) return light / solid / 255 < 0.4
-  } catch { /* a picture from another site keeps its pixels private */ }
-  for (const el of [...elementsAt(x, y), document.body, document.documentElement]) {
-    const m = el && getComputedStyle(el).backgroundColor.match(/[\d.]+/g)?.map(Number)
-    if (!m || m.length < 3 || (m.length > 3 && m[3] < 0.5)) continue
-    return (m[0] * 0.2126 + m[1] * 0.7152 + m[2] * 0.0722) / 255 < 0.4
+  const all = elementsAt(x, y), frame = all[0], told = frame && reportOf(frame)
+  const art = told?.tones && artOf(frame)
+  if (art) return darkSpot(told.tones!, art, x, y)
+  const pic = graphicAt(x, y, true) ?? all.map(e => e.closest('[data-sheet]')).find(Boolean)?.querySelector('canvas'), seen = pic && tonesHere(pic)
+  if (seen) return darkSpot(seen, rectOf(pic), x, y)
+  for (const el of [...all, document.body, document.documentElement]) {
+    const c = el && toneOf(getComputedStyle(el).backgroundColor)
+    if (c && c.solid >= 0.5) return c.light < 0.4
   }
   return matchMedia('(prefers-color-scheme: dark)').matches && /dark/.test(getComputedStyle(document.documentElement).colorScheme)
 }

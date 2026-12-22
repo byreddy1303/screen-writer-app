@@ -237,6 +237,7 @@ const env: Env = {
     return t + Math.round((y - t) / 32) * 32
   },
   exports: [{ id: 'pdf', label: 'PDF' }, { id: 'html', label: 'Web page' }], export: async k => { await out(k); return 'Saved in Downloads.' }, menu: [], run: () => {},
+  night: () => document.documentElement.classList.contains('night'),
   onMode: m => { if (m === 'browse' && penning()) { pen(false); e.commands.focus() } }, onClose: () => pen(false),
 }
 
@@ -510,6 +511,8 @@ async function main() {
   })
   buildTop(); buildFloat(); finder = findBar(e); setTimeout(() => (settled = true), 1200)
   w = new Writer(env); await w.start(); w.inset(0, 0); w.showBar(false)
+  let dusk = env.night!()
+  new MutationObserver(() => { if (dusk !== env.night!()) { dusk = !dusk; w.relight() } }).observe(document.documentElement, { attributes: true, attributeFilter: ['class'] })
   w.onChange(() => { if (penning()) makeRoom() })
   document.body.prepend(h('div', { id: 'ground', 'aria-hidden': 'true', html: groundSvg(meta.day ? 'bathukamma' : safe ? 'thread' : 'vine') }))
   dressBand(); $('band').onclick = () => clothMenu($('band'), meta, () => { dressBand(); dirty = true; void save() })

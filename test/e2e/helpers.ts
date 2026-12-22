@@ -4,12 +4,13 @@ import { mkdtemp, readFile, mkdir } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import type { AddressInfo } from 'node:net'
+import { inflateSync } from 'node:zlib'
 
 export const OUT = resolve('test/output')
 
 export interface Rig { ctx: BrowserContext; sw: Worker; id: string; base: string; server: Server; close(): Promise<void> }
 
-export async function rig(opts: { files?: Record<string, Uint8Array>; routes?: (path: string) => { file?: string; go?: string } | undefined; dpr?: number; width?: number; height?: number } = {}): Promise<Rig> {
+export async function rig(opts: { files?: Record<string, Uint8Array>; routes?: (path: string) => { file?: string; go?: string } | undefined; dpr?: number; width?: number; height?: number; /** Another build of the extension, or a copy of it. */ ext?: string } = {}): Promise<Rig> {
   await mkdir(OUT, { recursive: true })
   const server = createServer(async (req, res) => {
     let name = new URL(req.url!, 'http://x').pathname.slice(1)
@@ -23,7 +24,7 @@ export async function rig(opts: { files?: Record<string, Uint8Array>; routes?: (
     } catch { res.statusCode = 404; res.end('no') }
   })
   await new Promise<void>(r => server.listen(0, '127.0.0.1', r))
-  const ext = resolve('dist/chrome')
+  const ext = opts.ext ?? resolve('dist/chrome')
   const ctx = await chromium.launchPersistentContext(await mkdtemp(join(tmpdir(), 'sw-')), {
     channel: 'chromium', headless: true, viewport: { width: opts.width ?? 1440, height: opts.height ?? 820 },
     acceptDownloads: true, args: [`--force-device-scale-factor=${opts.dpr ?? 1}`, `--disable-extensions-except=${ext}`, `--load-extension=${ext}`],
@@ -97,4 +98,30 @@ export async function saved(r: Rig, what: string): Promise<Buffer> {
     await pause(300)
   }
   throw new Error(`no ${what} was saved`)
+}
+
+/** A screenshot as plain pixels, so nothing more needs installing to look at one. */
+export function pixels(png: Buffer) {
+  let at = 8, w = 0, h = 0, ch = 4; const parts: Buffer[] = []
+  while (at < png.length) {
+    const n = png.readUInt32BE(at), type = png.toString('latin1', at + 4, at + 8), d = png.subarray(at + 8, at + 8 + n)
+    if (type === 'IHDR') { w = d.readUInt32BE(0); h = d.readUInt32BE(4); ch = d[9] === 6 ? 4 : 3 }
+    if (type === 'IDAT') parts.push(d)
+    at += n + 12
+  }
+  const raw = inflateSync(Buffer.concat(parts)), line = w * ch, out = Buffer.alloc(line * h)
+  for (let y = 0; y < h; y++) {
+    const f = raw[y * (line + 1)]
+    for (let i = 0; i < line; i++) {
+      const a = i >= ch ? out[y * line + i - ch] : 0, b = y ? out[(y - 1) * line + i] : 0, c = y && i >= ch ? out[(y - 1) * line + i - ch] : 0
+      const p = a + b - c, pa = Math.abs(p - a), pb = Math.abs(p - b), pc = Math.abs(p - c)
+      out[y * line + i] = raw[y * (line + 1) + 1 + i] + [0, a, b, (a + b) >> 1, pa <= pb && pa <= pc ? a : pb <= pc ? b : c][f]
+    }
+  }
+  return { w, h, ch, out }
+}
+/** Colours at places in a picture, as [red, green, blue]. */
+export function colours(png: Buffer, k = 1) {
+  const { w, ch, out } = pixels(png)
+  return (x: number, y: number) => { const i = (Math.round(y * k) * w + Math.round(x * k)) * ch; return [out[i], out[i + 1], out[i + 2]] as [number, number, number] }
 }

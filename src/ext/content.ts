@@ -1,4 +1,5 @@
-import { elementsAt, find, graphicAt, pathTo } from '../core/anchor'
+import { elementsAt, find, graphicAt, OURS, pathTo } from '../core/anchor'
+import { unpack } from '../core/dark'
 import { innerDoc, rectOf, reportOf, setReport } from '../core/frames'
 import type { SavedInk } from '../core/types'
 import { Writer, type Env } from '../core/writer'
@@ -68,7 +69,8 @@ const meta = (): Omit<Meta, 'count' | 'updated'> => ({ id, kind: 'web', ...named
 
 /* ---------- surroundings for the ink ---------- */
 
-const fail = (e: unknown) => console.warn('Screen Writer:', e)
+/** Chrome cuts off every open tab's copy when the extension is updated. That is expected, so it isn't reported. */
+const fail = (e: unknown) => { if (chrome.runtime?.id) console.warn('Screen Writer:', e) }
 let heard: (s: SavedInk | undefined) => void = () => {}, stop = () => {}
 const listen = () => { stop(); stop = kv.watch<SavedInk>(inkKey(id), s => heard(s)) }
 const slidesOnly = (w: Writer) => w.slide !== null
@@ -126,12 +128,12 @@ const env: Env = {
     const flip = { label: 'Undo', run: () => { if (w.slide === n) env.skip!(); else { if (!skip.delete(n)) skip.add(n); void saveInk(meta(), [...w.doc.items]).catch(fail) } } }
     w.toast(skip.has(n) ? `Slide ${n} will be left out of your PDF.` : `Slide ${n} is back in your PDF.`, flip, 4000)
   },
-  step(d) { if (!pager.step(d)) toFrame(frames().find(f => reportOf(f)?.art), { screenWriter: 'step', d }) },
+  step(d) { if (!pager.step(d)) toFrame(frames().find(f => reportOf(f)?.art), { screenWriter: 'turn', d }) },
   wheel(e) {
     const f = elementsAt(e.clientX, e.clientY)[0]
     if (!f || !reportOf(f)) return false
     const r = f.getBoundingClientRect(), k = e.deltaMode === 1 ? 16 : 1
-    toFrame(f, { screenWriter: 'wheel', x: e.clientX - r.x, y: e.clientY - r.y, dx: e.deltaX * k, dy: e.deltaY * k })
+    toFrame(f, { screenWriter: 'roll', x: e.clientX - r.x, y: e.clientY - r.y, dx: e.deltaX * k, dy: e.deltaY * k })
     return true
   },
   onMode: mode => void ask({ type: 'mode', mode }).catch(fail),
@@ -155,9 +157,32 @@ async function adopt(w: Writer, frame: HTMLIFrameElement | null, slide: number):
   return true
 }
 
+/** Clear away what a cut-off copy of Screen Writer left on this page. */
+function takeOver() {
+  document.dispatchEvent(new Event(NEWER)) // copies from 1.2.1 on leave by themselves
+  // Older ones can't, so put their pen down and hide them.
+  const old = [...document.querySelectorAll<HTMLElement>(`[${OURS}]`)]
+  const pad = old.map(h => h.shadowRoot?.querySelector('.surface')).find(p => !!p)
+  for (let i = 0; i < 4 && pad?.classList.contains('on'); i++) window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', cancelable: true }))
+  for (const h of old) h.style.setProperty('display', 'none', 'important')
+}
+const NEWER = 'screen-writer-new'
+
 async function main() {
   if (window.__screenWriter || !document.documentElement || !/html/.test(document.contentType)) return
+  takeOver()
   const w = (window.__screenWriter = new Writer(env))
+  /** What to undo when Chrome cuts this copy off. The new version puts a working one in its place. */
+  let ends: (() => void)[] | null = []
+  const leave = () => {
+    if (!ends || chrome.runtime?.id) return
+    const all = ends; ends = null
+    for (const f of all) try { f() } catch { /* Chrome took it away already */ }
+    w.destroy()
+  }
+  const hear = (t: EventTarget, type: string, f: (e: never) => void) => { t.addEventListener(type, f as EventListener); ends!.push(() => t.removeEventListener(type, f as EventListener)) }
+  const every = (ms: number, f: () => void) => { const t = setInterval(f, ms); ends!.push(() => clearInterval(t)) }
+  every(500, leave); hear(document, 'visibilitychange', leave); hear(document, NEWER, leave)
   const apply = (s: State) => { w.showBar(s.on); if (s.on) w.setMode(s.mode) }
   const askFrames = () => void ask({ type: 'askFrames' }).catch(() => {})
 
@@ -187,16 +212,16 @@ async function main() {
     }
   }
 
-  addEventListener('message', e => {
+  hear(window, 'message', (e: MessageEvent) => {
     const m = e.data as FromFrame
     if (m?.screenWriter !== 'frame' || !m.scroll) return
     // The page could forge this, so take numbers only, and only from a frame that is really here.
     const f = frames().find(x => x.contentWindow === e.source), num = (v: unknown) => (Number.isFinite(v) ? (v as number) : 0)
-    if (f) setReport(f, { art: m.art && { x: num(m.art.x), y: num(m.art.y), w: num(m.art.w), h: num(m.art.h) }, dark: m.dark === true, scroll: { x: num(m.scroll.x), y: num(m.scroll.y) } })
+    if (f) setReport(f, { art: m.art && { x: num(m.art.x), y: num(m.art.y), w: num(m.art.w), h: num(m.art.h) }, tones: unpack(m.tones), scroll: { x: num(m.scroll.x), y: num(m.scroll.y) } })
   })
   chrome.runtime.onMessage.addListener((m: ToPage, _s, reply) => {
     if (m.type === 'state') { apply(m.state); reply(true) }
-    else if (m.type === 'slide') { framed = m; void follow(); reply(true) }
+    else if (m.type === 'slide') { framed = m; follow().catch(fail); reply(true) }
     else if (m.type === 'downloaded') w.toast(`Downloaded ${m.name.length > 44 ? m.name.slice(0, 42) + '…' : m.name}`, {
       label: 'Write on it',
       run: () => { void w.flush(); void ask({ type: 'openDownload', id: m.id, from: w.slide === null ? null : id }).catch(e => w.toast(e.message)) },
@@ -208,14 +233,17 @@ async function main() {
   busy = false
   await follow()
   apply(await ask<State>({ type: 'hello' }))
+  if (!ends) return // cut off while starting up
   askFrames()
   // Frames often arrive after the page. Asking twice is harmless.
   for (const ms of [1500, 5000]) setTimeout(askFrames, ms)
   let soon = 0
-  new MutationObserver(l => {
+  const fresh = new MutationObserver(l => {
     if (soon || !l.some(r => [...r.addedNodes].some(n => n instanceof Element && (n.localName === 'iframe' || n.querySelector('iframe'))))) return
     soon = window.setTimeout(() => { soon = 0; askFrames() }, 1200)
-  }).observe(document.documentElement, { childList: true, subtree: true })
-  setInterval(() => void follow(), 150)
+  })
+  fresh.observe(document.documentElement, { childList: true, subtree: true })
+  ends.push(() => { fresh.disconnect(); clearTimeout(soon) })
+  every(150, () => void follow().catch(fail))
 }
 void main().catch(fail)

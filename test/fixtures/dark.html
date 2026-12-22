@@ -1,0 +1,24 @@
+<!doctype html><meta charset="utf-8"><title>Dark and light</title>
+<style>
+  body { margin: 0; font: 20px/1.7 Georgia, serif; background: #fff; color: #1a1a1a }
+  main { width: 960px; margin: 20px auto }
+  canvas { display: block } pre { background: oklch(0.21 0.02 260); color: #e8e8ea; padding: 22px 26px; font: 18px/1.7 monospace; border-radius: 8px } p { margin: 18px 0 }
+  .pale { background: oklch(0.98 0 0); padding: 12px 20px }
+  :root.night body { background: #111; color: #eee } :root.night .pale { background: #181818 }
+</style>
+<main>
+  <canvas id="slide" width="1920" height="1080" style="width:960px;height:540px"></canvas>
+  <p id="words">A light paragraph under the slide, where highlighter should look the way it always has on paper.</p>
+  <pre id="code">const dark = 'a dark block on a light page'
+const next = 'highlighter must be bright here as well'</pre>
+  <p class="pale" id="pale">A paragraph on a colour written as oklch(0.98 0 0), which is nearly white.</p>
+</main>
+<script>
+  const c = document.getElementById('slide').getContext('2d')
+  function draw(light) {
+    c.fillStyle = light ? '#fff' : '#000'; c.fillRect(0, 0, 1920, 1080)
+    c.fillStyle = light ? '#000' : '#fff'; c.font = '56px Georgia'; c.fillText('A process is a program in execution.', 120, 200); c.fillText('It holds the current value of the', 120, 320); c.fillText('program counter and the registers.', 120, 410)
+    if (!light) { c.fillRect(1180, 520, 620, 440); c.fillStyle = '#000'; c.font = '44px Georgia'; c.fillText('A white figure', 1260, 700); c.strokeStyle = '#000'; c.lineWidth = 5; c.strokeRect(1240, 600, 500, 300) }
+  }
+  draw(false)
+</script>

@@ -1,4 +1,4 @@
-import { drawInk, type Placed } from '../export/compose'
+import { drawInk, judge, type Placed } from '../export/compose'
 import type { Page } from './document'
 
 interface Pages {
@@ -160,7 +160,7 @@ export class Panel {
       this.bases.set(key, base)
     }
     const flat = new OffscreenCanvas(c.width, c.height), x = flat.getContext('2d')!
-    x.drawImage(base, 0, 0); drawInk(x, ink, k)
+    x.drawImage(base, 0, 0); drawInk(x, judge(ink, base, k), k)
     c.getContext('2d')!.drawImage(flat, 0, 0)
     li.classList.toggle('inked', items.length > 0)
   }

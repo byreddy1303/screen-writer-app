@@ -7,7 +7,7 @@ import { coverOf } from '../app/store'
 import { keepTo } from '../core/woven'
 import { EDGE_OF, groundSvg } from '../core/cloth'
 import type { SavedInk } from '../core/types'
-import { blobOf, html, type HtmlPage } from '../export/compose'
+import { blobOf, html, type HtmlPage, judge } from '../export/compose'
 import { inExtension, kv } from '../platform/kv'
 import { files } from '../platform/kv'
 import { backup, fileName, getMeta, inkKey, loadInk, loadPrefs, putMeta, saveInk, savePrefs, watchPrefs, type Added, type Meta, type Paper } from '../platform/library'
@@ -398,7 +398,7 @@ const env: Env = {
       give(await blobOf(await doc.picture(items(), k, Math.min(4, 2400 / doc.page(k).w), true)), fileName(`${meta.title} page ${i + 1}`, 'png'))
     } else if (what === 'html') {
       const out: HtmlPage[] = []
-      for (const k of worth()) { const p = doc.page(k), scale = Math.min(2, 2000 / p.w); out.push({ base: await doc.picture([], k, scale, false), placed: pages.inkFor(k), scale, width: Math.min(1100, p.w * 1.3) }) }
+      for (const k of worth()) { const p = doc.page(k), scale = Math.min(2, 2000 / p.w); const base = await doc.picture([], k, scale, false); out.push({ base, placed: judge(pages.inkFor(k), base, scale), scale, width: Math.min(1100, p.w * 1.3) }) }
       give(await html(out, meta.title, meta.src ?? ''), fileName(meta.title, 'html'))
     } else {
       await saveInk(meta, [...items()])

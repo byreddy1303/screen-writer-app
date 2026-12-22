@@ -1,0 +1,13 @@
+<!doctype html><meta charset="utf-8"><title>A recorded lecture</title>
+<style>body { margin: 0; font: 16px/1.6 sans-serif; background: #fff } video { display: block; width: 960px; height: 540px; margin: 20px } #under { margin: 0 20px }</style>
+<video id="v" muted></video>
+<p id="under">Words under the video. <button id="full">Full screen</button> <span id="pressed"></span></p>
+<script>
+  const c = document.createElement('canvas'), g = c.getContext('2d'); c.width = 1280; c.height = 720
+  let light = false
+  function draw() { g.fillStyle = light ? '#fff' : '#050505'; g.fillRect(0, 0, 1280, 720); g.fillStyle = light ? '#111' : '#fff'; g.font = '56px Georgia'; g.fillText('Belady’s anomaly', 120, 200) }
+  draw(); setInterval(draw, 100)
+  const v = document.getElementById('v'); v.srcObject = c.captureStream(10); v.play()
+  document.getElementById('full').onclick = () => v.requestFullscreen()
+  v.addEventListener('pointerdown', e => { document.getElementById('pressed').textContent = `${e.clientX | 0},${e.clientY | 0}` })
+</script>

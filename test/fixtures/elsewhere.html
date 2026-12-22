@@ -1,0 +1,9 @@
+<!doctype html><meta charset="utf-8"><title>A lecture kept on another site</title>
+<style>body { margin: 0; font: 16px/1.6 sans-serif; background: #fff } h1 { font-size: 20px; margin: 12px 20px } iframe { display: block; width: 1100px; height: 660px; border: 0; margin: 0 20px }</style>
+<h1>Operating systems, lecture 4</h1>
+<script>
+  // The same server under its other name counts as a different site, so this page can't look inside the frame.
+  const f = document.createElement('iframe')
+  f.src = `http://${location.hostname === 'localhost' ? '127.0.0.1' : 'localhost'}:${location.port}/theirs.html${location.search}`; f.allow = 'fullscreen; autoplay'
+  document.body.append(f)
+</script>

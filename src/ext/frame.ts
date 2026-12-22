@@ -1,11 +1,15 @@
 // Runs inside large frames from other sites. Our script in the main page can't look in there,
 // so this one tells it which slide is showing, where it is, and how far the frame is scrolled.
+import { pack, tonesOf } from '../core/dark'
 import type { Rect } from '../core/types'
 import type { ToPage } from './messages'
 import { Pager } from './pager'
 
-export interface FromFrame { screenWriter: 'frame'; art: Rect | null; dark: boolean; scroll: { x: number; y: number } }
-export type ToFrame = { screenWriter: 'wheel'; x: number; y: number; dx: number; dy: number } | { screenWriter: 'step'; d: number }
+/** `tones` says which parts of the slide are dark. */
+export interface FromFrame { screenWriter: 'frame'; art: Rect | null; tones: string; scroll: { x: number; y: number } }
+/** Named afresh in 1.2.1, so a script left over from before an update doesn't answer as well. */
+export type ToFrame = { screenWriter: 'roll'; x: number; y: number; dx: number; dy: number } | { screenWriter: 'turn'; d: number }
+declare global { interface Window { __screenWriterFrame?: true } }
 
 const reachable = () => { try { return !!window.frameElement } catch { return false } }
 
@@ -26,40 +30,30 @@ function scroller(): Element | null {
     if (e !== root && e.scrollHeight > e.clientHeight + 1 && e.clientHeight > innerHeight / 3 && /auto|scroll/.test(getComputedStyle(e).overflowY)) return e
   return root
 }
-function isDark(el: Element | null): boolean {
-  if (!el || el.localName === 'video') return false
-  try {
-    const c = new OffscreenCanvas(16, 9).getContext('2d')!
-    c.drawImage(el as HTMLCanvasElement, 0, 0, 16, 9)
-    const d = c.getImageData(0, 0, 16, 9).data, light: number[] = []
-    for (let i = 0; i < d.length; i += 4) light.push(d[i] * 0.2126 + d[i + 1] * 0.7152 + d[i + 2] * 0.0722)
-    return light.sort((a, b) => a - b)[light.length >> 1] < 102
-  } catch { return false }
-}
 
 function start() {
   const pager = new Pager()
-  let saidSlide = '', saidPlace = '', el: Element | null = null, box: Element | null = null, looked = 0, dark = false
+  let saidSlide = '', saidPlace = '', el: Element | null = null, box: Element | null = null, looked = 0, tones = ''
   const step = () => {
     if (!chrome.runtime?.id) return
     requestAnimationFrame(step)
     const now = performance.now()
     if (now - looked > 250) {
-      looked = now; el = biggest(); dark = isDark(el); box = scroller()
+      looked = now; el = biggest(); tones = el ? pack(tonesOf(el as unknown as CanvasImageSource)) : ''; box = scroller()
       const slide = pager.read(now), s = JSON.stringify(slide)
       if (s !== saidSlide) { saidSlide = s; void chrome.runtime.sendMessage({ type: 'slide', slide, where: location.origin + location.pathname, download: pager.download }).catch(() => {}) }
     }
     const r = el?.getBoundingClientRect()
-    const m: FromFrame = { screenWriter: 'frame', art: r ? { x: r.x, y: r.y, w: r.width, h: r.height } : null, dark, scroll: { x: box?.scrollLeft ?? 0, y: box?.scrollTop ?? 0 } }
+    const m: FromFrame = { screenWriter: 'frame', art: r ? { x: r.x, y: r.y, w: r.width, h: r.height } : null, tones, scroll: { x: box?.scrollLeft ?? 0, y: box?.scrollTop ?? 0 } }
     const s = JSON.stringify(m)
     if (s !== saidPlace) { saidPlace = s; window.top!.postMessage(m, '*') }
   }
   step()
   addEventListener('message', e => {
     const m = e.data as ToFrame
-    if (e.source !== window.top || !m) return
-    if (m.screenWriter === 'step') return void pager.step(m.d)
-    if (m.screenWriter !== 'wheel') return
+    if (e.source !== window.top || !m || !chrome.runtime?.id) return
+    if (m.screenWriter === 'turn') return void pager.step(m.d)
+    if (m.screenWriter !== 'roll') return
     for (let t: Element | null = document.elementFromPoint(m.x, m.y); t; t = t.parentElement) {
       const x = t.scrollLeft, y = t.scrollTop
       if (t !== document.scrollingElement && !/auto|scroll/.test(getComputedStyle(t).overflow)) continue
@@ -70,7 +64,8 @@ function start() {
   return () => { saidSlide = saidPlace = '' }
 }
 
-if (window !== top && innerWidth > 300 && innerHeight > 200 && !reachable()) {
+if (window !== top && innerWidth > 300 && innerHeight > 200 && !reachable() && !window.__screenWriterFrame) {
+  window.__screenWriterFrame = true
   // Costs nothing until the pens come out on the page around it.
   let again: (() => void) | null = null
   chrome.runtime.onMessage.addListener((m: ToPage) => { if (m.type === 'whichSlide') { if (again) again(); else again = start() } })

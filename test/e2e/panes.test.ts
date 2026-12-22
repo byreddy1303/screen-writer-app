@@ -1,8 +1,7 @@
 import assert from 'node:assert/strict'
 import { after, before, test } from 'node:test'
 import type { Page } from 'playwright'
-import { inflateSync } from 'node:zlib'
-import { OUT, pause, probe, rig, stroke, toggle, type Rig } from './helpers.ts'
+import { OUT, pause, pixels, probe, rig, stroke, toggle, type Rig } from './helpers.ts'
 
 // Judged by what can be seen: the red pixels in a picture of the window, not the app's own idea of where its ink is.
 let r: Rig, page: Page
@@ -10,25 +9,6 @@ before(async () => { r = await rig() })
 after(() => r.close())
 
 interface Seen { x: number; y: number; w: number; h: number; n: number }
-function pixels(png: Buffer) {
-  let at = 8, w = 0, h = 0, ch = 4; const parts: Buffer[] = []
-  while (at < png.length) {
-    const n = png.readUInt32BE(at), type = png.toString('latin1', at + 4, at + 8), d = png.subarray(at + 8, at + 8 + n)
-    if (type === 'IHDR') { w = d.readUInt32BE(0); h = d.readUInt32BE(4); ch = d[9] === 6 ? 4 : 3 }
-    if (type === 'IDAT') parts.push(d)
-    at += n + 12
-  }
-  const raw = inflateSync(Buffer.concat(parts)), line = w * ch, out = Buffer.alloc(line * h)
-  for (let y = 0; y < h; y++) {
-    const f = raw[y * (line + 1)]
-    for (let i = 0; i < line; i++) {
-      const a = i >= ch ? out[y * line + i - ch] : 0, b = y ? out[(y - 1) * line + i] : 0, c = y && i >= ch ? out[(y - 1) * line + i - ch] : 0
-      const p = a + b - c, pa = Math.abs(p - a), pb = Math.abs(p - b), pc = Math.abs(p - c)
-      out[y * line + i] = raw[y * (line + 1) + 1 + i] + [0, a, b, (a + b) >> 1, pa <= pb && pa <= pc ? a : pb <= pc ? b : c][f]
-    }
-  }
-  return { w, h, ch, out }
-}
 /** Where red ink shows in the window. */
 async function red(): Promise<Seen | null> {
   // The tray has red pens on it, so look at the page without the tray.

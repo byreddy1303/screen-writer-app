@@ -1,4 +1,4 @@
-import { kindOf } from '../core/layers'
+import { isMarker } from '../core/paint'
 import type { Item } from '../core/types'
 import type { Writer } from '../core/writer'
 import { drawInk } from '../export/compose'
@@ -28,11 +28,11 @@ export async function noteHtml(o: Out): Promise<string> {
     const hold = document.createElement('div')
     hold.className = 'held'; to.replaceWith(hold); hold.append(to)
     for (const under of [true, false]) {
-      const list = items.filter(i => (kindOf(i) !== 'ink') === under)
+      const list = items.filter(i => isMarker(i) === under)
       if (!list.length) continue
       const k = 3, c = document.createElement('canvas')
       c.width = Math.ceil((x1 - x0) * k); c.height = Math.ceil((y1 - y0) * k)
-      drawInk(c.getContext('2d')! as unknown as OffscreenCanvasRenderingContext2D, list.map(item => { const t = l.tf(item); return { item, tf: { s: t.s, dx: t.dx - x0, dy: t.dy - y0 } } }), k)
+      drawInk(c.getContext('2d')! as unknown as OffscreenCanvasRenderingContext2D, list.map(i => { const t = l.tf(i), item = isMarker(i) && i.glow ? { ...i, glow: false } : i; return { item, tf: { s: t.s, dx: t.dx - x0, dy: t.dy - y0 } } }), k)
       const img = document.createElement('img')
       img.src = c.toDataURL(); img.className = under ? 'ink under' : 'ink'
       img.setAttribute('style', `left:${x0 + p.x - r.left}px;top:${y0 + p.y - r.top}px;width:${x1 - x0}px`)

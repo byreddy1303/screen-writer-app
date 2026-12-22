@@ -1,11 +1,10 @@
-import { BlendMode, concatTransformationMatrix, LineCapStyle, LineJoinStyle, PDFDocument, popGraphicsState, pushGraphicsState, rgb, setLineJoin, type PDFPage } from 'pdf-lib'
-import { bounds } from '../core/geometry'
-import { kindOf } from '../core/layers'
-import { DARK_MARKER, hasGrain, pathOf } from '../core/paint'
-import type { Item, Shape, Stroke } from '../core/types'
+import { appendBezierCurve, clip, closePath, concatTransformationMatrix, drawObject, endPath, fill, LineCapStyle, LineJoinStyle, lineTo, moveTo, PDFDocument, popGraphicsState, pushGraphicsState, rgb, setFillingRgbColor, setGraphicsState, setLineJoin, type PDFOperator, type PDFPage } from 'pdf-lib'
+import { bounds, overlaps } from '../core/geometry'
+import { fullColour, hasGrain, isMarker, onMarker, pathOf } from '../core/paint'
+import type { Item, Rect, Shape, Stroke } from '../core/types'
 import { backdrop, marks, PAGE, roomMarks } from '../pages/paper'
 import type { Paper, Room } from '../platform/library'
-import { blobOf, drawInk, type Placed } from './compose'
+import { blobOf, drawInk, isLit, type Placed } from './compose'
 
 export type Matrix = [number, number, number, number, number, number]
 const hex = (c: string) => { const v = parseInt(c.slice(1, 7), 16); return rgb((v >> 16) / 255, ((v >> 8) & 255) / 255, (v & 255) / 255) }
@@ -18,6 +17,39 @@ export function invert([a, b, c, d, e, f]: Matrix): Matrix {
 /** Smooth pens go in as real curves. Textured pens, lettering and notes go in as sharp pictures. */
 const asCurve = (i: Item): i is Stroke | Shape => i.type === 'shape' || (i.type === 'stroke' && !hasGrain(i.pen))
 
+/** A highlighter stroke's outline where it lies on the page. Its path is made of points alone, so they can simply be moved. */
+const outlineOn = (p: Placed & { item: Stroke }) => pathOf(p.item).replace(/(-?[\d.]+(?:e-?\d+)?) (-?[\d.]+(?:e-?\d+)?)/g, (_, x, y) => `${+(x * p.tf.s + p.tf.dx).toFixed(2)} ${+(y * p.tf.s + p.tf.dy).toFixed(2)}`)
+/** The same outline as PDF drawing steps, turned the way up that the rest of the page is drawn. */
+function steps(d: string): PDFOperator[] {
+  const out: PDFOperator[] = []
+  let x = 0, y = 0
+  for (const [, op, args] of d.matchAll(/([MLQZ])([^MLQZ]*)/g)) {
+    const n = (args.match(/-?[\d.]+(?:e-?\d+)?/g) ?? []).map((v, i) => (i % 2 ? -v : +v))
+    if (op === 'Z') { out.push(closePath()); continue }
+    for (let i = 0; i + 1 < n.length; i += op === 'Q' ? 4 : 2) {
+      if (op === 'Q') { const [a, b, u, v] = n.slice(i, i + 4); out.push(appendBezierCurve(x + ((a - x) * 2) / 3, y + ((b - y) * 2) / 3, u + ((a - u) * 2) / 3, v + ((b - v) * 2) / 3, u, v)); x = u; y = v }
+      else { x = n[i]; y = n[i + 1]; out.push(op === 'M' ? moveTo(x, y) : lineTo(x, y)) }
+    }
+  }
+  return out
+}
+/** Highlighter, all painted on one sheet that is then blended with the page once, as it is on screen. */
+function sheet(pdf: PDFDocument, page: PDFPage, how: 'Multiply' | 'Difference', list: (Placed & { item: Stroke })[], look: (p: Placed & { item: Stroke }) => { color: string; alpha: number }) {
+  if (!list.length) return
+  const states: Record<string, { Type: string; ca: number }> = {}, ops: PDFOperator[] = []
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity
+  for (const p of list) {
+    const { color, alpha } = look(p), v = parseInt(color.slice(1, 7), 16), name = `A${Math.round(alpha * 100)}`, b = spanOf(p)
+    states[name] = { Type: 'ExtGState', ca: alpha }
+    ops.push(setGraphicsState(name), setFillingRgbColor((v >> 16) / 255, ((v >> 8) & 255) / 255, (v & 255) / 255), ...steps(outlineOn(p)), fill())
+    x0 = Math.min(x0, b.x - 2); y0 = Math.min(y0, b.y - 2); x1 = Math.max(x1, b.x + b.w + 2); y1 = Math.max(y1, b.y + b.h + 2)
+  }
+  const form = pdf.context.formXObject(ops, { BBox: [x0, -y1, x1, -y0], Group: { Type: 'Group', S: 'Transparency', CS: 'DeviceRGB', I: true }, Resources: { ExtGState: states } } as never)
+  const drawn = page.node.newXObject('Marks', pdf.context.register(form)), blend = page.node.newExtGState('Blend', pdf.context.obj({ Type: 'ExtGState', BM: how }))
+  page.pushOperators(pushGraphicsState(), setGraphicsState(blend), drawObject(drawn), popGraphicsState())
+}
+const spanOf = (p: Placed): Rect => { const b = bounds(p.item); return { x: b.x * p.tf.s + p.tf.dx, y: b.y * p.tf.s + p.tf.dy, w: b.w * p.tf.s, h: b.h * p.tf.s } }
+
 /**
  * Add ink to a PDF page. `view` is the page's own view transform (PDF points to
  * an upright page measured from the top left), so rotated and cropped pages
@@ -28,21 +60,28 @@ export async function inkOnPage(pdf: PDFDocument, page: PDFPage, view: Matrix, p
   const [a, b, c, d, e, f] = invert(view)
   // pdf-lib measures upwards; flipping here lets everything below use top-left coordinates.
   page.pushOperators(pushGraphicsState(), concatTransformationMatrix(a, b, -c, -d, e, f), setLineJoin(LineJoinStyle.Round))
-  const marker = (p: Placed) => kindOf(p.item) !== 'ink'
-  const ordered = [...placed.filter(marker), ...placed.filter(p => !marker(p))]
+  const ordered = placed.filter(p => !isMarker(p.item)), bright = placed.filter(isLit)
+  // On something dark: white that turns the page over. Then all the colours, on it and on light paper.
+  sheet(pdf, page, 'Difference', bright, () => ({ color: '#ffffff', alpha: 1 }))
+  sheet(pdf, page, 'Multiply', placed.filter((p): p is Placed & { item: Stroke } => isMarker(p.item)), p => ({ color: p.item.color, alpha: p.item.glow ? fullColour(p.item) : p.item.alpha }))
   for (let i = 0; i < ordered.length; i++) {
     const { item, tf } = ordered[i]
     if (asCurve(item)) {
       const color = hex(item.color), at = { x: tf.dx, y: -tf.dy, scale: tf.s }
       const d = pathOf(item)
       if (!d) continue
-      if (item.type === 'stroke') {
-        page.drawSvgPath(d, { ...at, color, opacity: item.alpha * (kindOf(item) === 'glow' ? DARK_MARKER : 1),
-          blendMode: { hl: BlendMode.Multiply, glow: BlendMode.Screen, ink: undefined }[kindOf(item)] })
-      } else {
+      const lay = (item: Stroke | Shape, color = hex(item.color)) => {
+        if (item.type === 'stroke') return page.drawSvgPath(d, { ...at, color, opacity: item.alpha })
         const solid = item.fill && item.kind !== 'line' && item.kind !== 'arrow'
         if (solid) page.drawSvgPath(d, { ...at, color, opacity: item.alpha * 0.22 })
         page.drawSvgPath(d, { ...at, borderColor: color, borderWidth: item.size, borderOpacity: item.alpha, borderLineCap: LineCapStyle.Round })
+      }
+      lay(item, color)
+      // Pale ink over bright highlighter is written dark, but only there.
+      const dark = bright.length ? onMarker(item) as Stroke | Shape | null : null, here = dark && spanOf(ordered[i])
+      if (dark && here) for (const b of bright) if (overlaps(spanOf(b), here)) {
+        page.pushOperators(pushGraphicsState(), ...steps(outlineOn(b)), clip(), endPath())
+        lay(dark); page.pushOperators(popGraphicsState())
       }
       continue
     }
@@ -58,7 +97,8 @@ export async function inkOnPage(pdf: PDFDocument, page: PDFPage, view: Matrix, p
     }
     const k = Math.min(4, 4000 / Math.max(x1 - x0, y1 - y0))
     const cv = new OffscreenCanvas(Math.max(1, Math.ceil((x1 - x0) * k)), Math.max(1, Math.ceil((y1 - y0) * k)))
-    drawInk(cv.getContext('2d')!, run.map(p => ({ item: p.item, tf: { ...p.tf, dx: p.tf.dx - x0, dy: p.tf.dy - y0 } })), k)
+    const here = <T extends Placed>(p: T): T => ({ ...p, tf: { ...p.tf, dx: p.tf.dx - x0, dy: p.tf.dy - y0 } })
+    drawInk(cv.getContext('2d')!, run.map(here), k, { bright: bright.map(here) })
     const png = await pdf.embedPng(await (await blobOf(cv)).arrayBuffer())
     page.drawImage(png, { x: x0, y: -y1, width: cv.width / k, height: cv.height / k })
   }

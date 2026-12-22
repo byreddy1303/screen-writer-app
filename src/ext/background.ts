@@ -3,9 +3,12 @@ import { ask, type Reply, type State, type ToBackground, type ToPage } from './m
 
 const OFF: State = { on: false, mode: 'browse' }
 const getState = async (): Promise<State> => ((await chrome.storage.session.get('state')).state as State) ?? OFF
+const showIcon = (s: State) => chrome.action.setIcon({ path: s.on ? icons('on') : icons('off') }).catch(() => {})
 const setState = async (state: State) => {
   await chrome.storage.session.set({ state })
-  await chrome.action.setIcon({ path: state.on ? icons('on') : icons('off') }).catch(() => {})
+  // Session storage is emptied by an update, so the pens are remembered here as well.
+  await chrome.storage.local.set({ pens: state })
+  await showIcon(state)
 }
 const icons = (k: 'on' | 'off') => Object.fromEntries([16, 32, 48].map(n => [n, `icons/${k}-${n}.png`]))
 const ours = (url?: string) => !!url?.startsWith(chrome.runtime.getURL(''))
@@ -62,9 +65,35 @@ chrome.tabs.onUpdated.addListener(async (tabId, info, tab) => {
   if (s.on) await ensure(tabId, s)
 })
 
+/**
+ * Tabs that were open before an update are left with a copy Chrome has cut
+ * off: it looks alive but can't save. Give each of them a working one.
+ */
+async function adopt() {
+  if ((await chrome.storage.session.get('adopted')).adopted) return
+  await chrome.storage.session.set({ adopted: true })
+  await Promise.all((await chrome.tabs.query({})).map(async ({ id, url, discarded, status }) => {
+    if (!id || discarded || status === 'unloaded' || !/^(https?|file):/i.test(url ?? '')) return
+    const run = <R>(what: { files: string[] } | { func: () => R }, allFrames = false) =>
+      (chrome.scripting.executeScript({ target: { tabId: id, allFrames }, ...what } as never) as unknown as Promise<{ result?: R }[]>).catch(() => [])
+    await run({ files: ['frame.js'] }, true)
+    const [had] = await run({ func: () => !!document.querySelector('[data-screen-writer]') })
+    await run({ files: [had?.result ? 'content.js' : 'boot.js'] })
+  }))
+}
+/** Pens that were out before the update come back out, unless they have been touched since. */
+async function restorePens() {
+  const { pens } = (await chrome.storage.local.get('pens')) as { pens?: State }
+  if (!pens?.on || (await chrome.storage.session.get('state')).state) return
+  await setState(pens)
+  for (const t of await chrome.tabs.query({ active: true })) if (t.id && !ours(t.url)) void ensure(t.id, pens)
+}
 chrome.runtime.onInstalled.addListener(({ reason }) => {
   if (reason === 'install') void chrome.tabs.create({ url: chrome.runtime.getURL('home.html#welcome') })
+  else if (reason === 'update') void restorePens()
 })
+// After Chrome itself restarts, the pens start in their case.
+chrome.runtime.onStartup.addListener(() => void chrome.storage.local.remove('pens'))
 
 // A PDF downloaded while the pens are out was probably downloaded to be written on.
 chrome.downloads.onChanged.addListener(async d => {
@@ -193,4 +222,5 @@ function friendly(e: unknown) {
   return msg
 }
 
-void getState().then(setState)
+void getState().then(showIcon)
+void adopt()

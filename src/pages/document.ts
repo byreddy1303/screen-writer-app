@@ -3,7 +3,9 @@ import * as pdfjs from 'pdfjs-dist'
 import { loadPictures, setPictures } from '../core/paint'
 import { transform } from '../core/geometry'
 import type { Item, SavedInk } from '../core/types'
-import { blobOf, drawInk, type Placed } from '../export/compose'
+import { tonesOf } from '../core/dark'
+import { isMarker } from '../core/paint'
+import { blobOf, drawInk, judge, type Placed } from '../export/compose'
 import { inkOnPage, paperPage, roomOnPage, type Matrix } from '../export/inkpdf'
 import { files, kv } from '../platform/kv'
 import { getMeta, inkKey, metaKey, putMeta, type Added, type Meta, type Paper, type Room } from '../platform/library'
@@ -264,8 +266,15 @@ export class Doc {
     const p = this.page(key), c = new OffscreenCanvas(Math.round(p.w * scale), Math.round(p.h * scale)), ctx = c.getContext('2d')!
     ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height)
     await p.paint(ctx, scale)
-    if (withInk) drawInk(ctx, this.inkFor(items, key), scale)
+    if (withInk) drawInk(ctx, judge(this.inkFor(items, key), c, scale), scale)
     return c
+  }
+  /** The ink on a page, with its highlighter told whether it lies on something dark there. */
+  private async settled(items: readonly Item[], key: string): Promise<Placed[]> {
+    const ink = this.inkFor(items, key)
+    if (!ink.some(p => isMarker(p.item))) return ink
+    const p = this.page(key), c = await this.picture([], key, 60 / p.w, false)
+    return judge(ink, tonesOf(c, c.width, c.height), 1, p)
   }
 
   /** Save these pages with their ink. */
@@ -289,7 +298,7 @@ export class Doc {
       if (turn) page.setRotation(degrees((page.getRotation().angle + 90 * turn) % 360))
       const r = this.meta.room?.[k]
       if (r) roomOnPage(page, p.view!, p.own, r)
-      await inkOnPage(pdf, page, p.view!, this.inkFor(items, k))
+      await inkOnPage(pdf, page, p.view!, await this.settled(items, k))
     }
     const every = this.originals(), main = this.original && from.get(this.meta.id)
     if (main && keys.length === every.length && keys.every((k, i) => k === every[i])) {
@@ -308,7 +317,7 @@ export class Doc {
       if (a && 'src' in a) { const b = await files.get(a.src); if (b) { const bytes = await b.arrayBuffer(), img = b.type === 'image/jpeg' ? await out.embedJpg(bytes) : await out.embedPng(await (await blobOf(await this.picture([], k, Math.min(4, 2600 / p.w), false))).arrayBuffer()); page.drawImage(img, { x: 0, y: 0, width: p.own.w * scale, height: p.own.h * scale }) } }
       const r = this.meta.room?.[k]
       if (r) roomOnPage(page, view, p.own, r)
-      await inkOnPage(out, page, view, this.inkFor(items, k))
+      await inkOnPage(out, page, view, await this.settled(items, k))
     }
     return out.save()
   }
@@ -364,11 +373,13 @@ export async function handout(doc: Doc, items: readonly Item[], keys: string[]):
     const x = edge + (n % cols) * (cw + gap) + (cw - w) / 2, y = H - edge - Math.floor(n / cols) * (ch + gap) - (ch - h) / 2 - h
     const dark = await isDark(doc, keys[i])
     if (turned || dark) {
-      let c = await doc.picture(items, keys[i], Math.min(4, 1900 / p.w), true)
+      const scale = Math.min(4, 1900 / p.w), marker = (i: Item) => isMarker(i)
+      let c = await doc.picture(dark ? items.filter(i => !marker(i)) : items, keys[i], scale, true)
       if (dark) {
-        // Swap light for dark but keep each colour's hue, so yellow text is still yellow.
+        // Swap light for dark but keep each colour's hue, so yellow text is still yellow. Highlighter goes on after that, as on any light page.
         const light = new OffscreenCanvas(c.width, c.height), g = light.getContext('2d')!
-        g.filter = 'invert(1) hue-rotate(180deg)'; g.drawImage(c, 0, 0); c = light
+        g.filter = 'invert(1) hue-rotate(180deg)'; g.drawImage(c, 0, 0); g.filter = 'none'; c = light
+        drawInk(g, judge(doc.inkFor(items.filter(marker), keys[i]), c, scale), scale)
       }
       const jpg = await pdf.embedJpg(await (await blobOf(c, 'image/jpeg', 0.9)).arrayBuffer())
       page.drawImage(jpg, { x, y, width: w, height: h })
