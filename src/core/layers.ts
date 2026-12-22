@@ -1,6 +1,6 @@
-import { elementsAt, find, locate, OURS } from './anchor'
+import { find, locate, OURS, restless } from './anchor'
 import { bounds, overlaps } from './geometry'
-import { luminance, paint } from './paint'
+import { paint } from './paint'
 import type { Cover, Item, LayerKey, Pt, Rect } from './types'
 
 /** Highest z-index a page can use; the toolbar sits here and ink just below. */
@@ -15,7 +15,11 @@ export function makeHost(name: string, z: number): { host: HTMLElement; root: Sh
 
 const div = (css: string) => { const d = document.createElement('div'); d.style.cssText = css; return d }
 
-export interface Tf { s: number; dx: number; dy: number }
+/** Ordinary ink, highlighter that darkens, and highlighter that lightens. Each blends with the page differently. */
+export type Kind = 'ink' | 'hl' | 'glow'
+export const kindOf = (i: Item): Kind => (i.type !== 'stroke' || i.pen !== 'marker' ? 'ink' : i.glow ? 'glow' : 'hl')
+
+export interface Tf { s: number; dx: number; dy: number; clip?: Rect }
 const STILL: Tf = { s: 1, dx: 0, dy: 0 }
 
 interface Sheet { wrap: HTMLElement; mover: HTMLElement; canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D; slide?: Animation }
@@ -29,7 +33,7 @@ interface Sheet { wrap: HTMLElement; mover: HTMLElement; canvas: HTMLCanvasEleme
  * repainted further along only when scrolling nears its edge.
  */
 export class Layer {
-  private sheets: { ink?: Sheet; hl?: Sheet } = {}
+  private sheets: Partial<Record<Kind, Sheet>> = {}
   private tile: Rect = { x: 0, y: 0, w: 0, h: 0 }
   private scale = 1
   private tfs = new Map<string, Tf>()
@@ -39,7 +43,7 @@ export class Layer {
   constructor(
     readonly key: LayerKey,
     public scroller: Element | null,
-    private hosts: { ink: ShadowRoot; hl: ShadowRoot },
+    private hosts: Record<Kind, ShadowRoot>,
     private onCover: (id: string) => void,
   ) {}
 
@@ -78,10 +82,10 @@ export class Layer {
       let t = was ?? STILL
       if (at) {
         const s = it.anchor.w && at.w ? at.w / it.anchor.w : 1
-        t = { s, dx: at.x - it.anchor.x * s, dy: at.y - it.anchor.y * s }
+        t = { s, dx: at.x - it.anchor.x * s, dy: at.y - it.anchor.y * s, clip: at.clip }
       }
       if (!was ? t !== STILL && (Math.abs(t.dx) > 0.4 || Math.abs(t.dy) > 0.4 || t.s !== 1)
-        : Math.abs(t.dx - was.dx) > 0.4 || Math.abs(t.dy - was.dy) > 0.4 || Math.abs(t.s - was.s) > 1e-4) moved = true
+        : Math.abs(t.dx - was.dx) > 0.4 || Math.abs(t.dy - was.dy) > 0.4 || Math.abs(t.s - was.s) > 1e-4 || shifted(t.clip, was.clip)) moved = true
       else if (was) t = was
       next.set(k, t)
     }
@@ -89,13 +93,16 @@ export class Layer {
     return moved
   }
 
+  /** Whether any ink here sits on something that can move by itself. */
+  get restless() { return this.items.some(i => i.anchor && restless(i.anchor)) }
+
   /** Item bounds in layer coordinates. */
   box(item: Item): Rect {
     const b = bounds(item), t = this.tf(item)
     return { x: b.x * t.s + t.dx, y: b.y * t.s + t.dy, w: b.w * t.s, h: b.h * t.s }
   }
 
-  private sheet(which: 'ink' | 'hl'): Sheet {
+  private sheet(which: Kind): Sheet {
     const made = this.sheets[which]
     if (made) return made
     const nested = this.key.startsWith('in:')
@@ -212,11 +219,17 @@ export class Layer {
   draw(item: Item) {
     if (!this.tile.w) this.retile()
     if (item.type === 'cover' || !overlaps(this.box(item), this.tile)) return
-    const fresh = !this.sheets[isMarker(item) ? 'hl' : 'ink']
-    const { ctx } = this.sheet(isMarker(item) ? 'hl' : 'ink'), t = this.tf(item), k = this.scale
+    const fresh = !this.sheets[kindOf(item)]
+    const { ctx } = this.sheet(kindOf(item)), t = this.tf(item), k = this.scale
     if (fresh) this.place()
+    if (t.clip) {
+      // A slide scrolled inside a box or frame must not leave ink over the bars around it.
+      ctx.save(); ctx.setTransform(k, 0, 0, k, -this.tile.x * k, -this.tile.y * k)
+      ctx.beginPath(); ctx.rect(t.clip.x, t.clip.y, t.clip.w, t.clip.h); ctx.clip()
+    }
     ctx.setTransform(k * t.s, 0, 0, k * t.s, (t.dx - this.tile.x) * k, (t.dy - this.tile.y) * k)
     paint(ctx, item)
+    if (t.clip) ctx.restore()
   }
 
   private layCovers() {
@@ -246,28 +259,16 @@ export class Layer {
 
   /** Where the ink canvas is on screen, against where it should be. Used by the tests. */
   drift(): Pt {
-    const s = this.sheets.ink ?? this.sheets.hl
+    const s = Object.values(this.sheets)[0]
     if (!s) return { x: 0, y: 0 }
     const r = s.canvas.getBoundingClientRect(), o = this.origin()
     return { x: r.left - (o.x + this.tile.x), y: r.top - (o.y + this.tile.y) }
   }
 }
 
-export const isMarker = (i: Item) => i.type === 'stroke' && i.pen === 'marker'
+const shifted = (a?: Rect, b?: Rect) => !!a !== !!b || (!!a && !!b && Math.abs(a.x - b.x) + Math.abs(a.y - b.y) + Math.abs(a.w - b.w) + Math.abs(a.h - b.h) > 1)
 const anchorKey = (i: Item) => { const a = i.anchor!; return `${a.path}|${a.text ?? ''}|${a.x}|${a.y}|${a.w ?? ''}` }
 
 export function scrollerFor(key: LayerKey): Element | null {
   return key.startsWith('in:') ? find(key.slice(3)) : null
-}
-
-/** Whether the page behind the ink is dark, so highlighter can lighten instead of darken. */
-export function pageIsDark(): boolean {
-  const seen = elementsAt(innerWidth / 2, innerHeight / 2)
-  for (const el of [...seen, document.body, document.documentElement]) {
-    const m = el && getComputedStyle(el).backgroundColor.match(/[\d.]+/g)?.map(Number)
-    if (!m || m.length < 3 || (m.length > 3 && m[3] < 0.5)) continue
-    return luminance('#' + m.slice(0, 3).map(v => Math.round(v).toString(16).padStart(2, '0')).join('')) < 0.4
-  }
-  return matchMedia('(prefers-color-scheme: dark)').matches &&
-    /dark/.test(getComputedStyle(document.documentElement).colorScheme)
 }

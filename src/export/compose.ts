@@ -1,5 +1,5 @@
 import { PDFDocument } from 'pdf-lib'
-import { isMarker, type Tf } from '../core/layers'
+import { kindOf, type Kind, type Tf } from '../core/layers'
 import { DARK_MARKER, paint } from '../core/paint'
 import type { Item, Rect } from '../core/types'
 
@@ -14,21 +14,26 @@ const MAX_SIDE = 65000, MAX_AREA = 1.3e8
 export const fitScale = (w: number, h: number, want: number) =>
   Math.min(want, MAX_SIDE / Math.max(w, h), Math.sqrt(MAX_AREA / (w * h)))
 
-export function drawInk(ctx: OffscreenCanvasRenderingContext2D, placed: Placed[], scale: number, dark: boolean, blend = true) {
-  const each = (list: Placed[]) => {
-    for (const { item, tf, clip } of list) {
+const HOW: Record<Kind, { blend: 'multiply' | 'screen' | 'normal'; alpha: number }> = {
+  hl: { blend: 'multiply', alpha: 1 }, glow: { blend: 'screen', alpha: DARK_MARKER }, ink: { blend: 'normal', alpha: 1 },
+}
+const KINDS: Kind[] = ['hl', 'glow', 'ink']
+
+/** Paint ink. Highlighter goes under the rest and tints the page, unless `flat` asks for plain paint. */
+export function drawInk(ctx: OffscreenCanvasRenderingContext2D, placed: Placed[], scale: number, only: Kind[] = KINDS, flat = false) {
+  for (const kind of only) {
+    const { blend, alpha } = HOW[kind]
+    ctx.globalCompositeOperation = flat || blend === 'normal' ? 'source-over' : blend
+    for (const { item, tf, clip } of placed) {
+      if (kindOf(item) !== kind) continue
       ctx.save()
       if (clip) { ctx.setTransform(scale, 0, 0, scale, 0, 0); ctx.beginPath(); ctx.rect(clip.x, clip.y, clip.w, clip.h); ctx.clip() }
       ctx.setTransform(scale * tf.s, 0, 0, scale * tf.s, tf.dx * scale, tf.dy * scale)
-      paint(ctx, item, true)
+      paint(ctx, alpha < 1 && item.type === 'stroke' ? { ...item, alpha: item.alpha * alpha } : item, true)
       ctx.restore()
     }
   }
-  // Highlighter sits under the rest and tints the page instead of covering it.
-  if (blend) ctx.globalCompositeOperation = dark ? 'screen' : 'multiply'
-  each(placed.filter(p => isMarker(p.item)).map(p => (dark && p.item.type === 'stroke' ? { ...p, item: { ...p.item, alpha: p.item.alpha * DARK_MARKER } } : p)))
   ctx.globalCompositeOperation = 'source-over'
-  each(placed.filter(p => !isMarker(p.item)))
   ctx.setTransform(1, 0, 0, 1, 0, 0)
 }
 
@@ -97,13 +102,20 @@ const dataUrl = (b: Blob) => new Promise<string>((ok, no) => {
 })
 const esc = (s: string) => s.replace(/[&<>"]/g, ch => `&#${ch.charCodeAt(0)};`)
 
-export interface HtmlPage { base: OffscreenCanvas; ink: OffscreenCanvas; width: number }
+export interface HtmlPage { base: OffscreenCanvas; placed: Placed[]; scale: number; width: number }
 
 /** One self-contained file: the page as a picture, with the ink on its own layer so it can be switched off. */
-export async function html(pages: HtmlPage[], title: string, source: string, dark: boolean): Promise<Blob> {
+export async function html(pages: HtmlPage[], title: string, source: string): Promise<Blob> {
   const parts = await Promise.all(pages.map(async p => {
-    const base = await dataUrl(await blobOf(p.base, 'image/jpeg', 0.92)), ink = await dataUrl(await blobOf(p.ink))
-    return `<figure style="width:${Math.round(p.width)}px"><img src="${base}" alt="The page"><img class="ink" src="${ink}" alt="Ink"></figure>`
+    const base = await dataUrl(await blobOf(p.base, 'image/jpeg', 0.92)), layers: string[] = []
+    // One transparent picture for each way ink blends with the page.
+    for (const kind of KINDS) {
+      if (!p.placed.some(x => kindOf(x.item) === kind)) continue
+      const c = new OffscreenCanvas(p.base.width, p.base.height)
+      drawInk(c.getContext('2d')!, p.placed, p.scale, [kind], true)
+      layers.push(`<img class="ink" style="mix-blend-mode:${HOW[kind].blend}" src="${await dataUrl(await blobOf(c))}" alt="Ink">`)
+    }
+    return `<figure style="width:${Math.round(p.width)}px"><img src="${base}" alt="The page">${layers.join('')}</figure>`
   }))
   const web = /^https?:/.test(source)
   return new Blob([`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
@@ -115,7 +127,7 @@ header div{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap
 button{font:inherit;padding:7px 14px;border:0;border-radius:9px;background:#17213a;color:#fff;cursor:pointer;flex:none}
 button:focus-visible{outline:3px solid #3c66d6;outline-offset:2px}
 figure{position:relative;margin:24px auto;max-width:calc(100% - 32px);background:#fff;box-shadow:0 6px 24px -8px #17213a66}
-img{display:block;width:100%}.ink{position:absolute;inset:0;mix-blend-mode:${dark ? 'normal' : 'multiply'}}.off .ink{visibility:hidden}
+img{display:block;width:100%}.ink{position:absolute;inset:0}.off .ink{visibility:hidden}
 @media print{header{display:none}body{background:none}figure{margin:0;box-shadow:none;max-width:none}}
 </style>
 <header><div>${esc(title)}${web ? ` <a href="${esc(source)}">Original page</a>` : ''}</div><button aria-pressed="true">Hide ink</button></header>

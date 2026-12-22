@@ -72,11 +72,11 @@ export async function savePage(w: Writer, format: CaptureSpec['format']): Promis
         let clip: Rect | undefined
         if (!main && l.scroller) { const r = l.scroller.getBoundingClientRect(); clip = { x: r.left + scrollX, y: r.top + scrollY, w: r.width, h: r.height } }
         l.measure()
-        for (const item of l.items) { const t = l.tf(item); placed.push({ item, clip, tf: { s: t.s, dx: t.dx + shift.x, dy: t.dy + shift.y } }) }
+        for (const item of l.items) { const t = l.tf(item); placed.push({ item, clip: t.clip ? { ...t.clip, x: t.clip.x + shift.x, y: t.clip.y + shift.y } : clip, tf: { s: t.s, dx: t.dx + shift.x, dy: t.dy + shift.y } }) }
       }
       placed.sort((a, b) => a.item.z - b.item.z)
       const title = document.title || location.hostname
-      await ask({ type: 'finish', job, spec: { format, title, url: location.href, file: fileName(title, format), width, height, dpr: devicePixelRatio, dark: w.dark, placed } })
+      await ask({ type: 'finish', job, spec: { format, title, url: location.href, file: fileName(title, format), width, height, dpr: devicePixelRatio, placed } })
     } catch (e) { void ask({ type: 'cancel', job }).catch(() => {}); throw e }
     finally { bars.restore(); smooth.remove(); el.scrollTo({ left: was.x, top: was.y, behavior: 'instant' }) }
   })

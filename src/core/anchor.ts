@@ -1,24 +1,26 @@
-import type { Anchor, Pt } from './types'
+import { above, findPath, foreign, inFrame, joinPath, rectOf, reported, reportOf, stackAt, windowOf } from './frames'
+import type { Anchor, Pt, Rect } from './types'
 
 export const OURS = 'data-screen-writer'
 const isOurs = (el: Element) => el.hasAttribute(OURS)
 
 /** The page's own elements under a point, topmost first, ignoring Screen Writer's. */
 export function elementsAt(x: number, y: number): Element[] {
-  return document.elementsFromPoint(x, y).filter(el => !isOurs(el))
+  return stackAt(x, y).filter(el => !isOurs(el))
 }
 
 function canScroll(el: Element): boolean {
-  if (el === document.scrollingElement || el === document.documentElement) return false
+  const doc = el.ownerDocument
+  if (el === doc.scrollingElement || el === doc.documentElement) return foreign(el) && el === doc.scrollingElement && el.scrollHeight > el.clientHeight + 1
   if (el.scrollHeight <= el.clientHeight + 1) return false
   const cs = getComputedStyle(el)
-  if (el === document.body && getComputedStyle(document.documentElement).overflowY === 'visible') return false
+  if (el === doc.body && getComputedStyle(doc.documentElement).overflowY === 'visible') return false
   return /auto|scroll|overlay/.test(cs.overflowY)
 }
 
 /** Any scrolling box under the point, however small. Used to pass wheel movement through. */
 export function scrollerAt(x: number, y: number): Element | null {
-  for (let el: Element | null = elementsAt(x, y)[0] ?? null; el; el = el.parentElement) if (canScroll(el)) return el
+  for (let el: Element | null = elementsAt(x, y)[0] ?? null; el; el = above(el)) if (canScroll(el)) return el
   return null
 }
 
@@ -28,7 +30,9 @@ export function scrollerAt(x: number, y: number): Element | null {
  * past their edges and would be cut off.
  */
 export function spaceAt(x: number, y: number): 'page' | 'screen' | Element {
-  for (let el: Element | null = elementsAt(x, y)[0] ?? null; el && el !== document.documentElement; el = el.parentElement) {
+  // Things inside a frame are followed one by one, so only the frame's own place matters here.
+  const start = elementsAt(x, y).find(el => !foreign(el)) ?? null
+  for (let el: Element | null = start; el && el !== document.documentElement; el = el.parentElement) {
     if (canScroll(el) && el.clientHeight >= innerHeight * 0.4 && el.clientWidth >= innerWidth * 0.3) return el
     if (getComputedStyle(el).position === 'fixed') return 'screen'
   }
@@ -36,11 +40,15 @@ export function spaceAt(x: number, y: number): 'page' | 'screen' | Element {
 }
 
 export function pathTo(el: Element): string {
-  const parts: string[] = []
-  for (let e: Element | null = el; e && e !== document.documentElement; e = e.parentElement) {
-    if (e === document.body) { parts.unshift('body'); break }
+  const parts: string[] = [], doc = el.ownerDocument
+  if (foreign(el)) return joinPath(pathTo(doc.defaultView!.frameElement!), localPath(el, doc, parts))
+  return localPath(el, doc, parts)
+}
+function localPath(el: Element, doc: Document, parts: string[]): string {
+  for (let e: Element | null = el; e && e !== doc.documentElement; e = e.parentElement) {
+    if (e === doc.body) { parts.unshift('body'); break }
     // An id is a good landmark unless it looks machine-made, such as ":r3:" or "ember1042".
-    if (e.id && !/\d{3,}|[:.]/.test(e.id) && document.querySelectorAll('#' + CSS.escape(e.id)).length === 1) {
+    if (e.id && !/\d{3,}|[:.]/.test(e.id) && doc.querySelectorAll('#' + CSS.escape(e.id)).length === 1) {
       parts.unshift('#' + CSS.escape(e.id)); break
     }
     let i = 1
@@ -50,24 +58,72 @@ export function pathTo(el: Element): string {
   return parts.join('>') || 'html'
 }
 
-export function find(path: string): Element | null {
-  try { return document.querySelector(path) } catch { return null }
-}
+export const find = findPath
 
 const sigOf = (el: Element) => (el.textContent ?? '').trim().replace(/\s+/g, ' ').slice(0, 24)
+
+/**
+ * A slide, picture or video under the point, big enough to be written on. Ink
+ * on one grows and shrinks with it. A canvas counts even beneath other things,
+ * because PDF viewers lay invisible text over theirs.
+ */
+export function graphicAt(x: number, y: number, slides: boolean): Element | null {
+  return elementsAt(x, y).find((el, i) => {
+    // Compared by name, because an element from a frame isn't an instance of this window's classes.
+    if (!(el.localName === 'canvas' || ((i === 0 || slides) && /^(img|video)$/.test(el.localName)))) return false
+    const r = rectOf(el)
+    return r.w >= 240 && r.h >= 135
+  }) ?? null
+}
+
+/** Whether what's behind a point is dark. Looks at the actual pixels of a slide where the browser allows it. */
+export function darkAt(x: number, y: number): boolean {
+  const frame = elementsAt(x, y)[0], told = frame && reportOf(frame)
+  if (told?.art) return told.dark
+  const pic = graphicAt(x, y, true) ?? document.elementFromPoint(x, y)?.closest('[data-sheet]')?.querySelector('canvas')
+  if (pic && pic.localName !== 'video') try {
+    const r = rectOf(pic), n = 8, c = new OffscreenCanvas(n, n).getContext('2d')!
+    const w = pic.localName === 'canvas' ? (pic as HTMLCanvasElement).width : (pic as HTMLImageElement).naturalWidth, k = w / r.w, half = 14
+    c.drawImage(pic as HTMLCanvasElement, (x - r.x - half) * k, (y - r.y - half) * k, 2 * half * k, 2 * half * k, 0, 0, n, n)
+    const d = c.getImageData(0, 0, n, n).data
+    let light = 0, solid = 0
+    for (let i = 0; i < d.length; i += 4) { light += (d[i] * 0.2126 + d[i + 1] * 0.7152 + d[i + 2] * 0.0722) * d[i + 3]; solid += d[i + 3] }
+    if (solid > 255 * n * n * 0.5) return light / solid / 255 < 0.4
+  } catch { /* a picture from another site keeps its pixels private */ }
+  for (const el of [...elementsAt(x, y), document.body, document.documentElement]) {
+    const m = el && getComputedStyle(el).backgroundColor.match(/[\d.]+/g)?.map(Number)
+    if (!m || m.length < 3 || (m.length > 3 && m[3] < 0.5)) continue
+    return (m[0] * 0.2126 + m[1] * 0.7152 + m[2] * 0.0722) / 255 < 0.4
+  }
+  return matchMedia('(prefers-color-scheme: dark)').matches && /dark/.test(getComputedStyle(document.documentElement).colorScheme)
+}
 
 /**
  * Glue a point to the page. Prefers the exact character beneath it, so ink
  * follows a word when text re-wraps; otherwise the element beneath it.
  * `origin` is where the layer's 0,0 is on screen.
  */
-export function makeAnchor(x: number, y: number, origin: Pt): Anchor | undefined {
+export function makeAnchor(x: number, y: number, origin: Pt, slides = false, graphicOnly = false): Anchor | undefined {
   const page = elementsAt(x, y).map(e => e.closest('[data-sheet]')).find(Boolean) ?? nearestSheet(x, y)
   if (page) {
     const r = page.getBoundingClientRect()
     return { path: `[data-sheet="${page.getAttribute('data-sheet')}"]`, x: r.left - origin.x, y: r.top - origin.y, w: r.width }
   }
-  const el = elementsAt(x, y)[0]
+  const pic = graphicAt(x, y, slides)
+  if (pic) {
+    const r = rectOf(pic)
+    return { path: pathTo(pic), x: r.x - origin.x, y: r.y - origin.y, w: r.w, h: r.h }
+  }
+  const el = elementsAt(x, y)[0], told = el && reportOf(el)
+  if (told) {
+    const path = joinPath(pathTo(el), told.art ? '@art' : '@doc'), r = reported(path, el)
+    if (r) return { path, x: r.x - origin.x, y: r.y - origin.y, ...(told.art && { w: r.w, h: r.h }) }
+  }
+  if (el && foreign(el)) {
+    const r = rectOf(el)
+    return { path: pathTo(el), sig: sigOf(el), x: r.x - origin.x, y: r.y - origin.y }
+  }
+  if (graphicOnly) return undefined
   if (!el || el === document.documentElement || el === document.body) return undefined
   // Something that sticks to the window has no fixed place in the page to be glued to.
   for (let e: Element | null = el; e; e = e.parentElement) if (/sticky|fixed/.test(getComputedStyle(e).position)) return undefined
@@ -90,21 +146,29 @@ export function makeAnchor(x: number, y: number, origin: Pt): Anchor | undefined
 
 const found = new WeakMap<Anchor, Element>()
 
-/** Where the glued-to thing is now, or null if the page no longer has it. */
-export function locate(a: Anchor, origin: Pt): { x: number; y: number; w: number } | null {
+/** Ink on something that can move without any event reaching us: a slide, a picture, or anything in a frame. */
+export const restless = (a: Anchor) => a.h !== undefined || inFrame(a.path)
+
+/** Where the glued-to thing is now, or null if the page no longer has it. `clip` is the part of the window it can show in. */
+export function locate(a: Anchor, origin: Pt): { x: number; y: number; w: number; clip?: Rect } | null {
   let el = found.get(a) ?? null
-  if (!el?.isConnected) {
+  if (!el?.isConnected || !el.ownerDocument.defaultView) {
     el = find(a.path)
     if (!el || (a.sig !== undefined && sigOf(el) !== a.sig)) return null
     found.set(a, el)
   }
-  let r: DOMRect | null
-  if (a.text) {
-    const node = el.childNodes[a.text[0]]
-    r = node instanceof Text ? charRect(node, a.text[1]) : null
-  } else r = el.getBoundingClientRect()
-  if (!r || (!r.width && !r.height && !r.x && !r.y)) return null
-  return { x: r.left - origin.x, y: r.top - origin.y, w: r.width }
+  let r: Rect | null | undefined = inFrame(a.path) ? reported(a.path, el) : undefined
+  const told = r !== undefined
+  if (r === undefined) {
+    if (a.text) {
+      const node = el.childNodes[a.text[0]], c = node instanceof Text ? charRect(node, a.text[1]) : null
+      r = c && { x: c.x, y: c.y, w: c.width, h: c.height }
+    } else r = rectOf(el)
+    if (r && !r.w && !r.h && !r.x && !r.y) r = null
+  }
+  if (!r) return null
+  const clip = restless(a) ? windowOf(el, told) : null
+  return { x: r.x - origin.x, y: r.y - origin.y, w: r.w, ...(clip && { clip: { ...clip, x: clip.x - origin.x, y: clip.y - origin.y } }) }
 }
 
 function nearestSheet(x: number, y: number): Element | null {

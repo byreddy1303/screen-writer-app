@@ -1,0 +1,155 @@
+import { drawInk, type Placed } from '../export/compose'
+import type { Sheet } from './sheet'
+
+interface Pages {
+  order(): string[]; now(): number; sheet(key: string): Sheet; go(i: number): void | Promise<void>
+  inkFor(key: string): Placed[]; gone(): string[]
+  remove(keys: string[]): void; restore(): void; move(keys: string[], before: number): void; insert(after: string): void
+}
+const WIDE = 300
+
+/** The strip of small pages at the side: jump, pick several, drag into order, remove. */
+export class Panel {
+  open = false
+  private list: HTMLElement
+  private bar: HTMLElement
+  private rows = new Map<string, HTMLLIElement>()
+  private bases = new Map<string, OffscreenCanvas>()
+  private inks = new Map<string, unknown[]>()
+  private picked = new Set<string>()
+  private from: string | null = null
+  private timer = 0
+  private seen: IntersectionObserver
+
+  constructor(private p: Pages, private el: HTMLElement) {
+    this.list = el.querySelector('ol')!; this.bar = el.querySelector('.does')!
+    this.seen = new IntersectionObserver(es => { for (const e of es) if (e.isIntersecting) void this.draw((e.target as HTMLElement).dataset.key!) }, { root: this.list, rootMargin: '300px 0px' })
+    const on = (what: string, f: () => void) => { this.bar.querySelector<HTMLButtonElement>(`[data-do=${what}]`)!.onclick = f }
+    on('remove', () => this.remove())
+    on('insert', () => { const k = this.chosen(); p.insert(k[k.length - 1]) })
+    on('empty', () => { this.picked = new Set(p.order().filter(k => !p.inkFor(k).length)); this.paintPicked() })
+    on('restore', () => p.restore())
+    this.list.addEventListener('keydown', this.key)
+    this.list.addEventListener('dragover', this.over)
+    this.list.addEventListener('dragleave', () => this.line(null))
+    this.list.addEventListener('drop', this.drop)
+  }
+
+  has(t: EventTarget | undefined) { return t instanceof Node && this.el.contains(t) }
+  toggle() { this.open = !this.open; this.el.hidden = !this.open; if (this.open) { this.render(); this.mark() } }
+  /** What a button acts on: the picked pages, or the current one. */
+  private chosen() { const k = this.p.order().filter(x => this.picked.has(x)); return k.length ? k : [this.p.order()[this.p.now()]] }
+  private remove() { const k = this.chosen(); this.picked.clear(); this.p.remove(k) }
+
+  render(fresh = false) {
+    if (!this.open) return
+    if (fresh) this.bases.clear()
+    const order = this.p.order(), keep = new Set(order)
+    for (const [k, li] of this.rows) if (!keep.has(k)) { this.seen.unobserve(li); li.remove(); this.rows.delete(k); this.picked.delete(k) }
+    order.forEach((k, i) => {
+      let li = this.rows.get(k)
+      if (!li) this.rows.set(k, (li = this.row(k)))
+      li.querySelector('span')!.textContent = String(i + 1)
+      li.querySelector('button')!.setAttribute('aria-label', `Page ${i + 1}`)
+      if (this.list.children[i] !== li) this.list.insertBefore(li, this.list.children[i] ?? null)
+      if (fresh) { this.inks.delete(k); this.seen.unobserve(li) }
+      this.seen.observe(li)
+    })
+    const gone = this.p.gone().length, back = this.bar.querySelector<HTMLButtonElement>('[data-do=restore]')!
+    back.hidden = !gone; back.textContent = `Put back ${gone} removed`
+    this.paintPicked(); this.mark()
+  }
+
+  private row(key: string) {
+    const li = document.createElement('li'), b = document.createElement('button'), c = document.createElement('canvas'), n = document.createElement('span'), s = this.p.sheet(key)
+    li.dataset.key = key; b.type = 'button'; b.draggable = true
+    c.width = WIDE; c.height = Math.round((WIDE * s.h) / s.w)
+    b.append(c); li.append(b, n)
+    b.addEventListener('click', e => {
+      const order = this.p.order(), i = order.indexOf(key)
+      if (e.shiftKey && this.from) {
+        const a = order.indexOf(this.from)
+        this.picked = new Set(order.slice(Math.min(a, i), Math.max(a, i) + 1))
+      } else if (e.metaKey || e.ctrlKey) { if (!this.picked.delete(key)) this.picked.add(key); this.from = key }
+      else { this.picked = new Set([key]); this.from = key; void this.p.go(i) }
+      this.paintPicked()
+    })
+    b.addEventListener('dragstart', e => {
+      if (!this.picked.has(key)) { this.picked = new Set([key]); this.from = key; this.paintPicked() }
+      e.dataTransfer!.setData('application/x-pages', key); e.dataTransfer!.effectAllowed = 'move'
+    })
+    b.addEventListener('dragend', () => this.line(null))
+    return li
+  }
+
+  private paintPicked() {
+    for (const [k, li] of this.rows) { li.classList.toggle('picked', this.picked.has(k)); li.firstElementChild!.setAttribute('aria-pressed', String(this.picked.has(k))) }
+    const n = this.chosen().length
+    this.bar.querySelector('[data-do=remove]')!.textContent = n > 1 ? `Remove ${n}` : 'Remove'
+  }
+
+  mark() {
+    if (!this.open) return
+    const now = this.p.order()[this.p.now()]
+    for (const [k, li] of this.rows) li.classList.toggle('now', k === now)
+    this.rows.get(now)?.scrollIntoView({ block: 'nearest' })
+    this.paintPicked()
+  }
+
+  /** Something was written; refresh the small pages it touched, once writing pauses. */
+  inked() {
+    if (!this.open) return
+    clearTimeout(this.timer)
+    this.timer = window.setTimeout(() => { for (const k of this.rows.keys()) if (this.inks.has(k)) void this.draw(k) }, 500)
+  }
+
+  private async draw(key: string) {
+    const li = this.rows.get(key)
+    if (!li) return
+    const ink = this.p.inkFor(key), items = ink.map(i => i.item), was = this.inks.get(key)
+    if (was && was.length === items.length && was.every((x, i) => x === items[i])) return
+    this.inks.set(key, items)
+    const s = this.p.sheet(key), c = li.querySelector('canvas')!, k = WIDE / s.w
+    let base = this.bases.get(key)
+    if (!base) {
+      base = new OffscreenCanvas(c.width, c.height)
+      await s.paint(base.getContext('2d')!, k)
+      this.bases.set(key, base)
+    }
+    const flat = new OffscreenCanvas(c.width, c.height), x = flat.getContext('2d')!
+    x.drawImage(base, 0, 0); drawInk(x, ink, k)
+    c.getContext('2d')!.drawImage(flat, 0, 0)
+    li.classList.toggle('inked', items.length > 0)
+  }
+
+  /* ---------- keyboard and dragging ---------- */
+
+  private key = (e: KeyboardEvent) => {
+    const order = this.p.order(), key = (e.target as HTMLElement).closest('li')?.dataset.key, i = key ? order.indexOf(key) : -1
+    if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); this.remove(); return }
+    const step = { ArrowDown: 1, ArrowUp: -1 }[e.key]
+    if (!step || i < 0) return
+    e.preventDefault()
+    if (e.altKey) { const keys = this.chosen(), a = order.indexOf(keys[0]), b = order.indexOf(keys[keys.length - 1]); this.p.move(keys, step > 0 ? Math.min(order.length, b + 2) : Math.max(0, a - 1)) }
+    else if (order[i + step]) { this.picked = new Set([order[i + step]]); this.from = order[i + step]; void this.p.go(i + step) }
+    this.rows.get(e.altKey ? key! : order[i + step] ?? key!)?.querySelector('button')!.focus()
+  }
+
+  private gap(y: number) {
+    const rows = [...this.list.children]
+    const i = rows.findIndex(r => { const b = r.getBoundingClientRect(); return y < b.top + b.height / 2 })
+    return i < 0 ? rows.length : i
+  }
+  private line(i: number | null) {
+    ;[...this.list.children].forEach((r, n, all) => { r.classList.toggle('above', n === i); r.classList.toggle('below', i === all.length && n === all.length - 1) })
+  }
+  private over = (e: DragEvent) => {
+    if (!e.dataTransfer?.types.includes('application/x-pages')) return
+    e.preventDefault(); this.line(this.gap(e.clientY))
+  }
+  private drop = (e: DragEvent) => {
+    if (!e.dataTransfer?.types.includes('application/x-pages')) return
+    e.preventDefault(); e.stopPropagation(); this.line(null)
+    this.p.move(this.chosen(), this.gap(e.clientY))
+  }
+}

@@ -234,12 +234,12 @@ export class Toolbar {
   }
   private hideTip() { clearTimeout(this.tipTimer); this.tip.classList.remove('on') }
 
-  toast(msg: string, action?: { label: string; run(): void }) {
+  toast(msg: string, action?: { label: string; run(): void }, stay = action ? 6000 : 3500) {
     clearTimeout(this.toastTimer)
     this.toastEl.replaceChildren(h('span', {}, msg), ...(action
       ? [h('button', { type: 'button', onclick: () => { action.run(); this.toastEl.classList.remove('on') } }, action.label)] : []))
     this.toastEl.classList.add('on')
-    this.toastTimer = window.setTimeout(() => this.toastEl.classList.remove('on'), action ? 6000 : 3500)
+    this.toastTimer = window.setTimeout(() => this.toastEl.classList.remove('on'), stay)
   }
 
   /* ---------- popovers ---------- */
@@ -313,7 +313,7 @@ export class Toolbar {
       case 'eraser':
         kids.push(choice('Eraser', [['no', 'Whole stroke'], ['yes', 'Precise']], p.eraser.precise ? 'yes' : 'no', v => { p.eraser.precise = v === 'yes'; w.setPrefs({}) }),
           ...(p.eraser.precise ? [slider('Size', 6, 120, 1, p.eraser.size, v => w.setSize(v), v => `${v}`)] : []),
-          item('Clear this page', undefined, () => { this.closePopover(); w.clear() }))
+          item(w.slide === null ? 'Clear this page' : 'Clear this slide', undefined, () => { this.closePopover(); w.clear() }))
         break
       case 'text':
         kids.push(choice('Lettering', FONT_NAMES, p.text.font, v => { p.text.font = v; w.setPrefs({}) }),
@@ -333,9 +333,9 @@ export class Toolbar {
           toggle('Tidy shapes', p.snapShapes, v => w.setPrefs({ snapShapes: v }), 'Hold still at the end of a stroke'),
           choice('Tray colour', [['auto', 'Match Mac'], ['light', 'Light'], ['dark', 'Dark']], p.theme, v => w.setPrefs({ theme: v })),
           h('hr'),
-          ...w.env.menu.map(a => item(a.label, a.hint, () => { this.closePopover(); w.env.run(a.id, w) })),
+          ...w.env.menu.filter(a => a.when?.(w) ?? true).map(a => item(a.label, a.hint, () => { this.closePopover(); w.env.run(a.id, w) })),
           item('Keyboard shortcuts', undefined, () => { this.popKind = 'keys'; this.fill(); this.placePop() }),
-          item(mac ? 'Clear the screen' : 'Clear this page', undefined, () => { this.closePopover(); w.clear() }))
+          item(mac ? 'Clear the screen' : w.slide === null ? 'Clear this page' : 'Clear this slide', undefined, () => { this.closePopover(); w.clear() }))
         break
       }
       case 'keys':

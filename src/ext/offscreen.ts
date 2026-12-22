@@ -9,11 +9,9 @@ async function build(shots: Shot[], s: CaptureSpec): Promise<Blob> {
   const base = stitch(shots, s.width, s.height, scale)
   shots.forEach(x => x.image.close())
   if (s.format === 'html') {
-    const ink = new OffscreenCanvas(base.width, base.height)
-    drawInk(ink.getContext('2d')!, s.placed, scale, s.dark, false)
-    return html([{ base, ink, width: s.width }], s.title, s.url, s.dark)
+    return html([{ base, placed: s.placed, scale, width: s.width }], s.title, s.url)
   }
-  drawInk(base.getContext('2d')!, s.placed, scale, s.dark)
+  drawInk(base.getContext('2d')!, s.placed, scale)
   return s.format === 'pdf' ? picturePdf(base, s.title, s.url) : blobOf(base)
 }
 

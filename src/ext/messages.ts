@@ -1,6 +1,7 @@
 import type { Placed } from '../export/compose'
 import type { Rect } from '../core/types'
 import type { Mode } from '../core/writer'
+import type { Slide } from './pager'
 
 export interface State { on: boolean; mode: Mode }
 export interface CaptureSpec {
@@ -8,7 +9,7 @@ export interface CaptureSpec {
   title: string; url: string; file: string
   /** Size of the finished picture in CSS pixels. */
   width: number; height: number
-  dpr: number; dark: boolean
+  dpr: number
   placed: Placed[]
 }
 
@@ -23,10 +24,17 @@ export type ToBackground =
   | { type: 'shot'; job: string; from: Rect; at: { x: number; y: number }; viewWidth: number; progress: string }
   | { type: 'finish'; job: string; spec: CaptureSpec }
   | { type: 'cancel'; job: string }
+  | { type: 'slide'; slide: Slide | null }
+  | { type: 'askFrames' }
+  | { type: 'openDownload'; id: number; from: string | null }
   | { type: 'text'; file: string; text: string; mime: string }
 
 /** Background to page. */
-export type ToPage = { type: 'state'; state: State }
+export type ToPage =
+  | { type: 'state'; state: State }
+  | { type: 'slide'; slide: Slide | null }
+  | { type: 'whichSlide' }
+  | { type: 'downloaded'; id: number; name: string }
 
 /** Background to the hidden page that does the heavy picture work. */
 export type ToComposer =

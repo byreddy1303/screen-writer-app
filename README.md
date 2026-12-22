@@ -33,7 +33,7 @@ Open any page and press **⌥W**, or click the pen. Press it again to put the pe
 
 ```sh
 npm run mac            # run it straight away
-npm run mac:package    # or build release/Screen Writer-1.0.0-arm64.dmg
+npm run mac:package    # or build a .dmg in the release folder
 ```
 
 It lives in the menu bar. **⌃⌥W** takes the pens out over whatever you're doing. The first time you save a picture, macOS asks for Screen Recording permission; allow it and reopen the app.
@@ -66,6 +66,18 @@ Install the maker's driver and allow it under System Settings, Privacy & Securit
 
 If line width doesn't change with pressure, the driver isn't sending pressure to Chrome. Screen Writer notices and varies the width by speed instead.
 
+## Lecture slides and PDFs
+
+**On a course site.** Where a page has its own slide viewer, with a page-number box and "/ 49" beside it, each slide keeps its own ink. The ink grows, shrinks and scrolls with the slide.
+
+**As a PDF, to remove slides or save your notes.** With the pens out, press the site's own download button. When the PDF arrives, press **Write on it**: it opens in Screen Writer with the ink you wrote on the site already in place. Any other PDF can be dragged into the library.
+
+- **Pages** opens the strip at the side. ⌘-click or Shift-click to pick several, drag to reorder, press Delete to remove. **Pick pages without ink** selects everything you haven't written on.
+- Removed slides can be put back at any time. The original PDF is never changed.
+- **Add blank** puts an empty page after the current one, for working things out.
+- Arrow keys turn slides. **Present** fills the screen.
+- **PDF with your ink** saves the pages you kept. **PDF of written pages only** saves just those with ink.
+
 ## Saving
 
 Ink saves itself as you write. The save button makes copies:
@@ -83,6 +95,7 @@ Chrome's copies go to Downloads, in the Screen Writer folder. Nothing leaves you
 - The Mac app's ink can't follow scrolling in other apps, because macOS doesn't tell one app how far another has scrolled.
 - A web page's PDF and HTML copies are pictures, so their text can't be selected.
 - Ink is found by a page's address. If a site rewrites the text you wrote on, that ink goes back to its original position on the page.
+- Slides are told apart by a page-number box you can type in. A viewer without one is treated as a single page.
 - Ink passes in front of headers that stay fixed while a page scrolls.
 
 ## Working on it

@@ -19,8 +19,10 @@ export interface Anchor {
   sig?: string
   x: number
   y: number
-  /** Width when drawn. Present only where ink should also scale (PDF and notebook pages). */
+  /** Width when drawn. Present only where ink should also scale: our own pages, slides and pictures. */
   w?: number
+  /** Height when drawn, for slides and pictures on websites. */
+  h?: number
 }
 
 /**
@@ -30,7 +32,11 @@ export interface Anchor {
  */
 export type LayerKey = 'page' | 'screen' | `in:${string}`
 
-interface Base { id: string; z: number; layer: LayerKey; anchor?: Anchor; color: string }
+interface Base {
+  id: string; z: number; layer: LayerKey; anchor?: Anchor; color: string
+  /** In a slide viewer that changes slides without changing address: which slide. 0 means every slide. */
+  slide?: number
+}
 
 export interface Stroke extends Base {
   type: 'stroke'
@@ -44,6 +50,8 @@ export interface Stroke extends Base {
   smooth: number
   /** Piece left behind by the precise eraser: ends are cut, not tapered. */
   cut?: boolean
+  /** Highlighter written on something dark, so it has to lighten instead of darken. */
+  glow?: boolean
 }
 export interface Shape extends Base {
   type: 'shape'; kind: ShapeKind; size: number; alpha: number; a: Pt; b: Pt; fill: boolean

@@ -1,6 +1,6 @@
 import { luminance } from '../core/paint'
 import { Writer, type Env } from '../core/writer'
-import { blobOf, drawInk, html, picturePdf, type Placed } from '../export/compose'
+import { blobOf, html, picturePdf, type Placed } from '../export/compose'
 import { fileName, loadPrefs, savePrefs, watchPrefs } from '../platform/library'
 import type { Bridge } from './bridge'
 
@@ -31,10 +31,9 @@ const env: Env = {
     if (id === 'copy') { await mac.copy(await bytes(await blobOf(await picture(w, true)))); return 'Copied. Paste it anywhere.' }
     let out: Blob
     if (id === 'html') {
-      const base = await picture(w, false), k = base.width / innerWidth, ink = new OffscreenCanvas(base.width, base.height)
+      const base = await picture(w, false)
       const placed: Placed[] = w.doc.items.map(item => ({ item, tf: { s: 1, dx: 0, dy: 0 } }))
-      drawInk(ink.getContext('2d')!, placed, k, w.dark, false)
-      out = await html([{ base, ink, width: innerWidth }], 'Screen', '', w.dark)
+      out = await html([{ base, placed, scale: base.width / innerWidth, width: innerWidth }], 'Screen', '')
     } else {
       const c = await picture(w, true)
       out = id === 'pdf' ? await picturePdf(c, 'Screen', '') : await blobOf(c)
@@ -49,7 +48,6 @@ const env: Env = {
   run(id, w) {
     if (id === 'home') return mac.open('home.html')
     document.body.className = id === 'clear' ? '' : id
-    w.setDark(id === 'black')
     if (id === 'black' && luminance(w.color ?? '#ffffff') < 0.35) w.setColor('#ffffff')
   },
   onMode: m => mac.mode(m),
@@ -58,7 +56,6 @@ const env: Env = {
 
 const w = (window.writer = new Writer(env))
 await w.start()
-w.setDark(false)
 mac.onShow(mode => { w.showBar(true); w.setMode(mode) })
 w.showBar(true); w.setMode('draw')
 

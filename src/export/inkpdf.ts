@@ -1,6 +1,6 @@
 import { BlendMode, concatTransformationMatrix, LineCapStyle, LineJoinStyle, PDFDocument, popGraphicsState, pushGraphicsState, rgb, setLineJoin, type PDFPage } from 'pdf-lib'
 import { bounds } from '../core/geometry'
-import { isMarker } from '../core/layers'
+import { kindOf } from '../core/layers'
 import { DARK_MARKER, hasGrain, pathOf } from '../core/paint'
 import type { Item, Shape, Stroke } from '../core/types'
 import { backdrop, marks, PAGE } from '../pages/paper'
@@ -23,12 +23,13 @@ const asCurve = (i: Item): i is Stroke | Shape => i.type === 'shape' || (i.type 
  * an upright page measured from the top left), so rotated and cropped pages
  * come out right.
  */
-export async function inkOnPage(pdf: PDFDocument, page: PDFPage, view: Matrix, placed: Placed[], dark: boolean) {
+export async function inkOnPage(pdf: PDFDocument, page: PDFPage, view: Matrix, placed: Placed[]) {
   if (!placed.length) return
   const [a, b, c, d, e, f] = invert(view)
   // pdf-lib measures upwards; flipping here lets everything below use top-left coordinates.
   page.pushOperators(pushGraphicsState(), concatTransformationMatrix(a, b, -c, -d, e, f), setLineJoin(LineJoinStyle.Round))
-  const ordered = [...placed.filter(p => isMarker(p.item)), ...placed.filter(p => !isMarker(p.item))]
+  const marker = (p: Placed) => kindOf(p.item) !== 'ink'
+  const ordered = [...placed.filter(marker), ...placed.filter(p => !marker(p))]
   for (let i = 0; i < ordered.length; i++) {
     const { item, tf } = ordered[i]
     if (asCurve(item)) {
@@ -36,7 +37,8 @@ export async function inkOnPage(pdf: PDFDocument, page: PDFPage, view: Matrix, p
       const d = pathOf(item)
       if (!d) continue
       if (item.type === 'stroke') {
-        page.drawSvgPath(d, { ...at, color, opacity: item.alpha * (dark && isMarker(item) ? DARK_MARKER : 1), blendMode: isMarker(item) ? (dark ? BlendMode.Screen : BlendMode.Multiply) : undefined })
+        page.drawSvgPath(d, { ...at, color, opacity: item.alpha * (kindOf(item) === 'glow' ? DARK_MARKER : 1),
+          blendMode: { hl: BlendMode.Multiply, glow: BlendMode.Screen, ink: undefined }[kindOf(item)] })
       } else {
         const solid = item.fill && item.kind !== 'line' && item.kind !== 'arrow'
         if (solid) page.drawSvgPath(d, { ...at, color, opacity: item.alpha * 0.22 })
@@ -56,7 +58,7 @@ export async function inkOnPage(pdf: PDFDocument, page: PDFPage, view: Matrix, p
     }
     const k = Math.min(4, 4000 / Math.max(x1 - x0, y1 - y0))
     const cv = new OffscreenCanvas(Math.max(1, Math.ceil((x1 - x0) * k)), Math.max(1, Math.ceil((y1 - y0) * k)))
-    drawInk(cv.getContext('2d')!, run.map(p => ({ item: p.item, tf: { ...p.tf, dx: p.tf.dx - x0, dy: p.tf.dy - y0 } })), k, dark, false)
+    drawInk(cv.getContext('2d')!, run.map(p => ({ item: p.item, tf: { ...p.tf, dx: p.tf.dx - x0, dy: p.tf.dy - y0 } })), k)
     const png = await pdf.embedPng(await (await blobOf(cv)).arrayBuffer())
     page.drawImage(png, { x: x0, y: -y1, width: cv.width / k, height: cv.height / k })
   }
@@ -64,10 +66,10 @@ export async function inkOnPage(pdf: PDFDocument, page: PDFPage, view: Matrix, p
 }
 
 /** A fresh PDF page with notebook paper on it, and the view transform for it. */
-export function paperPage(pdf: PDFDocument, paper: Paper): { page: PDFPage; view: Matrix } {
-  const k = 0.75, h = PAGE.h * k, page = pdf.addPage([PAGE.w * k, h])
-  page.drawRectangle({ x: 0, y: 0, width: PAGE.w * k, height: h, color: hex(backdrop(paper)) })
-  for (const m of marks(paper)) {
+export function paperPage(pdf: PDFDocument, paper: Paper, size = PAGE, k = 0.75): { page: PDFPage; view: Matrix } {
+  const h = size.h * k, page = pdf.addPage([size.w * k, h])
+  page.drawRectangle({ x: 0, y: 0, width: size.w * k, height: h, color: hex(backdrop(paper)) })
+  for (const m of marks(paper, size)) {
     if (m.x1 === m.x2 && m.y1 === m.y2) page.drawCircle({ x: m.x1 * k, y: h - m.y1 * k, size: (m.w / 2) * k, color: hex(m.color) })
     else page.drawLine({ start: { x: m.x1 * k, y: h - m.y1 * k }, end: { x: m.x2 * k, y: h - m.y2 * k }, thickness: m.w * k, color: hex(m.color) })
   }

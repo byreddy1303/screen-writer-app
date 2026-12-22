@@ -1,7 +1,7 @@
-import { makeAnchor, pathTo, scrollerAt, spaceAt } from './anchor'
+import { darkAt, makeAnchor, pathTo, scrollerAt, spaceAt } from './anchor'
 import { InkDoc } from './doc'
 import { bounds, dist, inPolygon, rub, samples, textFont, touches, transform, union, LINE, NOTE_FONT, NOTE_PAD } from './geometry'
-import { Layer, makeHost, pageIsDark, scrollerFor, TOP } from './layers'
+import { Layer, makeHost, scrollerFor, TOP } from './layers'
 import { DARK_MARKER, luminance, paint, paintStroke, strokePath } from './paint'
 import { recognise } from './recognise'
 import { DEFAULT_PREFS, FONTS, isPen, mergePrefs } from './types'
@@ -10,7 +10,7 @@ import css from './style.css'
 import { Toolbar } from './toolbar'
 
 export type Mode = 'draw' | 'browse'
-export interface Action { id: string; label: string; hint?: string }
+export interface Action { id: string; label: string; hint?: string; when?(w: Writer): boolean }
 
 /** What the surroundings (Chrome tab, PDF page, Mac overlay) have to provide. */
 export interface Env {
@@ -28,9 +28,13 @@ export interface Env {
   run(id: string, w: Writer): void
   onMode?(mode: Mode): void
   onClose(): void
+  /** Pass a scroll on to a frame we can't reach into. True if one took it. */
+  wheel?(e: WheelEvent): boolean
+  /** Leaves out ink that belongs to something not on show, such as a removed page. */
+  shows?(item: Item): boolean
 }
 
-interface Live { layer: Layer; pen: PenKind; style: PenStyle; pts: number[]; pointer: string; flat: boolean; held: number; snapped?: Shape | Stroke; fade: boolean }
+interface Live { layer: Layer; pen: PenKind; style: PenStyle; pts: number[]; pointer: string; flat: boolean; held: number; glow: boolean; snapped?: Shape | Stroke; fade: boolean }
 type Gesture =
   | { kind: 'pen'; live: Live }
   | { kind: 'erase' }
@@ -42,8 +46,6 @@ type Gesture =
   | { kind: 'laser' }
 
 export const uid = () => crypto.randomUUID().slice(0, 13)
-/** Height of the bar at the top of the reader, in sheet.css. */
-const SHEET_BAR = 46
 const HOLD_MS = 480
 const FADE_AFTER = 2200, FADE_FOR = 900, LASER_MS = 900
 
@@ -52,11 +54,13 @@ export class Writer {
   prefs: Prefs = structuredClone(DEFAULT_PREFS)
   mode: Mode = 'browse'
   hidden = false
-  dark = false
+  /** The slide on show, when the page is a slide viewer. */
+  slide: number | null = null
   readonly layers = new Map<LayerKey, Layer>()
   selection = new Set<string>()
 
-  private hl = makeHost('highlighter', TOP - 3)
+  private hl = makeHost('highlighter', TOP - 4)
+  private glow = makeHost('glow', TOP - 3)
   private ink = makeHost('ink', TOP - 2)
   private liveHost = makeHost('live', TOP - 1)
   readonly ui = makeHost('ui', TOP)
@@ -79,16 +83,18 @@ export class Writer {
   constructor(readonly env: Env) {
     if (env.kind === 'sheet') {
       // On our own pages the title bar (z-index 12) stays above the ink and within reach.
-      ;[this.hl, this.ink, this.liveHost, this.ui].forEach((h, i) => { h.host.style.zIndex = String([10, 11, 13, 14][i]) })
-      this.surface.style.top = `${SHEET_BAR}px`
+      this.hosts.forEach((h, i) => { h.host.style.zIndex = String([9, 10, 11, 13, 14][i]) })
     }
-    for (const h of [this.hl, this.ink]) h.root.innerHTML = `<style>${css}</style>`
+    for (const h of [this.hl, this.glow, this.ink]) h.root.innerHTML = `<style>${css}</style>`
+    this.hl.host.style.mixBlendMode = 'multiply'
+    Object.assign(this.glow.host.style, { mixBlendMode: 'screen', opacity: DARK_MARKER })
     this.ui.root.innerHTML = `<style>${css}</style>`
     this.live.style.cssText = 'position:fixed;left:0;top:0;pointer-events:none;'
     this.liveHost.root.append(this.live)
     this.surface.className = 'surface'
     this.ui.root.append(this.surface)
     this.bar = new Toolbar(this)
+    this.doc.here = i => this.visible(i)
     this.doc.onchange = step => this.changed(step)
     this.doc.onsaveable = () => this.saveSoon()
   }
@@ -97,7 +103,6 @@ export class Writer {
     const [prefs, ink] = await Promise.all([this.env.loadPrefs(), this.env.loadInk()])
     this.prefs = mergePrefs(prefs)
     this.attach()
-    this.setDark(pageIsDark())
     this.doc.load(ink?.items ?? [])
     this.listen()
     this.emit()
@@ -109,7 +114,7 @@ export class Writer {
   private attach() {
     const full = document.fullscreenElement
     const home = full && !/^(video|iframe|img|canvas)$/i.test(full.localName) ? full : document.documentElement
-    for (const h of [this.hl, this.ink, this.liveHost, this.ui]) if (h.host.parentNode !== home) home.append(h.host)
+    for (const h of this.hosts) if (h.host.parentNode !== home) home.append(h.host)
   }
 
   private listen() {
@@ -135,10 +140,16 @@ export class Writer {
     // Catches changes that resize nothing we watch: tabs, accordions, late-loading lists.
     const tick = setInterval(() => { if (document.hidden) return
       this.attach(); this.relayout()
-      // Sites with a night mode can switch while we're here.
-      if (this.env.kind === 'web' && !this.gesture) { const dark = this.under(pageIsDark); if (dark !== this.dark) this.setDark(dark) }
     }, 1000)
     this.stops.push(() => clearInterval(tick))
+    // Viewers scroll, drag and re-centre their slide in ways that send no event we can hear, so watch the slide itself.
+    let frame = 0
+    const follow = () => {
+      frame = requestAnimationFrame(follow)
+      for (const l of this.layers.values()) if (l.restless && l.measure()) { if (!l.sync()) l.redraw(); this.editor?.place(); this.drawLiveSoon() }
+    }
+    follow()
+    this.stops.push(() => cancelAnimationFrame(frame))
     this.stops.push(this.env.watchInk(saved => this.doc.merge(saved?.items ?? [])))
     this.stops.push(this.env.watchPrefs(p => { if (!this.gesture) { this.prefs = mergePrefs(p); this.emit() } }))
   }
@@ -146,7 +157,7 @@ export class Writer {
   destroy() {
     this.flush(); this.stops.forEach(f => f()); this.stops = []
     this.layers.forEach(l => l.destroy()); this.layers.clear()
-    for (const h of [this.hl, this.ink, this.liveHost, this.ui]) h.host.remove()
+    for (const h of this.hosts) h.host.remove()
   }
 
   /* ---------- state ---------- */
@@ -225,20 +236,20 @@ export class Writer {
 
   setHidden(hidden: boolean) {
     this.hidden = hidden
-    for (const h of [this.hl, this.ink]) h.host.style.display = hidden ? 'none' : ''
+    for (const h of [this.hl, this.glow, this.ink]) h.host.style.display = hidden ? 'none' : ''
     if (!hidden) this.relayoutSoon()
     this.emit()
   }
 
   showBar(show: boolean) { this.bar.show(show); if (!show) this.setMode('browse') }
-  toast(msg: string, action?: { label: string; run(): void }) { this.bar.toast(msg, action) }
+  toast(msg: string, action?: { label: string; run(): void }, stay?: number) { this.bar.toast(msg, action, stay) }
 
   clear() {
-    const n = this.doc.size
-    if (!n) return this.toast('There is no ink on this page yet.')
+    const here = this.doc.items.filter(i => this.visible(i)), what = this.slide === null ? 'page' : 'slide'
+    if (!here.length) return this.toast(`There is no ink on this ${what} yet.`)
     this.selection.clear()
-    this.doc.change([...this.doc.items], [])
-    this.toast('Cleared this page.', { label: 'Undo', run: () => this.doc.undo() })
+    this.doc.change(here, [])
+    this.toast(`Cleared this ${what}.`, { label: 'Undo', run: () => this.doc.undo() })
   }
   undo() { this.selection.clear(); this.doc.undo() }
   redo() { this.selection.clear(); this.doc.redo() }
@@ -246,7 +257,7 @@ export class Writer {
   /** Everything except the ink itself disappears, for a clean picture. */
   async clean<T>(inkToo: boolean, f: () => Promise<T>): Promise<T> {
     this.editor?.done()
-    const hide = inkToo ? [this.ui, this.liveHost, this.ink, this.hl] : [this.ui, this.liveHost]
+    const hide = inkToo ? this.hosts : [this.ui, this.liveHost]
     const was = hide.map(h => h.host.style.display)
     hide.forEach(h => (h.host.style.display = 'none'))
     try {
@@ -279,6 +290,36 @@ export class Writer {
     this.doc.load(ink?.items ?? [])
   }
 
+  /* ---------- slides ---------- */
+
+  private get hosts() { return [this.hl, this.glow, this.ink, this.liveHost, this.ui] }
+
+  visible(i: Item) {
+    return (this.env.shows?.(i) ?? true) && (!i.slide || i.slide === this.slide)
+  }
+
+  /** The page is showing this slide now, or (null) isn't a slide viewer. */
+  setSlide(n: number | null) {
+    if (n === this.slide) return
+    this.editor?.done(); this.selection.clear(); this.lastAnchor = null; this.fading = []
+    this.slide = n
+    // Anything written before the viewer was noticed belongs to the slide it was written on.
+    if (n) this.doc.amend(this.doc.items.filter(i => i.slide === undefined).map(i => ({ ...i, slide: n })))
+    this.refresh()
+    // The new slide is drawn a moment after its number changes.
+    for (const ms of [120, 400, 1000]) setTimeout(() => this.relayout(), ms)
+  }
+
+  /** What is on show has changed: repaint from scratch. */
+  refresh() {
+    this.spread()
+    for (const l of this.layers.values()) { l.measure(); if (!l.sync()) l.redraw() }
+    this.editor?.place(); this.drawLiveSoon(); this.emit()
+  }
+
+  /** Keep the writing surface clear of our own bars at the top and left. */
+  inset(top: number, left: number) { this.surface.style.top = `${top}px`; this.surface.style.left = `${left}px` }
+
   /* ---------- layers ---------- */
 
   layer(key: LayerKey, scroller: Element | null = scrollerFor(key)): Layer | null {
@@ -286,14 +327,14 @@ export class Writer {
     if (l && key.startsWith('in:') && !l.scroller?.isConnected) { l.destroy(); this.layers.delete(key); l = undefined }
     if (l) return l
     if (key.startsWith('in:') && !scroller) return null
-    l = new Layer(key, scroller, { ink: this.ink.root, hl: this.hl.root }, id => this.flip(id))
+    l = new Layer(key, scroller, { ink: this.ink.root, hl: this.hl.root, glow: this.glow.root }, id => this.flip(id))
     this.layers.set(key, l)
     return l
   }
 
   private spread() {
     const by = new Map<LayerKey, Item[]>()
-    for (const i of this.doc.items) { const a = by.get(i.layer); if (a) a.push(i); else by.set(i.layer, [i]) }
+    for (const i of this.doc.items) { if (!this.visible(i)) continue; const a = by.get(i.layer); if (a) a.push(i); else by.set(i.layer, [i]) }
     for (const l of this.layers.values()) if (!by.has(l.key)) l.items = []
     for (const [key, items] of by) { const l = this.layer(key); if (l) l.items = items }
   }
@@ -302,7 +343,7 @@ export class Writer {
     this.spread()
     // The common case, one new stroke on top, needs no repaint of everything else.
     const one = step.add.length === 1 && !step.del.length ? step.add[0] : null
-    if (one && one.type !== 'cover' && one.z >= this.doc.topZ) {
+    if (one && one.type !== 'cover' && this.visible(one) && one.z >= this.doc.topZ) {
       const l = this.layers.get(one.layer)
       const moved = l?.measure()
       if (l && !l.sync()) { if (moved) l.redraw(); else l.draw(one) }
@@ -336,7 +377,8 @@ export class Writer {
   }
 
   private anchorFor(layer: Layer, box: Rect): Anchor | undefined {
-    if (layer.key === 'screen') return undefined
+    const glass = layer.key === 'screen'
+    if (glass && (this.prefs.pinned || this.env.kind === 'mac')) return undefined
     // Letters of one word must move as one, so writing close in time and place shares its anchor.
     const last = this.lastAnchor, now = performance.now(), near = 90
     if (last && last.layer === layer.key && now - last.t < 5000 &&
@@ -350,13 +392,14 @@ export class Writer {
     const flat = box.w > 40 && box.h < box.w / 4
     const x = o.x + (flat ? box.x + Math.min(14, box.w / 2) : box.x + box.w / 2)
     const y = o.y + (flat ? box.y + box.h / 2 - 4 : box.y + box.h / 2)
-    const a = this.under(() => makeAnchor(clamp(x, 1, innerWidth - 2), clamp(y, 1, innerHeight - 2), o))
+    const a = this.under(() => makeAnchor(clamp(x, 1, innerWidth - 2), clamp(y, 1, innerHeight - 2), o, this.slide !== null, glass))
     this.lastAnchor = { a, box, t: now, layer: layer.key }
     return a
   }
 
   private base(layer: Layer, box: Rect, color: string) {
-    return { id: uid(), z: this.doc.topZ + 1, layer: layer.key, anchor: this.anchorFor(layer, box), color }
+    const made = { id: uid(), z: this.doc.topZ + 1, layer: layer.key, anchor: this.anchorFor(layer, box), color }
+    return this.slide === null ? made : { ...made, slide: this.prefs.pinned ? 0 : this.slide }
   }
 
   /* ---------- pointer ---------- */
@@ -390,8 +433,9 @@ export class Writer {
         const live: Live = {
           layer, pen, style: { ...this.prefs.pens[pen] }, pts: [p.x, p.y, this.pressure(e)],
           pointer: e.pointerType, flat: true, held: 0, fade: tool === 'fade',
+          glow: pen === 'marker' && this.under(() => darkAt(e.clientX, e.clientY)),
         }
-        if (pen === 'marker' && !live.fade) Object.assign(this.liveHost.host.style, { mixBlendMode: this.dark ? 'screen' : 'multiply', opacity: this.dark ? DARK_MARKER : 1 })
+        if (pen === 'marker' && !live.fade) Object.assign(this.liveHost.host.style, { mixBlendMode: live.glow ? 'screen' : 'multiply', opacity: live.glow ? DARK_MARKER : 1 })
         this.gesture = { kind: 'pen', live }
       } else if (tool === 'shape' || tool === 'cover') this.gesture = { kind: tool, layer, a: p, b: p }
       else if (tool === 'select') this.beginSelect(e, layer)
@@ -446,7 +490,7 @@ export class Writer {
     const base = { id: '', z: 0, layer: l.layer.key, color: l.style.color, size: l.style.size, alpha: l.style.alpha }
     if (l.pen === 'marker') {
       if (g.kind !== 'line') return
-      l.snapped = { ...base, type: 'stroke', pen: 'marker', pts: [g.a.x, g.a.y, 0.5, g.b.x, g.b.y, 0.5], sim: false, smooth: 0 }
+      l.snapped = { ...base, type: 'stroke', pen: 'marker', pts: [g.a.x, g.a.y, 0.5, g.b.x, g.b.y, 0.5], sim: false, smooth: 0, ...(l.glow && { glow: true }) }
     } else l.snapped = { ...base, type: 'shape', kind: g.kind, a: g.a, b: g.b, fill: false, size: Math.max(1.5, l.style.size * 0.7) }
     this.drawLiveSoon()
   }
@@ -489,7 +533,7 @@ export class Writer {
     return {
       id: '', z: 0, layer: l.layer.key, type: 'stroke', pen: l.pen, ...l.style, pts: l.pts,
       // A pad whose driver sends no pressure reports one constant value.
-      sim: l.pen !== 'marker' && l.flat, smooth: this.prefs.smooth,
+      sim: l.pen !== 'marker' && l.flat, smooth: this.prefs.smooth, ...(l.glow && { glow: true }),
     }
   }
 
@@ -670,7 +714,7 @@ export class Writer {
     if (e.ctrlKey) return
     // The surface covers the page, so movement meant for a scrolling box has to be handed on.
     const el = this.under(() => scrollerAt(e.clientX, e.clientY))
-    if (!el) return
+    if (!el) { if (this.under(() => this.env.wheel?.(e))) e.preventDefault(); return }
     const k = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? el.clientHeight : 1
     const x = el.scrollLeft, y = el.scrollTop
     el.scrollBy({ left: e.deltaX * k, top: e.deltaY * k, behavior: 'instant' })
@@ -801,12 +845,6 @@ export class Writer {
     const glow = c.createRadialGradient(p.x, p.y, 0, p.x, p.y, 16)
     glow.addColorStop(0, '#fff'); glow.addColorStop(0.2, '#ff2b45'); glow.addColorStop(0.36, 'rgba(255,43,69,.45)'); glow.addColorStop(1, 'rgba(255,43,69,0)')
     c.fillStyle = glow; c.beginPath(); c.arc(p.x, p.y, 16, 0, 7); c.fill()
-  }
-
-  /** Tell highlighter whether to darken a light page or lighten a dark one. */
-  setDark(dark: boolean) {
-    this.dark = dark
-    Object.assign(this.hl.host.style, { mixBlendMode: dark ? 'screen' : 'multiply', opacity: dark ? DARK_MARKER : 1 })
   }
 
   setCursor(css: string) { this.surface.style.cursor = css }

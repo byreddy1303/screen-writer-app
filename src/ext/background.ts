@@ -10,7 +10,7 @@ const icons = (k: 'on' | 'off') => Object.fromEntries([16, 32, 48].map(n => [n, 
 const ours = (url?: string) => !!url?.startsWith(chrome.runtime.getURL(''))
 
 const tell = (tabId: number, state: State) =>
-  chrome.tabs.sendMessage(tabId, { type: 'state', state } satisfies ToPage).then(() => true, () => false)
+  chrome.tabs.sendMessage(tabId, { type: 'state', state } satisfies ToPage, { frameId: 0 }).then(r => r === true, () => false)
 
 /** Make sure a tab is running Screen Writer. False when Chrome doesn't allow it there. */
 async function ensure(tabId: number, state: State): Promise<boolean> {
@@ -63,6 +63,15 @@ chrome.tabs.onUpdated.addListener(async (tabId, info, tab) => {
 
 chrome.runtime.onInstalled.addListener(({ reason }) => {
   if (reason === 'install') void chrome.tabs.create({ url: chrome.runtime.getURL('home.html#welcome') })
+})
+
+// A PDF downloaded while the pens are out was probably downloaded to be written on.
+chrome.downloads.onChanged.addListener(async d => {
+  if (d.state?.current !== 'complete' || !(await getState()).on) return
+  const [f] = await chrome.downloads.search({ id: d.id })
+  if (!f || f.byExtensionId === chrome.runtime.id || !(f.mime === 'application/pdf' || /\.pdf$/i.test(f.filename))) return
+  const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true })
+  if (tab?.id) await chrome.tabs.sendMessage(tab.id, { type: 'downloaded', id: f.id, name: f.filename.split('/').pop()! } satisfies ToPage).catch(() => {})
 })
 
 /* ---------- pictures and files ---------- */
@@ -138,6 +147,14 @@ async function handle(m: ToBackground, sender: chrome.runtime.MessageSender): Pr
     case 'cancel':
       void badge('', tab?.id)
       return ask({ to: 'composer', type: 'cancel', job: m.job }).catch(() => {})
+    case 'slide':
+      return tab?.id && chrome.tabs.sendMessage(tab.id, { type: 'slide', slide: m.slide } satisfies ToPage, { frameId: 0 }).then(() => true, () => false)
+    case 'askFrames':
+      return tab?.id && chrome.tabs.sendMessage(tab.id, { type: 'whichSlide' } satisfies ToPage).then(() => true, () => false)
+    case 'openDownload': {
+      const q = new URLSearchParams({ download: String(m.id), ...(m.from && { from: m.from }) })
+      return void chrome.tabs.create({ url: chrome.runtime.getURL(`sheet.html?${q}`), index: (tab?.index ?? 0) + 1 })
+    }
     case 'text': {
       await composer()
       return download(await ask<string>({ to: 'composer', type: 'blob', text: m.text, mime: m.mime }), m.file)

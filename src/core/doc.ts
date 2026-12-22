@@ -21,8 +21,11 @@ export class InkDoc {
     return (this.sorted ??= [...this.map.values()].sort((a, b) => a.z - b.z))
   }
   get size() { return this.map.size }
-  get canUndo() { return this.past.length > 0 }
-  get canRedo() { return this.future.length > 0 }
+  /** Whether an item is on show. Undo leaves changes alone when they are on another slide. */
+  here: (i: Item) => boolean = () => true
+  private latest(steps: Step[]) { return steps.findLastIndex(s => [...s.del, ...s.add].some(this.here)) }
+  get canUndo() { return this.latest(this.past) >= 0 }
+  get canRedo() { return this.latest(this.future) >= 0 }
   get topZ() { const l = this.items; return l.length ? l[l.length - 1].z : 0 }
   has(id: string) { return this.map.has(id) }
   get(id: string) { return this.map.get(id) }
@@ -47,8 +50,19 @@ export class InkDoc {
     this.group.add.push(...add)
   }
 
-  undo() { this.end(); const s = this.past.pop(); if (s) { this.future.push(s); this.put({ del: s.add, add: s.del }) } }
-  redo() { this.end(); const s = this.future.pop(); if (s) { this.past.push(s); this.put(s) } }
+  undo() {
+    this.end()
+    const [s] = this.past.splice(this.latest(this.past) >>> 0, 1)
+    if (s) { this.future.push(s); this.put({ del: s.add, add: s.del }) }
+  }
+  redo() {
+    this.end()
+    const [s] = this.future.splice(this.latest(this.future) >>> 0, 1)
+    if (s) { this.past.push(s); this.put(s) }
+  }
+
+  /** Correct items without it counting as something to undo. */
+  amend(items: Item[]) { if (items.length) this.put({ del: items, add: items }) }
 
   load(items: Item[]) {
     this.map = new Map(items.map(i => [i.id, i]))

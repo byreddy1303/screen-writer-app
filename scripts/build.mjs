@@ -11,7 +11,7 @@ const common = { bundle: true, minify: !watch, sourcemap: watch ? 'inline' : fal
 const cssText = { name: 'css-text', setup(b) { b.onLoad({ filter: /core[\\/]style\.css$/ }, async a => ({ contents: await readFile(a.path, 'utf8'), loader: 'text' })) } }
 
 const jobs = [
-  { ...common, plugins: [cssText], entryPoints: ['src/ext/content.ts', 'src/ext/boot.ts'], format: 'iife', outdir: 'dist/chrome' },
+  { ...common, plugins: [cssText], entryPoints: ['src/ext/content.ts', 'src/ext/boot.ts', 'src/ext/frame.ts'], format: 'iife', outdir: 'dist/chrome' },
   { ...common, plugins: [cssText], entryPoints: ['src/ext/background.ts', 'src/ext/offscreen.ts', 'src/pages/home.ts', 'src/pages/sheet.ts'], format: 'esm', outdir: 'dist/chrome', entryNames: '[name]' },
   { ...common, entryPoints: ['src/pages/home.css', 'src/pages/sheet.css'], outdir: 'dist/chrome', entryNames: '[name]' },
   { ...common, plugins: [cssText], entryPoints: ['src/pages/home.ts', 'src/pages/sheet.ts', 'src/mac/overlay.ts'], format: 'esm', outdir: 'dist/mac/app', entryNames: '[name]' },

@@ -13,6 +13,9 @@ export interface Meta {
   src?: string
   paper?: Paper
   pages?: number
+  /** Pages kept, in order. Absent until something is removed, moved or added. */
+  order?: string[]
+  view?: 'scroll' | 'slides'
 }
 interface Stored extends SavedInk { stamp: string }
 
