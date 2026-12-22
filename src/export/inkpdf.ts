@@ -3,8 +3,8 @@ import { bounds } from '../core/geometry'
 import { kindOf } from '../core/layers'
 import { DARK_MARKER, hasGrain, pathOf } from '../core/paint'
 import type { Item, Shape, Stroke } from '../core/types'
-import { backdrop, marks, PAGE } from '../pages/paper'
-import type { Paper } from '../platform/library'
+import { backdrop, marks, PAGE, roomMarks } from '../pages/paper'
+import type { Paper, Room } from '../platform/library'
 import { blobOf, drawInk, type Placed } from './compose'
 
 export type Matrix = [number, number, number, number, number, number]
@@ -63,6 +63,21 @@ export async function inkOnPage(pdf: PDFDocument, page: PDFPage, view: Matrix, p
     page.drawImage(png, { x: x0, y: -y1, width: cv.width / k, height: cv.height / k })
   }
   page.pushOperators(popGraphicsState())
+}
+
+/** Widen or lengthen a page and rule the new part. `view` maps PDF points to the page as it is read, whichever way round it was scanned. */
+export function roomOnPage(page: PDFPage, view: Matrix, own: { w: number; h: number }, r: Room) {
+  const back = invert(view), at = (x: number, y: number) => ({ x: back[0] * x + back[2] * y + back[4], y: back[1] * x + back[3] * y + back[5] })
+  const w = own.w + (r.right ?? 0), h = own.h + (r.below ?? 0), c = [at(0, 0), at(w, h)], x = Math.min(c[0].x, c[1].x), y = Math.min(c[0].y, c[1].y), W = Math.abs(c[0].x - c[1].x), H = Math.abs(c[0].y - c[1].y)
+  page.setMediaBox(x, y, W, H); page.setCropBox(x, y, W, H)
+  const fill = (x0: number, y0: number, x1: number, y1: number, color: string) => { const p = at(x0, y0), q = at(x1, y1); page.drawRectangle({ x: Math.min(p.x, q.x), y: Math.min(p.y, q.y), width: Math.abs(p.x - q.x), height: Math.abs(p.y - q.y), color: hex(color) }) }
+  if (r.right) fill(own.w, 0, w, h, backdrop(r.paper))
+  if (r.below) fill(0, own.h, own.w, h, backdrop(r.paper))
+  const k = Math.hypot(back[0], back[1])
+  for (const m of roomMarks(r.paper, { w, h }, { x: own.w, y: own.h, right: r.right ?? 0 })) {
+    if (m.x1 === m.x2 && m.y1 === m.y2) page.drawCircle({ ...at(m.x1, m.y1), size: (m.w / 2) * k, color: hex(m.color) })
+    else page.drawLine({ start: at(m.x1, m.y1), end: at(m.x2, m.y2), thickness: m.w * k, color: hex(m.color) })
+  }
 }
 
 /** A fresh PDF page with notebook paper on it, and the view transform for it. */

@@ -4,10 +4,12 @@ import { InkDoc } from './doc'
 import { innerDoc } from './frames'
 import { bounds, dist, inPolygon, layText, rub, samples, textFont, touches, transform, union, LINE, NOTE_FONT, NOTE_PAD } from './geometry'
 import { Bars, elementFor, Layer, makeHost, TOP } from './layers'
-import { DARK_MARKER, loadPictures, luminance, paint, paintStroke, strokePath } from './paint'
+import { shape, type Sample } from './hand'
+import { DARK_MARKER, loadPictures, luminance, paint, paintStroke, strokeShape } from './paint'
 import { recognise } from './recognise'
 import { DEFAULT_PREFS, FONTS, isPen, mergePrefs } from './types'
 import type { Stamp, Tape, Cover, Anchor, Item, LayerKey, Note, PenKind, PenStyle, Prefs, Pt, Rect, SavedInk, Shape, Stroke, TextItem, Tool } from './types'
+import { tidy } from './tidy'
 import css from './style.css'
 import { Toolbar } from './toolbar'
 
@@ -16,7 +18,7 @@ export interface Action { id: string; label: string; hint?: string | ((w: Writer
 
 /** What the surroundings (Chrome tab, PDF page, Mac overlay) have to provide. */
 export interface Env {
-  kind: 'web' | 'sheet' | 'mac'
+  kind: 'web' | 'sheet' | 'note' | 'mac'
   loadInk(): Promise<SavedInk | undefined>
   saveInk(items: Item[]): Promise<void>
   watchInk(cb: (saved: SavedInk | undefined) => void): () => void
@@ -36,13 +38,15 @@ export interface Env {
   step?(d: number): void
   /** Leave the slide on show out of the PDF, or put it back in. */
   skip?(): void
+  /** Where the page's own printed line lies nearest this point of the window, if it has lines. */
+  line?(x: number, y: number): number | null
   /** Choose a picture to put on the page. */
   picture?(): void
   /** Leaves out ink that belongs to something not on show, such as a removed page. */
   shows?(item: Item): boolean
 }
 
-interface Live { layer: Layer; pen: PenKind; style: PenStyle; pts: number[]; pointer: string; flat: boolean; held: number; glow: boolean; hub?: Pt; snapped?: Shape | Stroke; fade: boolean }
+interface Live { layer: Layer; pen: PenKind; style: PenStyle; pts: number[]; /** When each point arrived. */ at: number[]; ahead: Sample[]; ruled: boolean; pointer: string; flat: boolean; held: number; glow: boolean; hub?: Pt; snapped?: Shape | Stroke; fade: boolean }
 type Gesture =
   | { kind: 'pen'; live: Live }
   | { kind: 'erase' }
@@ -94,7 +98,7 @@ export class Writer {
   private listeners = new Set<() => void>()
 
   constructor(readonly env: Env) {
-    if (env.kind === 'sheet') {
+    if (env.kind === 'sheet' || env.kind === 'note') {
       // On our own pages the title bar (z-index 12) stays above the ink and within reach.
       this.hosts.forEach((h, i) => { h.host.style.zIndex = String([9, 10, 11, 13, 14][i]) })
     }
@@ -105,6 +109,8 @@ export class Writer {
     this.live.style.cssText = 'position:fixed;left:0;top:0;pointer-events:none;'
     this.liveHost.root.append(this.live)
     this.surface.className = 'surface'
+    // Inside our own app the tray wears the app's colours.
+    if (document.documentElement.dataset.look) this.ui.host.dataset.look = document.documentElement.dataset.look
     this.ui.root.append(this.surface)
     this.bar = new Toolbar(this)
     this.doc.here = i => this.visible(i)
@@ -456,6 +462,7 @@ export class Writer {
   /** The layer to draw on while a stroke is under way. Where it finally belongs is decided when it is finished. */
   private layerAt(x: number, y: number): Layer {
     if (this.glassy) return this.layer('screen')!
+    if (this.env.kind === 'note') return this.layer('page')!
     const { home } = this.under(() => chooseHome(x, y, r => (x >= r.x && y >= r.y && x <= r.x + r.w && y <= r.y + r.h ? 1 : 0)))
     return (home && this.layer(`${home.how}:${pathTo(home.el)}`, home.el)) ?? this.layer('page')!
   }
@@ -486,7 +493,7 @@ export class Writer {
     const x = clamp(win.x + (flat ? Math.min(14, win.w / 2) : win.w / 2), 1, innerWidth - 2)
     const y = clamp(win.y + (flat ? win.h / 2 - 4 : win.h / 2), 1, innerHeight - 2)
     return this.under(() => {
-      const { home, around } = chooseHome(x, y, share)
+      const { home, around } = this.env.kind === 'note' ? { home: null, around: null } : chooseHome(x, y, share)
       const to = (home && this.layer(`${home.how}:${pathTo(home.el)}`, home.el)) ?? this.layer('page')!, p = to.origin()
       const a = makeAnchor(x, y, p, this.slide !== null, around)
       if (a && !around) {
@@ -510,7 +517,7 @@ export class Writer {
   /** Ink saved by an older version, or dragged elsewhere, may sit in the wrong place. Move it to the box its words are in. */
   private placed = new Set<string>()
   private rehome() {
-    if (this.env.kind === 'mac' || !this.doc.items.length) return
+    if (this.env.kind !== 'web' || !this.doc.items.length) return
     const moves: Item[] = []
     for (const i of this.doc.items) {
       if (this.placed.has(i.id) || i.layer !== 'page' || !i.anchor || i.anchor.h !== undefined || !this.visible(i)) continue
@@ -563,7 +570,7 @@ export class Writer {
       if (isPen(tool) || tool === 'fade') {
         const pen = isPen(tool) ? tool : this.prefs.pen === 'marker' ? 'fountain' : this.prefs.pen
         const live: Live = {
-          layer, pen, style: { ...this.prefs.pens[pen] }, pts: [p.x, p.y, this.pressure(e)],
+          layer, pen, style: { ...this.prefs.pens[pen] }, pts: [p.x, p.y, this.pressure(e)], at: [e.timeStamp], ahead: [], ruled: false,
           pointer: e.pointerType, flat: true, held: 0, fade: tool === 'fade',
           glow: pen === 'marker' && this.under(() => darkAt(e.clientX, e.clientY)),
         }
@@ -585,7 +592,7 @@ export class Writer {
       this.bar.stepAside(e.clientX, e.clientY)
       const steps = e.getCoalescedEvents?.() ?? []
       const all = steps.length ? steps : [e]
-      if (g.kind === 'pen') this.extend(g.live, all, e.shiftKey)
+      if (g.kind === 'pen') { this.extend(g.live, all, e.shiftKey); this.foresee(g.live, e) }
       else if (g.kind === 'erase') for (const s of all) this.eraseAt(s.clientX, s.clientY)
       else if (g.kind === 'laser') { const t = performance.now(); for (const s of all) this.laser.push({ x: s.clientX, y: s.clientY, t }) }
       else {
@@ -607,18 +614,25 @@ export class Writer {
     if (shift) {
       const last = all[all.length - 1], a = { x: l.pts[0], y: l.pts[1] }
       const b = this.constrain(a, { x: last.clientX - o.x, y: last.clientY - o.y }, true)
-      l.pts = [a.x, a.y, 0.5, b.x, b.y, 0.5]
+      l.pts = [a.x, a.y, 0.5, b.x, b.y, 0.5]; l.at = [0, 1]; l.ruled = true
       return
     }
+    l.ruled = false
     for (const s of all) {
       const x = s.clientX - o.x, y = s.clientY - o.y, n = l.pts.length, pr = this.pressure(s)
-      if (dist(x, y, l.pts[n - 3], l.pts[n - 2]) < 0.6) continue
+      if (dist(x, y, l.pts[n - 3], l.pts[n - 2]) < 0.4) continue
       if (Math.abs(pr - l.pts[2]) > 0.01) l.flat = false
-      l.pts.push(round(x), round(y), Math.round(pr * 100) / 100)
+      l.pts.push(round(x), round(y), Math.round(pr * 100) / 100); l.at.push(s.timeStamp)
       // Holding still at the end of a stroke tidies it into a shape.
       clearTimeout(l.held)
       if (this.prefs.snapShapes) l.held = window.setTimeout(() => this.snap(l), HOLD_MS)
     }
+  }
+
+  /** Where the browser expects the pen to be by the time this is on the glass. Drawn, but never kept. */
+  private foresee(l: Live, e: PointerEvent) {
+    const o = l.layer.origin()
+    l.ahead = l.ruled ? [] : (e.getPredictedEvents?.() ?? []).slice(0, 3).map(p => ({ x: p.clientX - o.x, y: p.clientY - o.y, p: this.pressure(p), t: p.timeStamp }))
   }
 
   private snap(l: Live) {
@@ -627,7 +641,7 @@ export class Writer {
     const base = { id: '', z: 0, layer: l.layer.key, color: l.style.color, size: l.style.size, alpha: l.style.alpha }
     if (l.pen === 'marker') {
       if (g.kind !== 'line') return
-      l.snapped = { ...base, type: 'stroke', pen: 'marker', pts: [g.a.x, g.a.y, 0.5, g.b.x, g.b.y, 0.5], sim: false, smooth: 0, ...(l.glow && { glow: true }) }
+      l.snapped = { ...base, type: 'stroke', pen: 'marker', pts: [g.a.x, g.a.y, 0.5, g.b.x, g.b.y, 0.5], sim: false, smooth: 0, made: 1, ...(l.glow && { glow: true }) }
     } else l.snapped = { ...base, type: 'shape', kind: g.kind, a: g.a, b: g.b, fill: false, size: Math.max(1.5, l.style.size * 0.7) }
     this.drawLiveSoon()
   }
@@ -670,23 +684,87 @@ export class Writer {
     this.drawLiveSoon()
   }
 
-  private liveStroke(l: Live): Stroke {
-    return {
-      id: '', z: 0, layer: l.layer.key, type: 'stroke', pen: l.pen, ...l.style, pts: l.pts,
-      // A pad whose driver sends no pressure reports one constant value.
-      sim: l.pen !== 'marker' && l.flat, smooth: this.prefs.smooth, ...(l.glow && { glow: true }),
+  /** How fast this hand usually writes, in pixels a millisecond. Learnt as it goes, so quick and careful writers both get lively lines. */
+  private pace = 0.5
+  private liveStroke(l: Live, done = false): Stroke {
+    // A pad whose driver sends no pressure reports one constant value.
+    const sim = l.pen !== 'marker' && l.flat
+    let pts: number[]
+    if (l.ruled) pts = l.pts.map((v, i) => (i % 3 === 2 ? 0.5 : v))
+    else {
+      const raw: Sample[] = l.at.map((t, i) => ({ x: l.pts[i * 3], y: l.pts[i * 3 + 1], p: l.pts[i * 3 + 2], t }))
+      if (!done) raw.push(...l.ahead)
+      pts = shape(raw, { pen: l.pen, size: l.style.size, smooth: this.prefs.smooth, sim, pace: this.pace }, !done)
+      if (done && raw.length > 8) {
+        let far = 0
+        for (let i = 1; i < raw.length; i++) far += Math.hypot(raw[i].x - raw[i - 1].x, raw[i].y - raw[i - 1].y)
+        const took = raw[raw.length - 1].t - raw[0].t
+        if (far > 24 && took > 30) this.pace = clamp(this.pace * 0.92 + (far / took) * 0.08, 0.12, 2.5)
+      }
     }
+    return { id: '', z: 0, layer: l.layer.key, type: 'stroke', pen: l.pen, ...l.style, pts, sim: false, smooth: 0, made: 1, ...(l.glow && { glow: true }) }
   }
 
   private commitPen(l: Live) {
     clearTimeout(l.held)
-    const s = l.snapped ?? this.liveStroke(l)
+    const s = l.snapped ?? this.liveStroke(l, true)
     if (l.fade) { if (s.type === 'stroke') this.fading.push({ layer: l.layer, item: s, t: performance.now() }); return }
     const first = this.home(l.layer, s)
-    if (!l.hub) return this.doc.change([], [first])
+    if (!l.hub) { this.doc.change([], [first]); this.neatSoon(first); return }
     // Repeats share the first one's place, so the whole figure moves as one.
     const to = this.layer(first.layer) ?? l.layer, o = l.layer.origin(), p = to.origin(), hub = { x: l.hub.x + o.x - p.x, y: l.hub.y + o.y - p.y }
     this.doc.change([], this.turns(hub).map((f, i) => (i ? { ...transform(first, f, 1), id: uid(), z: first.z + i } : first)))
+  }
+
+  /* ---------- neatening ---------- */
+
+  private fresh: string[] = []
+  private neatTimer = 0
+  private static writes(i: Item): i is Stroke { return i.type === 'stroke' && i.pen !== 'marker' }
+
+  /** Once a word is finished, tidy it to match the writing around it. */
+  private neatSoon(i: Item) {
+    clearTimeout(this.neatTimer)
+    if (!this.prefs.neat || !Writer.writes(i)) return
+    this.fresh.push(i.id)
+    this.neatTimer = window.setTimeout(() => {
+      if (this.gesture) return this.neatSoon(i)
+      const mine = this.fresh.map(id => this.doc.get(id)).filter((x): x is Stroke => !!x && Writer.writes(x))
+      this.fresh = []
+      if (!mine.length) return
+      const { layer } = mine[0], path = mine[0].anchor?.path, near = this.doc.items.filter((x): x is Stroke => Writer.writes(x) && x.layer === layer && x.anchor?.path === path && !mine.includes(x)).slice(-40)
+      this.neaten([...near, ...mine], this.prefs.neat, new Set(mine), true)
+    }, 900)
+  }
+
+  /** Neaten what is selected, or everything on show. */
+  neatenNow(amount = 0.75) {
+    const all = (this.selection.size ? this.selected() : this.doc.items.filter(i => this.visible(i))).filter(Writer.writes)
+    if (!all.length) return this.toast('There is no handwriting here to neaten.')
+    const groups = new Map<string, Stroke[]>()
+    for (const i of all) { const k = `${i.layer}|${i.anchor?.path.startsWith('[data-') ? i.anchor.path : ''}`, g = groups.get(k); if (g) g.push(i); else groups.set(k, [i]) }
+    this.doc.begin()
+    for (const g of groups.values()) this.neaten(g, amount, new Set(g))
+    this.doc.end()
+    this.toast('Neatened.', { label: 'Undo', run: () => this.doc.undo() })
+  }
+
+  private neaten(group: Stroke[], amount: number, change: Set<Stroke>, still = false) {
+    const l = this.layers.get(group[0].layer)
+    if (!l) return
+    l.measure()
+    // Worked out in the layer's own space, so writing done at different zooms is compared fairly.
+    const o = l.origin(), ts = group.map(i => l.tf(i)), first = l.box(group[0])
+    const flat = group.map((i, n) => ({ made: i.made, pts: i.pts.map((v, j) => (j % 3 === 0 ? v * ts[n].s + ts[n].dx : j % 3 === 1 ? v * ts[n].s + ts[n].dy : v)) }))
+    const line = this.env.line && ((y: number) => { const at = this.env.line!(o.x + first.x + first.w / 2, o.y + y); return at === null ? null : at - o.y })
+    const done = tidy(flat, amount, { line, still }), del: Item[] = [], add: Item[] = []
+    group.forEach((i, n) => {
+      if (!change.has(i) || !this.doc.has(i.id)) return
+      const t = ts[n], pts = done[n].map((v, j) => (j % 3 === 2 ? v : Math.round(((v - (j % 3 ? t.dy : t.dx)) / t.s) * 100) / 100))
+      if (pts.every((v, j) => Math.abs(v - i.pts[j]) < 0.05)) return
+      del.push(i); add.push({ ...i, pts })
+    })
+    if (add.length) this.doc.change(del, add)
   }
 
   /* ---------- muggu: strokes repeated around a centre ---------- */
@@ -721,6 +799,9 @@ export class Writer {
     if (Math.abs(b.x - g.a.x) < Math.abs(b.y - g.a.y) * 0.06) b.x = g.a.x
     return { ...base, type: 'tape', color: s.color, border: s.border, way: s.way, a: g.a, b, size: deep }
   }
+
+  /** The next stroke finds its own place, even if it lands close to the last one. */
+  startAfresh() { this.lastAnchor = null }
 
   /** Put a picture on the page in view, ready to be moved. */
   addPicture(src: string, w: number, h: number, at: Pt = { x: innerWidth / 2, y: innerHeight / 2 }) {
@@ -876,6 +957,14 @@ export class Writer {
   }
 
   deleteSelection() { const s = this.selected(); this.selection.clear(); this.doc.change(s, []) }
+  /** Whether any of what is selected is handwriting. */
+  get canNeaten() { return this.selected().some(Writer.writes) }
+  /** Lift the selection above everything else, or push it beneath. */
+  restack(up: boolean) {
+    const s = this.selected().sort((a, b) => a.z - b.z), low = Math.min(...this.doc.items.map(i => i.z))
+    const next = s.map((i, n) => ({ ...i, z: up ? this.doc.topZ + 1 + n : low - s.length + n }))
+    this.doc.change(s, next); this.selection = new Set(next.map(i => i.id))
+  }
   duplicateSelection() {
     const copies = this.selected().map((i, n) => ({ ...transform(i, p => ({ x: p.x + 18, y: p.y + 18 }), 1), id: uid(), z: this.doc.topZ + 1 + n }))
     this.selection = new Set(copies.map(c => c.id))
@@ -1051,7 +1140,7 @@ export class Writer {
     if (g?.kind === 'pen') {
       into(g.live.layer)
       const s = g.live.snapped ?? this.liveStroke(g.live), hub = g.live.hub
-      const path = s.type === 'stroke' ? new Path2D(strokePath(s, true)) : null, one = () => { if (path) paintStroke(c, s as Stroke, path); else paint(c, s) }
+      const path = s.type === 'stroke' ? strokeShape(s) : null, one = () => { if (path) paintStroke(c, s as Stroke, path); else paint(c, s) }
       if (!hub) one()
       else for (const f of this.turns(hub)) {
         const a = f({ x: 0, y: 0 }), b = f({ x: 1, y: 0 }), d = f({ x: 0, y: 1 })
@@ -1073,7 +1162,8 @@ export class Writer {
       c.setLineDash([6, 5]); c.lineWidth = 1.5; c.strokeStyle = '#3c66d6'; c.stroke(); c.setLineDash([])
     }
 
-    const sel = this.selection.size ? this.selectionBox() : null
+    const sel = this.selection.size ? this.selectionBox() : null, so = sel?.layer.origin()
+    this.bar.actions(sel && so && !g ? { x: so.x + sel.box.x, y: so.y + sel.box.y, w: sel.box.w, h: sel.box.h } : null)
     if (sel) {
       into(sel.layer)
       const { x, y, w, h } = sel.box

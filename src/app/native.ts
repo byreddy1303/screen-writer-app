@@ -1,0 +1,25 @@
+/** What only the Mac itself can do. Outside the app (in tests, or a browser) these quietly say no. */
+export interface Native {
+  touchReady(): Promise<boolean>
+  /** Put the safe's key in the keychain, released only after Touch ID. */
+  keepKey(key: Uint8Array): Promise<boolean>
+  takeKey(why: string): Promise<Uint8Array | null>
+  dropKey(): Promise<void>
+  /** Keep the window out of screenshots and screen sharing. */
+  shield(on: boolean): void
+  pageTitle(url: string): Promise<string | null>
+  /** Lay a page out on A4 and return it as a PDF. */
+  printPdf(html: string): Promise<Uint8Array>
+  overlay(): void
+  /** Put a full copy beside the app's own files. */
+  keepCopy(bytes: Uint8Array): Promise<void>
+  showCopies(): void
+  /** Files opened from Finder, menu commands, and the Mac going to sleep. */
+  on(cb: (what: string, arg?: unknown) => void): void
+}
+const none: Native = {
+  touchReady: async () => false, keepKey: async () => false, takeKey: async () => null, dropKey: async () => {}, shield() {},
+  pageTitle: async () => null, printPdf: async () => { throw new Error('Saving as PDF works in the Mac app.') }, overlay() {}, keepCopy: async () => {}, showCopies() {}, on() {},
+}
+// Pages in tabs reach the Mac through the window around them.
+export const native: Native = (globalThis as { kalam?: Native }).kalam ?? (parent as unknown as { kalam?: Native }).kalam ?? none

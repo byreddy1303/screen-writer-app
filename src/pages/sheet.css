@@ -1,4 +1,8 @@
 @import "./base.css";
+@import "../app/components.css";
+/* The shared parts are named after the app's own colours; here they take the reader's. */
+:root { --wall: #e4eaf2; --wall2: #d2dbe7; --paper: #fdfdfb; --go: #2f57c9; --go-ink: #fff; --soft: #e2e9fb; --shade: rgb(23 33 58 / .45); --ui: "Avenir Next", "Segoe UI", system-ui, sans-serif; --book: var(--ui) }
+@media (prefers-color-scheme: dark) { :root { --wall: #1f2a44; --wall2: #24314f; --paper: #1a2439; --go: #8fb0ff; --go-ink: #101a30; --soft: #2a3a63 } }
 header { position: fixed; inset: 0 0 auto; z-index: 12; height: 46px; display: grid; grid-template-columns: 1fr minmax(90px, 320px) auto; align-items: center; gap: 14px; padding: 0 14px 0 18px; background: var(--tray); box-shadow: 0 1px 0 rgb(23 33 58 / .16) }
 nav, #controls, #tools { display: flex; align-items: center; gap: 6px; font-size: 14px; white-space: nowrap }
 nav { gap: 14px }
@@ -35,11 +39,11 @@ select { border: 0; border-radius: 7px; background: var(--page); padding: 4px 6p
 #panel li.above::before, #panel li.below::after { content: ""; position: absolute; left: 26px; right: 0; height: 3px; border-radius: 2px; background: var(--blue) }
 #panel li.above::before { top: -1.5px } #panel li.below::after { bottom: -1.5px }
 
-#stage { display: flex; flex-direction: column; align-items: center; gap: 22px; padding: 68px 32px 150px; width: fit-content; min-width: 100% }
+#stage { display: flex; flex-direction: column; align-items: center; gap: 22px; padding: 68px 76px 150px 32px; width: fit-content; min-width: 100% }
 .sheet { position: relative; background: #fff; box-shadow: 0 0 0 1px rgb(23 33 58 / .08), 0 8px 26px -10px rgb(23 33 58 / .5); flex: none; overflow: clip }
 .sheet canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block }
 .paneled #stage { padding-left: 228px }
-.slides #stage { padding: 62px 32px 100px }
+.slides #stage { padding: 62px 76px 100px 32px }
 .slides.paneled #stage { padding-left: 228px }
 .slides .sheet:not(.now) { display: none }
 .full header, .full #panel { display: none }
@@ -57,4 +61,16 @@ select { border: 0; border-radius: 7px; background: var(--page); padding: 4px 6p
 .textLayer .markedContent { display: contents }
 .textLayer ::selection { background: rgb(60 102 214 / .28) }
 @media (max-width: 1080px) { #present, #paperbox { display: none } }
-@media (max-width: 860px) { #view, #drop { display: none } header { grid-template-columns: auto 1fr auto } }
+@media (max-width: 860px) { #view, #add { display: none } header { grid-template-columns: auto 1fr auto } }
+
+/* ---------- beside the page ---------- */
+#rail { position: fixed; right: 14px; top: 50%; translate: 0 -50%; z-index: 15; display: grid; gap: 2px; padding: 4px; border-radius: 12px; background: var(--tray); box-shadow: 0 0 0 1px rgb(23 33 58 / .1), 0 8px 24px -10px var(--shade) }
+#rail:empty, .full #rail, .loading #rail { display: none }
+.menu, dialog { z-index: 60 }
+.papers { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; padding: 4px 6px 8px; width: 344px; max-width: 100% } .papers button { display: grid; gap: 3px; justify-items: center; min-width: 0; font-size: 13px; padding: 5px 2px; border-radius: 8px } .menu .papers button { width: auto; min-height: 0; grid-template-columns: 1fr; text-align: center } .papers button:hover { background: var(--hover) } .papers canvas { width: 72px; border-radius: 3px; box-shadow: 0 0 0 1px rgb(23 33 58 / .16), 0 3px 8px -4px var(--shade) } .papers [aria-pressed=true] canvas { outline: 2.5px solid var(--go); outline-offset: 2px }
+.menu:has(.papers) { max-width: 380px; max-height: min(640px, calc(100vh - 24px)) }
+.sizes { display: flex; gap: 3px; margin: 4px 8px 6px; padding: 3px; border-radius: 9px; background: var(--wall2) } .menu .sizes button { display: block; min-height: 0; text-align: center; padding: 4px 8px; font-size: 13.5px } .menu .sizes [aria-pressed=true] { background: var(--paper); font-weight: 600 }
+.choosing { width: min(820px, calc(100vw - 40px)) } .choose { height: min(520px, 62vh); overflow: auto; margin: 10px -8px 0; padding: 4px 8px } .choose p { display: flex; justify-content: space-between; align-items: center; gap: 12px } .doc { display: flex; justify-content: space-between; gap: 14px; width: 100%; text-align: left; padding: 9px 12px; border-radius: 8px } .doc:hover { background: var(--hover) } .doc small { color: var(--dim); white-space: nowrap } .doc.new { color: var(--go) } .cells { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 14px } .cell { display: grid; gap: 4px; align-content: start; justify-items: center; font-size: 13px; color: var(--dim) } .cell canvas { width: 100%; background: #fff; border-radius: 4px; box-shadow: 0 0 0 1px rgb(23 33 58 / .18) } .cell[aria-pressed=true] { color: var(--go); font-weight: 650 } .cell[aria-pressed=true] canvas { box-shadow: 0 0 0 3px var(--go) }
+#panel li.starred span::before { content: ""; display: block; width: 11px; height: 11px; margin-bottom: 3px; background: #e9a21b; clip-path: polygon(50% 0, 63% 36%, 100% 38%, 71% 61%, 82% 97%, 50% 76%, 18% 97%, 29% 61%, 0 38%, 37% 36%) }
+#panel .does [aria-pressed=true] { background: var(--soft); color: var(--go) } .does [data-do=stars] { grid-column: 1 / -1 }
+@media (max-width: 700px) { #rail { top: auto; bottom: 90px; translate: none } }

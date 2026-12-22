@@ -31,7 +31,7 @@ const when = (t: number) => {
   if (days <= 0) return new Date(t).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })
   return days === 1 ? 'Yesterday' : new Date(t).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: days > 300 ? 'numeric' : undefined })
 }
-const DOT = { book: '#e0445a', pdf: '#3c66d6', web: '#0f8a5f' }
+const DOT = { book: '#e0445a', pdf: '#3c66d6', web: '#0f8a5f', note: '#b0135a' }
 
 let all: Meta[] = [], kind: Meta['kind'] | 'all' = 'all', last: string | null = null
 const picked = new Set<string>()

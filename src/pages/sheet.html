@@ -9,7 +9,7 @@
 <header>
   <nav>
     <a href="home.html">Library</a>
-    <span id="tools" hidden><button id="pages" aria-expanded="false" aria-controls="panel">Pages</button><button id="drop" title="Remove this page. You can put it back">Remove</button></span>
+    <span id="tools" hidden><button id="pages" aria-expanded="false" aria-controls="panel">Pages</button><button id="add" title="Add a page after this one">Add page</button></span>
   </nav>
   <input id="title" aria-label="Title" spellcheck="false" hidden>
   <div id="controls" hidden>
@@ -22,14 +22,16 @@
 </header>
 <aside id="panel" aria-label="Pages" hidden>
   <div class="does">
-    <button data-do="remove">Remove</button><button data-do="insert" title="Add a blank page after this one">Add blank</button>
+    <button data-do="remove">Remove</button><button data-do="insert" title="Add a page after this one">Add page</button>
     <button data-do="empty" title="Pick every page you haven’t written on">Pick pages without ink</button>
+    <button data-do="stars" hidden aria-pressed="false">Starred only</button>
     <button data-do="restore" hidden></button>
   </div>
   <label class="find"><input type="search" placeholder="Find in pages" aria-label="Find in pages"><output></output></label>
   <ol></ol>
 </aside>
 <p id="message" role="alert" hidden></p>
+<div id="rail" role="toolbar" aria-label="This page"></div>
 <main id="stage"></main>
 <script type="module" src="sheet.js"></script>
 </body>

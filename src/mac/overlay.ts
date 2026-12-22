@@ -22,6 +22,7 @@ const env: Env = {
   loadInk: async () => undefined, saveInk: async () => {}, watchInk: () => () => {},
   loadPrefs, savePrefs, watchPrefs,
   exports: [
+    { id: 'note', label: 'New note with this picture', hint: 'Opens in Kalam' },
     { id: 'png', label: 'Picture of the screen', hint: 'PNG' },
     { id: 'copy', label: 'Copy picture of the screen' },
     { id: 'pdf', label: 'PDF of the screen' },
@@ -29,6 +30,7 @@ const env: Env = {
   ],
   async export(id, w) {
     if (id === 'copy') { await mac.copy(await bytes(await blobOf(await picture(w, true)))); return 'Copied. Paste it anywhere.' }
+    if (id === 'note') { mac.keep(await bytes(await blobOf(await picture(w, true)))); return 'Added to a new note.' }
     let out: Blob
     if (id === 'html') {
       const base = await picture(w, false)
@@ -39,14 +41,14 @@ const env: Env = {
       out = id === 'pdf' ? await picturePdf(c, 'Screen', '') : await blobOf(c)
     }
     await mac.save(fileName('Screen', id), await bytes(out))
-    return 'Saved in Downloads, in the Screen Writer folder.'
+    return 'Saved in Downloads.'
   },
   menu: [
     { id: 'clear', label: 'Write on the screen' }, { id: 'white', label: 'White board' }, { id: 'black', label: 'Blackboard' },
-    { id: 'home', label: 'Notebooks and PDFs' },
+    { id: 'home', label: 'Open Kalam' },
   ],
   run(id, w) {
-    if (id === 'home') return mac.open('home.html')
+    if (id === 'home') return mac.open('library')
     document.body.className = id === 'clear' ? '' : id
     if (id === 'black' && luminance(w.color ?? '#ffffff') < 0.35) w.setColor('#ffffff')
   },

@@ -1,14 +1,22 @@
 import { contextBridge, ipcRenderer } from 'electron'
+import type { Native } from '../app/native'
 import type { Bridge } from './bridge'
 
 const bridge: Bridge = {
   mode: m => ipcRenderer.send('mode', m),
   solid: s => ipcRenderer.send('solid', s),
   close: () => ipcRenderer.send('close'),
-  open: p => ipcRenderer.send('open', p),
+  open: p => ipcRenderer.send('open', p), keep: b => ipcRenderer.send('keep', b),
   screenshot: () => ipcRenderer.invoke('screenshot'),
   save: (n, b) => ipcRenderer.invoke('save', n, b),
   copy: b => ipcRenderer.invoke('copy', b),
   onShow: cb => { ipcRenderer.on('show', (_e, m) => cb(m)) },
 }
+const native: Native = {
+  touchReady: () => ipcRenderer.invoke('touchReady'), keepKey: k => ipcRenderer.invoke('keepKey', k), takeKey: why => ipcRenderer.invoke('takeKey', why), dropKey: () => ipcRenderer.invoke('dropKey'),
+  shield: on => ipcRenderer.send('shield', on), pageTitle: url => ipcRenderer.invoke('pageTitle', url), printPdf: html => ipcRenderer.invoke('printPdf', html), overlay: () => ipcRenderer.send('overlay'),
+  keepCopy: b => ipcRenderer.invoke('keepCopy', b), showCopies: () => ipcRenderer.send('copies'),
+  on: cb => { ipcRenderer.on('kalam', (_e, what, arg) => cb(what, arg)); ipcRenderer.send('ready') },
+}
 contextBridge.exposeInMainWorld('mac', bridge)
+contextBridge.exposeInMainWorld('kalam', native)

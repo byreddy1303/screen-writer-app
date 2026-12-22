@@ -213,10 +213,11 @@ test('pen pressure is used when the pad sends it, and replaced by speed when it 
     await at('mouseReleased', 500, 0); await pause(100)
   }
   await pen(300, t => 0.1 + 0.8 * t); await pen(400, () => 0.5)
-  const [firm, flat] = await probe<{ sim: boolean; pts: number[] }[]>(r, page, 'items')
-  assert.equal(firm.sim, false)
-  assert.ok(firm.pts.at(-1)! > firm.pts[2] + 0.4, 'gets heavier')
-  assert.equal(flat.sim, true)
+  const [firm, flat] = await probe<{ pts: number[] }[]>(r, page, 'items')
+  // The third number of each point is how heavy the line is there. Compare a quarter and three quarters along, clear of the tapered ends.
+  const at = (s: { pts: number[] }, x: number) => { let i = 0; while (s.pts[i] < x) i += 3; return s.pts[i + 2] }
+  assert.ok(at(firm, 425) > at(firm, 275) * 1.35, `gets heavier: ${at(firm, 275)} to ${at(firm, 425)}`)
+  assert.ok(Math.abs(at(flat, 425) / at(flat, 275) - 1) < 0.35, 'stays even without pressure')
 })
 
 test('a page full of ink stays quick to scroll', async () => {

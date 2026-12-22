@@ -109,4 +109,5 @@ export const files = {
   async get(id: string) { return (await wait((await store('files')).get(id))) as Blob | undefined },
   async put(id: string, b: Blob) { await wait((await store('files', 'readwrite')).put(b, id)) },
   async del(id: string) { await wait((await store('files', 'readwrite')).delete(id)) },
+  async keys(prefix = '') { return ((await wait((await store('files')).getAllKeys())) as string[]).filter(k => k.startsWith(prefix)) },
 }

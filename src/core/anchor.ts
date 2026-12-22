@@ -139,10 +139,17 @@ export function darkAt(x: number, y: number): boolean {
  * `origin` is where the layer's 0,0 is on screen.
  */
 export function makeAnchor(x: number, y: number, origin: Pt, slides = false, around: Element | null = null): Anchor | undefined {
-  const page = elementsAt(x, y).map(e => e.closest('[data-sheet]')).find(Boolean) ?? nearestSheet(x, y)
+  const page = elementsAt(x, y).map(e => e.closest('[data-sheet]')).find(Boolean) ?? nearest('[data-sheet]', x, y)
   if (page) {
     const r = page.getBoundingClientRect()
     return { path: `[data-sheet="${page.getAttribute('data-sheet')}"]`, x: r.left - origin.x, y: r.top - origin.y, w: r.width }
+  }
+  if (document.querySelector('[data-note]')) {
+    // In a typed note, ink belongs to its paragraph, which keeps its id however the text around it changes.
+    const block = elementsAt(x, y).map(e => e.closest('[data-id]')).find(Boolean) ?? nearest('[data-id]', x, y)
+    if (!block) return undefined
+    const r = block.getBoundingClientRect()
+    return { path: `[data-id="${block.getAttribute('data-id')}"]`, x: r.left - origin.x, y: r.top - origin.y }
   }
   if (around && around !== document.documentElement && around !== document.body) {
     // Ink that spills out of a small box is glued to the box, not to what scrolls inside it.
@@ -216,9 +223,9 @@ export function locate(a: Anchor, origin: Pt, home: Element | null = null): { x:
   return { x: r.x - origin.x, y: r.y - origin.y, w: r.w, ...(clip && { clip: { ...clip, x: clip.x - origin.x, y: clip.y - origin.y } }) }
 }
 
-function nearestSheet(x: number, y: number): Element | null {
+function nearest(what: string, x: number, y: number): Element | null {
   let best: Element | null = null, near = Infinity
-  for (const el of document.querySelectorAll('[data-sheet]')) {
+  for (const el of document.querySelectorAll(what)) {
     const r = el.getBoundingClientRect()
     const d = Math.hypot(Math.max(r.left - x, 0, x - r.right), Math.max(r.top - y, 0, y - r.bottom))
     if (d < near) { near = d; best = el }

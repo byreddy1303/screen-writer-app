@@ -1,23 +1,31 @@
-import { PDFDocument, rgb, type PDFPage } from 'pdf-lib'
+import { degrees, PDFDocument, rgb, type PDFPage } from 'pdf-lib'
 import * as pdfjs from 'pdfjs-dist'
+import { loadPictures, setPictures } from '../core/paint'
+import { transform } from '../core/geometry'
 import type { Item, SavedInk } from '../core/types'
 import { blobOf, drawInk, type Placed } from '../export/compose'
-import { inkOnPage, paperPage, type Matrix } from '../export/inkpdf'
+import { inkOnPage, paperPage, roomOnPage, type Matrix } from '../export/inkpdf'
 import { files, kv } from '../platform/kv'
-import { getMeta, inkKey, metaKey, putMeta, type Meta, type Paper } from '../platform/library'
+import { getMeta, inkKey, metaKey, putMeta, type Added, type Meta, type Paper, type Room } from '../platform/library'
 import { drawPaper, PAGE } from './paper'
 
 pdfjs.GlobalWorkerOptions.workerSrc = 'pdf.worker.min.mjs'
 const pdfOptions = { cMapUrl: 'pdf/cmaps/', cMapPacked: true, standardFontDataUrl: 'pdf/standard_fonts/', wasmUrl: 'pdf/wasm/', iccUrl: 'pdf/iccs/' }
 export type Ctx = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D
+setPictures(src => files.get(src))
 
 /**
  * A page and how to draw it. Its key never changes, so ink stays with it when
  * pages are moved or removed. Original pages are "1", "2"…; blank ones added
- * later are "+ruled-960x540-k3f9".
+ * later are "+ruled-960x540-k3f9", and pages from elsewhere "+x-k3f9", with
+ * the document remembering where each came from.
  */
 export interface Page {
   key: string; w: number; h: number
+  /** The page itself, without any room added for notes. */
+  own: { w: number; h: number }
+  /** Which PDF, and which of its pages. */
+  from?: { file: string; page: number }
   /** PDF points to page units. Pages we made have none. */
   view?: Matrix
   paper?: Paper
@@ -30,6 +38,43 @@ export const pathOf = (key: string) => `[data-sheet="${key}"]`
 export const keyOf = (i: Item) => i.anchor?.path.match(/^\[data-sheet="(.+)"\]$/)?.[1]
 export const isPdf = (b: Uint8Array) => new TextDecoder('latin1').decode(b.slice(0, 1024)).includes('%PDF')
 const newId = () => crypto.randomUUID().slice(0, 13)
+
+/** What each page of a PDF says, for searching. */
+export async function pagesText(bytes: Uint8Array): Promise<string[]> {
+  const doc = await pdfjs.getDocument({ data: bytes, ...pdfOptions }).promise, out: string[] = []
+  try {
+    for (let i = 1; i <= doc.numPages; i++) {
+      const p = await doc.getPage(i)
+      out.push(wordsIn(await p.getTextContent())); p.cleanup()
+    }
+  } finally { void doc.loadingTask.destroy() }
+  return out
+}
+type Words = Awaited<ReturnType<pdfjs.PDFPageProxy['getTextContent']>>
+const wordsIn = (t: Words) => t.items.map(x => ('str' in x ? x.str + (x.hasEOL ? ' ' : '') : '')).join('').replace(/\s+/g, ' ').trim()
+
+/** A PDF just to look through, page by page. */
+export async function openPlain(bytes: Uint8Array) {
+  const pdf = await pdfjs.getDocument({ data: bytes, ...pdfOptions }).promise
+  return {
+    pages: pdf.numPages, close: () => void pdf.loadingTask.destroy(),
+    async draw(n: number, c: HTMLCanvasElement) {
+      const p = await pdf.getPage(n), v = p.getViewport({ scale: 1 }), scale = c.width / v.width
+      c.height = Math.round(v.height * scale)
+      await p.render({ canvas: null, canvasContext: c.getContext('2d')!, viewport: p.getViewport({ scale }) }).promise
+    },
+  }
+}
+
+/** The first page as it stands, ink and all, for the library. */
+export async function firstPage(meta: Meta): Promise<Blob> {
+  const doc = await Doc.open({ ...meta }, true)
+  try {
+    const items = (await kv.get<SavedInk>(inkKey(meta.id)))?.items ?? [], key = doc.order[0], p = doc.page(key)
+    await loadPictures(items)
+    return await blobOf(await doc.picture(items, key, 420 / Math.max(p.w, p.h * 0.75), true), 'image/jpeg', 0.86)
+  } finally { doc.close() }
+}
 
 /** Keep a PDF in the library, recognising it if it has been opened before. */
 export async function keepPdf(bytes: Uint8Array, title: string, extra: Partial<Meta> = {}): Promise<Meta> {
@@ -50,11 +95,13 @@ export class Doc {
   readonly pages = new Map<string, Page>()
   order: string[] = []
   private original: Uint8Array | null = null
-  private pdf: pdfjs.PDFDocumentProxy | null = null
+  /** This PDF, and any others pages were brought in from. */
+  private pdfs = new Map<string, { bytes: Uint8Array; pdf: pdfjs.PDFDocumentProxy }>()
 
   private constructor(readonly meta: Meta) {}
 
-  static async open(meta: Meta): Promise<Doc> {
+  /** `quick` reads only the first page, for a glance at the front. */
+  static async open(meta: Meta, quick = false): Promise<Doc> {
     const d = new Doc(meta)
     if (meta.kind === 'book') {
       for (let i = 1; i <= Math.max(1, meta.pages ?? 1); i++) d.bookPage(i)
@@ -62,19 +109,32 @@ export class Doc {
     } else {
       const blob = await files.get(meta.id)
       if (!blob) throw new Error('The ink for this PDF is here, but the PDF itself isn’t. Drag the PDF onto this window to put them together.')
-      d.original = new Uint8Array(await blob.arrayBuffer())
-      d.pdf = await pdfjs.getDocument({ data: d.original.slice(), ...pdfOptions }).promise
-      for (let i = 1; i <= d.pdf.numPages; i++) await d.pdfPage(i)
+      const { bytes, pdf } = await d.source(meta.id)
+      d.original = bytes
+      const lead = quick ? +(meta.order ?? ['1'])[0] || 1 : 0
+      if (quick) await d.pdfPage(String(lead), meta.id, lead)
+      else for (let i = 1; i <= pdf.numPages; i++) await d.pdfPage(String(i), meta.id, i)
       // Lecture slides are wide; one at a time suits them. Documents read better as a scroll.
-      const one = d.pages.get('1')!
-      meta.view ??= one.w > one.h ? 'slides' : 'scroll'
+      const one = d.pages.values().next().value!
+      if (!quick) meta.view ??= one.w > one.h ? 'slides' : 'scroll'
     }
-    for (const k of meta.order ?? []) if (k.startsWith('+')) d.blankPage(k)
+    for (const k of meta.order ?? []) if (k.startsWith('+')) await d.extraPage(k)
     d.order = (meta.order ?? d.originals()).filter(k => d.pages.has(k))
     if (!d.order.length) d.order = d.originals()
     return d
   }
-  close() { void this.pdf?.loadingTask.destroy() }
+  close() { for (const { pdf } of this.pdfs.values()) void pdf.loadingTask.destroy() }
+  private async source(file: string) {
+    let s = this.pdfs.get(file)
+    if (!s) {
+      const blob = await files.get(file)
+      if (!blob) throw new Error('The PDF this page came from is missing.')
+      const bytes = new Uint8Array(await blob.arrayBuffer())
+      s = { bytes, pdf: await pdfjs.getDocument({ data: bytes.slice(), ...pdfOptions }).promise }
+      this.pdfs.set(file, s)
+    }
+    return s
+  }
 
   page(key: string) { return this.pages.get(key)! }
   /** Every page the document came with, in its first order. */
@@ -99,30 +159,91 @@ export class Doc {
   }
   removed() { return this.originals().filter(k => !this.order.includes(k)) }
 
-  private async pdfPage(i: number) {
-    const page = await this.pdf!.getPage(i), vp = page.getViewport({ scale: 1 })
+  private async pdfPage(key: string, file: string, n: number) {
+    const page = await (await this.source(file)).pdf.getPage(n)
     let text: Promise<string> | undefined
-    this.pages.set(String(i), {
-      key: String(i), w: vp.width, h: vp.height, view: vp.transform as Matrix,
-      async paint(c, scale) {
-        await page.render({ canvas: null, canvasContext: c as CanvasRenderingContext2D, viewport: page.getViewport({ scale }) }).promise
-      },
-      async words(box) {
-        await new pdfjs.TextLayer({ textContentSource: page.streamTextContent(), container: box, viewport: page.getViewport({ scale: 1 }) }).render()
-      },
-      text: () => (text ??= page.getTextContent().then(t => t.items.map(x => ('str' in x ? x.str + (x.hasEOL ? ' ' : '') : '')).join('').replace(/\s+/g, ' '))),
-    })
+    const turn = () => (page.rotate + 90 * (this.meta.turned?.[key] ?? 0)) % 360, at = (scale: number) => page.getViewport({ scale, rotation: turn() })
+    this.pages.set(key, this.roomy(key, () => { const v = at(1); return { w: v.width, h: v.height } }, {
+      from: { file, page: n },
+      get view() { return at(1).transform as Matrix },
+      async paint(c, scale) { await page.render({ canvas: null, canvasContext: c as CanvasRenderingContext2D, viewport: at(scale) }).promise },
+      async words(box) { await new pdfjs.TextLayer({ textContentSource: page.streamTextContent(), container: box, viewport: at(1) }).render() },
+      text: () => (text ??= page.getTextContent().then(wordsIn)),
+    }))
   }
   bookPage(i: number) {
-    const { meta } = this
-    this.pages.set(String(i), { key: String(i), ...PAGE, get paper() { return meta.paper ?? 'ruled' }, async paint(c, scale) { drawPaper(c, meta.paper ?? 'ruled', scale) } })
+    const { meta } = this, key = String(i)
+    this.pages.set(key, this.roomy(key, () => PAGE, { get paper() { return meta.paper ?? 'ruled' }, async paint(c, scale) { drawPaper(c, meta.paper ?? 'ruled', scale) } }))
   }
-  /** A page added by hand. Everything about it is in its key, so nothing else has to be stored. */
-  blankPage(key: string) {
-    const m = key.match(/^\+(\w+)-(\d+)x(\d+)-/)
-    if (!m || this.pages.has(key)) return
-    const paper = m[1] as Paper, size = { w: +m[2], h: +m[3] }
-    this.pages.set(key, { key, ...size, paper, async paint(c, scale) { drawPaper(c, paper, scale, size) } })
+  /** A page added by hand. For plain paper everything about it is in its key; the rest is looked up. */
+  async extraPage(key: string) {
+    if (this.pages.has(key)) return
+    const m = key.match(/^\+([a-z]+)-(\d+)x(\d+)-/), a = this.meta.added?.[key]
+    if (m) {
+      const paper = m[1] as Paper, size = { w: +m[2], h: +m[3] }
+      this.pages.set(key, this.roomy(key, () => size, { paper, async paint(c, scale) { drawPaper(c, paper, scale, size) } }))
+    } else if (a && 'file' in a) await this.pdfPage(key, a.file, a.page).catch(() => {})
+    else if (a) {
+      const pic = await files.get(a.src).then(b => (b ? createImageBitmap(b) : null)).catch(() => null)
+      this.pages.set(key, this.roomy(key, () => a, { async paint(c, scale) { if (pic) { c.save(); c.setTransform(scale, 0, 0, scale, 0, 0); c.imageSmoothingQuality = 'high'; c.drawImage(pic, 0, 0, a.w, a.h); c.restore() } } }))
+    }
+  }
+
+  /** A page together with any room made beside or beneath it. Its size follows the room, so it can change while open. */
+  private roomy(key: string, size: () => { w: number; h: number }, p: Pick<Page, 'paint'> & Partial<Page>): Page {
+    const { meta } = this, room = () => meta.room?.[key], base = p.paint, made = p as Page
+    made.key = key
+    Object.defineProperties(made, {
+      own: { get: size, enumerable: true }, w: { get: () => size().w + (room()?.right ?? 0), enumerable: true }, h: { get: () => size().h + (room()?.below ?? 0), enumerable: true },
+    })
+    made.paint = async (c, scale) => {
+      const r = room(), s = size()
+      if (!r?.right && !r?.below) return base(c, scale)
+      drawPaper(c, r.paper, scale, { w: s.w + (r.right ?? 0), h: s.h + (r.below ?? 0) }, { x: s.w, y: s.h, right: r.right ?? 0 })
+      // Drawn apart first, because a PDF page clears whatever is behind it.
+      const own = new OffscreenCanvas(Math.max(1, Math.round(s.w * scale)), Math.max(1, Math.round(s.h * scale))), g = own.getContext('2d')!
+      g.fillStyle = '#fff'; g.fillRect(0, 0, own.width, own.height)
+      await base(g, scale)
+      c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.drawImage(own, 0, 0); c.restore()
+    }
+    return made
+  }
+
+  /** Put pages that aren't from this PDF into it. Returns their keys, in order. */
+  async bringPages(list: Added[]): Promise<string[]> {
+    const keys: string[] = []
+    for (const a of list) { const key = `+x-${newId().slice(0, 8)}`; this.meta.added = { ...this.meta.added, [key]: a }; await this.extraPage(key); if (this.pages.has(key)) keys.push(key) }
+    return keys
+  }
+  /** Where a page came from, so it can be copied into this or another document. */
+  origin(key: string): Added | null {
+    const p = this.page(key)
+    if (p.from) return p.from
+    const a = this.meta.added?.[key]
+    return a ?? null
+  }
+  setRoom(key: string, r: Room | undefined) {
+    const all = { ...this.meta.room }
+    if (r && (r.right || r.below)) all[key] = r; else delete all[key]
+    this.meta.room = Object.keys(all).length ? all : undefined
+  }
+  /** Ink on a page after room was added: it was measured against the page's old width. */
+  rescale(items: readonly Item[], key: string, was: number): Item[] {
+    const now = this.page(key).w, path = pathOf(key)
+    return items.filter(i => i.anchor?.path === path).map(i => ({ ...i, anchor: { ...i.anchor!, w: (i.anchor!.w! * now) / was } }))
+  }
+  /** Turn a page a quarter to the right, and its ink with it. */
+  turn(items: readonly Item[], key: string): Item[] {
+    const p = this.page(key), { w, h } = p, path = pathOf(key)
+    const r = this.meta.room?.[key]
+    this.meta.turned = { ...this.meta.turned, [key]: ((this.meta.turned?.[key] ?? 0) + 1) % 4 }
+    if (r) this.setRoom(key, undefined)
+    const wide = p.w
+    return items.filter(i => i.anchor?.path === path).map(i => {
+      // In page units: x becomes h - y, and y becomes x.
+      const a = i.anchor!, k = w / a.w!, on = (q: { x: number; y: number }) => ({ x: h - (q.y - a.y) * k, y: (q.x - a.x) * k })
+      return { ...transform(i, on, k), anchor: { path, x: 0, y: 0, w: wide } }
+    })
   }
 
   /** Ink belonging to a page, measured in that page's own units. */
@@ -136,6 +257,7 @@ export class Doc {
   written(items: readonly Item[]) { return this.order.filter(k => items.some(i => i.anchor?.path === pathOf(k))) }
 
   async picture(items: readonly Item[], key: string, scale: number, withInk: boolean) {
+    if (withInk) await loadPictures(items)
     const p = this.page(key), c = new OffscreenCanvas(Math.round(p.w * scale), Math.round(p.h * scale)), ctx = c.getContext('2d')!
     ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height)
     await p.paint(ctx, scale)
@@ -145,8 +267,11 @@ export class Doc {
 
   /** Save these pages with their ink. */
   async toPdf(items: readonly Item[], keys: string[]): Promise<Uint8Array> {
-    let from: PDFDocument | null = null
-    if (this.original) try { from = await PDFDocument.load(this.original) } catch {
+    await loadPictures(items)
+    const from = new Map<string, PDFDocument>()
+    try {
+      for (const k of keys) { const f = this.page(k).from?.file; if (f && !from.has(f)) from.set(f, await PDFDocument.load((await this.source(f)).bytes)) }
+    } catch {
       // Locked PDFs can't be edited, so save pictures of the pages instead.
       const out = await PDFDocument.create()
       for (const k of keys) {
@@ -155,24 +280,32 @@ export class Doc {
       }
       return out.save()
     }
-    const every = this.originals()
-    if (from && keys.length === every.length && keys.every((k, i) => k === every[i])) {
-      for (const k of keys) await inkOnPage(from, from.getPage(+k - 1), this.page(k).view!, this.inkFor(items, k))
-      return from.save()
+    /** Everything done to a page here, in order: turned, given room, written on. */
+    const finish = async (pdf: PDFDocument, page: PDFPage, k: string) => {
+      const p = this.page(k), turn = this.meta.turned?.[k]
+      if (turn) page.setRotation(degrees((page.getRotation().angle + 90 * turn) % 360))
+      const r = this.meta.room?.[k]
+      if (r) roomOnPage(page, p.view!, p.own, r)
+      await inkOnPage(pdf, page, p.view!, this.inkFor(items, k))
     }
-    // Pages were removed or moved: copy the ones that stay into a new file, so nothing of the others is left inside it.
+    const every = this.originals(), main = this.original && from.get(this.meta.id)
+    if (main && keys.length === every.length && keys.every((k, i) => k === every[i])) {
+      for (const k of keys) await finish(main, main.getPage(+k - 1), k)
+      return main.save()
+    }
+    // Pages were removed, moved or added: copy the ones wanted into a new file, so nothing of the others is left inside it.
     const out = await PDFDocument.create()
-    out.setTitle(this.meta.title); out.setCreator('Screen Writer')
-    const own = from ? keys.filter(k => !k.startsWith('+')) : []
+    out.setTitle(this.meta.title); out.setCreator('Kalam')
     const copies = new Map<string, PDFPage>()
-    if (from) (await out.copyPages(from, own.map(k => +k - 1))).forEach((p, i) => copies.set(own[i], p))
+    for (const [file, pdf] of from) { const mine = keys.filter(k => this.page(k).from?.file === file); (await out.copyPages(pdf, mine.map(k => this.page(k).from!.page - 1))).forEach((p, i) => copies.set(mine[i], p)) }
     for (const k of keys) {
-      const p = this.page(k), copy = copies.get(k)
-      if (copy) await inkOnPage(out, out.addPage(copy), p.view!, this.inkFor(items, k))
-      else {
-        const { page, view } = paperPage(out, p.paper ?? 'plain', { w: p.w, h: p.h }, from ? 1 : 0.75)
-        await inkOnPage(out, page, view, this.inkFor(items, k))
-      }
+      const p = this.page(k), copy = copies.get(k), a = this.meta.added?.[k]
+      if (copy) { await finish(out, out.addPage(copy), k); continue }
+      const scale = this.original ? 1 : 0.75, { page, view } = paperPage(out, p.paper ?? 'plain', p.own, scale)
+      if (a && 'src' in a) { const b = await files.get(a.src); if (b) { const bytes = await b.arrayBuffer(), img = b.type === 'image/jpeg' ? await out.embedJpg(bytes) : await out.embedPng(await (await blobOf(await this.picture([], k, Math.min(4, 2600 / p.w), false))).arrayBuffer()); page.drawImage(img, { x: 0, y: 0, width: p.own.w * scale, height: p.own.h * scale }) } }
+      const r = this.meta.room?.[k]
+      if (r) roomOnPage(page, view, p.own, r)
+      await inkOnPage(out, page, view, this.inkFor(items, k))
     }
     return out.save()
   }
@@ -215,7 +348,7 @@ export async function bring(doc: Doc, have: readonly Item[], from: string): Prom
  */
 export async function handout(doc: Doc, items: readonly Item[], keys: string[]): Promise<Uint8Array> {
   const pdf = await PDFDocument.create(), part = await PDFDocument.load(await doc.toPdf(items, keys))
-  pdf.setTitle(`${doc.meta.title}, handout`); pdf.setCreator('Screen Writer')
+  pdf.setTitle(`${doc.meta.title}, handout`); pdf.setCreator('Kalam')
   const shapes = await pdf.embedPages(part.getPages())
   const first = doc.page(keys[0]), wide = first.w > first.h, [W, H] = wide ? [595.28, 841.89] : [841.89, 595.28]
   const rows = wide ? 3 : 1, cols = wide ? 1 : 2, edge = 30, gap = 16
@@ -253,7 +386,7 @@ async function isDark(doc: Doc, key: string) {
  */
 export async function combine(metas: Meta[], title: string, tell: (done: number) => void): Promise<{ bytes: Uint8Array; pages: number; skipped: number }> {
   const out = await PDFDocument.create()
-  out.setTitle(title); out.setCreator('Screen Writer')
+  out.setTitle(title); out.setCreator('Kalam')
   let pages = 0, skipped = 0
   for (const [i, meta] of metas.entries()) {
     tell(i)

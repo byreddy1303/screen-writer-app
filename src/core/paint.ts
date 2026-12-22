@@ -1,5 +1,6 @@
 import { edgeTile, motifPath, paintTile, WAYS, type Motif } from './cloth'
 import { getStroke } from 'perfect-freehand'
+import { outline as inkEdge, trace, type Pencil } from './hand'
 import { LINE, NOTE_FONT, NOTE_PAD, bounds, layText, noteFont, wrap } from './geometry'
 import type { Item, PenKind, Shape, Stroke } from './types'
 
@@ -21,7 +22,25 @@ const n = (v: number) => Math.round(v * 100) / 100
 const paths = new WeakMap<Item, string>()
 const path2ds = new WeakMap<Item, Path2D>()
 
-export function strokePath(s: Pick<Stroke, 'pen' | 'pts' | 'size' | 'sim' | 'smooth' | 'cut'>, live = false): string {
+type Line = Pick<Stroke, 'pen' | 'pts' | 'size' | 'sim' | 'smooth' | 'cut' | 'made'>
+/** Straight to the screen, without writing the curve out as text first. */
+export function strokeShape(s: Line): Path2D {
+  if (!s.made || s.pen === 'nib') return new Path2D(strokePath(s, true))
+  const p = new Path2D()
+  inkEdge(s.pts, s.size, p, s.pen === 'marker')
+  return p
+}
+export function strokePath(s: Line, live = false): string {
+  if (s.made) {
+    if (s.pen === 'nib') return nibPath(trace(s.pts), s.size, 0)
+    let d = ''
+    const pen: Pencil = {
+      moveTo: (x, y) => { d += `M${n(x)} ${n(y)}` }, lineTo: (x, y) => { d += `L${n(x)} ${n(y)}` },
+      quadraticCurveTo: (a, b, x, y) => { d += `Q${n(a)} ${n(b)} ${n(x)} ${n(y)}` }, closePath: () => { d += 'Z' },
+    }
+    inkEdge(s.pts, s.size, pen, s.pen === 'marker')
+    return d
+  }
   if (s.pen === 'nib') return nibPath(s.pts, s.size, s.smooth)
   const f = FEEL[s.pen]
   const pts: [number, number, number][] = []
@@ -106,7 +125,7 @@ export function pathOf(item: Stroke | Shape): string {
 }
 function path2d(item: Stroke | Shape) {
   let p = path2ds.get(item)
-  if (!p) path2ds.set(item, (p = new Path2D(pathOf(item))))
+  if (!p) path2ds.set(item, (p = item.type === 'stroke' ? strokeShape(item) : new Path2D(pathOf(item))))
   return p
 }
 

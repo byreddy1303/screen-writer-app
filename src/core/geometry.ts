@@ -1,3 +1,4 @@
+import { trace } from './hand'
 import type { Item, Pt, Rect, Stroke, TextItem } from './types'
 import { FONTS } from './types'
 
@@ -179,7 +180,7 @@ export function rub(stroke: Stroke, x: number, y: number, r: number): number[][]
   if (!touches(stroke, x, y, r)) return null
   const reach = r + stroke.size / 4
   // Fast strokes have points far apart; fill in so the cut lands where the eraser was.
-  const p = stroke.pts, dense: number[] = p.slice(0, 3)
+  const p = stroke.made ? trace(stroke.pts, 2.5) : stroke.pts, dense: number[] = p.slice(0, 3)
   const step = Math.max(1, reach / 3)
   for (let i = 3; i < p.length; i += 3) {
     const n = Math.ceil(dist(p[i - 3], p[i - 2], p[i], p[i + 1]) / step)

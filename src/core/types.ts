@@ -55,6 +55,8 @@ export interface Stroke extends Base {
   smooth: number
   /** Piece left behind by the precise eraser: ends are cut, not tapered. */
   cut?: boolean
+  /** Already shaped by hand.ts: points lie on the finished curve, and the third number is the ink's half-width as a share of `size`. */
+  made?: 1
   /** Highlighter written on something dark, so it has to lighten instead of darken. */
   glow?: boolean
 }
@@ -95,6 +97,8 @@ export interface Prefs {
   inks: string[]
   markerInks: string[]
   smooth: number
+  /** How much handwriting is neatened after each word. 0 leaves it alone. */
+  neat: number
   /** 0 = needs a firm hand, 1 = reacts to a light touch. */
   touch: number
   pressure: boolean
@@ -131,6 +135,7 @@ export const DEFAULT_PREFS: Prefs = {
   inks: ['#14181f', '#1d2f8f', '#d3233b', '#0f8a5f', '#ef7d1a', '#ffffff'],
   markerInks: ['#ffe03d', '#8ff07c', '#ff9ccb', '#86d8ff', '#ffc265', '#c9b2ff'],
   smooth: 0.45,
+  neat: 0,
   touch: 0.5,
   pressure: true,
   snapShapes: true,

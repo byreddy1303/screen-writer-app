@@ -36,6 +36,7 @@ const strip = (b: Border, way: number, w = 108, tall = 24) => {
 export class Toolbar {
   readonly el = h('div', { class: 'bar', role: 'toolbar', 'aria-label': 'Screen Writer tools' })
   private tip = h('div', { class: 'tip', 'aria-hidden': 'true' })
+  private acts = h('div', { class: 'acts', role: 'toolbar', 'aria-label': 'Selection', hidden: true })
   private toastEl = h('div', { class: 'toast', role: 'status' })
   private pop: HTMLElement | null = null
   private popKind: Pop | null = null
@@ -53,7 +54,7 @@ export class Toolbar {
   constructor(private w: Writer) {
     this.build()
     this.el.hidden = true
-    w.ui.root.append(this.el, this.tip, this.toastEl)
+    w.ui.root.append(this.el, this.acts, this.tip, this.toastEl)
     w.onChange(() => this.render())
     // Keys pressed on the toolbar are not meant for the page.
     for (const t of ['keyup', 'keypress'] as const) this.el.addEventListener(t, e => e.stopPropagation())
@@ -128,6 +129,22 @@ export class Toolbar {
     )
   }
 
+  /** What can be done with a selection, beside it. */
+  actions(at: { x: number; y: number; w: number; h: number } | null) {
+    const { w, acts } = this
+    acts.hidden = !at
+    if (!at) return
+    const key = `${w.canNeaten}`
+    if (acts.dataset.key !== key) {
+      acts.dataset.key = key
+      const act = (label: string, run: () => void) => h('button', { type: 'button', onclick: run, onpointerdown: (e: Event) => e.stopPropagation() }, label)
+      acts.replaceChildren(...(w.canNeaten ? [act('Neaten', () => w.neatenNow())] : []), act('Copy', () => w.duplicateSelection()), act('To front', () => w.restack(true)), act('To back', () => w.restack(false)), act('Delete', () => w.deleteSelection()))
+    }
+    const r = acts.getBoundingClientRect(), above = at.y - r.height - 18
+    acts.style.left = `${Math.max(8, Math.min(innerWidth - r.width - 8, at.x + at.w / 2 - r.width / 2))}px`
+    acts.style.top = `${above > 56 ? above : Math.min(innerHeight - r.height - 8, at.y + at.h + 18)}px`
+  }
+
   private resize() { this.closePopover(); this.hideTip(); this.w.setPrefs({ small: !this.w.prefs.small }); this.layout() }
 
   /** Fade while a stroke passes beneath, so the tray never hides what is being written. */
@@ -153,8 +170,8 @@ export class Toolbar {
     const s = this.btn.get('size')!
     s.innerHTML = p.small ? ICON.grow : ICON.shrink; s.setAttribute('aria-label', p.small ? 'Full tray' : 'Smaller tray')
     for (const k of PENS) this.btn.get(k)!.classList.toggle('last', k === p.pen || k === 'marker')
-    const dark = p.theme === 'dark' || (p.theme === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches)
-    for (const el of [this.el, this.tip, this.toastEl, this.pop]) el?.classList.toggle('dark', dark)
+    const dark = w.ui.host.dataset.look ? document.documentElement.classList.contains('night') : p.theme === 'dark' || (p.theme === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches)
+    for (const el of [this.el, this.acts, this.tip, this.toastEl, this.pop]) el?.classList.toggle('dark', dark)
     for (const [id, b] of this.btn) {
       const on = id === 'browse' ? !drawing : drawing && id === p.tool
       b.classList.toggle('on', on)
@@ -354,11 +371,9 @@ export class Toolbar {
           slider('Thickness', 1, kind === 'marker' ? 60 : 40, 0.5, s.size, v => w.setSize(v), v => `${v}`),
           slider('Strength', 0.1, 1, 0.05, s.alpha, v => { s.alpha = v; w.setPrefs({}) }, pc),
           slider('Smoothing', 0, 1, 0.05, p.smooth, v => w.setPrefs({ smooth: v }), pc),
+          ...(kind === 'marker' ? [] : [slider('Neaten', 0, 1, 0.05, p.neat, v => w.setPrefs({ neat: v }), v => (v ? pc(v) : 'Off'))]),
           ...(kind === 'marker' ? [] : [toggle('Pen pressure', p.pressure, v => w.setPrefs({ pressure: v }), 'Press harder for a wider line')]),
-          ...(kind !== 'marker' && p.pressure ? [slider('Light touch', 0, 1, 0.05, p.touch, v => w.setPrefs({ touch: v }), pc)] : []),
-          ...(kind === 'marker' ? [] : [h('hr'), h('h2', {}, 'Muggu'),
-            choice('Muggu', [['0', 'Off'], ['2', '2'], ['4', '4'], ['8', '8'], ['12', '12']], String(p.mirror) as '0', v => w.setPrefs({ mirror: +v as Prefs['mirror'] })),
-            h('p', {}, p.mirror ? 'Each stroke repeats around the flower. Drag the flower to move the centre.' : 'Repeats each stroke around a centre, like the patterns drawn at a doorstep.')]))
+          ...(kind !== 'marker' && p.pressure ? [slider('Light touch', 0, 1, 0.05, p.touch, v => w.setPrefs({ touch: v }), pc)] : []))
         break
       }
       case 'shape':
@@ -389,7 +404,10 @@ export class Toolbar {
           h('div', { class: 'ways', role: 'group', 'aria-label': 'Border colours' }, ...WAYS.map((y, i) =>
             h('button', { type: 'button', title: y.name, 'aria-label': y.name, 'aria-pressed': s.way === i, style: `background:linear-gradient(135deg, ${y.c[0]} 50%, ${y.c[1]} 50%)`, onclick: () => set({ way: i, what: 'border' }) }))),
           slider('Size', 24, 300, 1, s.size, v => w.setSize(v), v => `${v}`),
-          h('p', {}, s.what === 'motif' ? 'Tap to print. Drag outward to print it bigger.' : 'Drag to lay a border as long as you like.'))
+          h('p', {}, s.what === 'motif' ? 'Tap to print. Drag outward to print it bigger.' : 'Drag to lay a border as long as you like.'),
+          h('hr'), h('h2', {}, 'Muggu pen'),
+          choice('Muggu pen', [['0', 'Off'], ['2', '2'], ['4', '4'], ['8', '8'], ['12', '12']], String(p.mirror) as '0', v => { w.setPrefs({ mirror: +v as Prefs['mirror'] }); if (+v) { w.setTool(p.pen === 'marker' ? 'fountain' : p.pen); w.toast('Each stroke repeats around the flower. Drag the flower to move the centre.') } }),
+          h('p', {}, 'Repeats each pen stroke around a centre, like the patterns drawn at a doorstep.'))
         break
       }
       case 'save':
@@ -403,8 +421,9 @@ export class Toolbar {
           h('p', {}, p.pinned ? 'Ink stays on the glass while the page moves behind it.' : 'Ink stays on the words you wrote it on, and scrolls away with them.'))
         kids.push(
           toggle('Hide ink', w.hidden, v => w.setHidden(v)),
+          item('Neaten the handwriting here', 'Levels words, and evens out their size and slant', () => { this.closePopover(); w.neatenNow() }),
           toggle('Tidy shapes', p.snapShapes, v => w.setPrefs({ snapShapes: v }), 'Hold still at the end of a stroke'),
-          choice('Tray colour', [['auto', 'Match Mac'], ['light', 'Light'], ['dark', 'Dark']], p.theme, v => w.setPrefs({ theme: v })),
+          ...(w.ui.host.dataset.look ? [] : [choice('Tray colour', [['auto', 'Match Mac'], ['light', 'Light'], ['dark', 'Dark']], p.theme, v => w.setPrefs({ theme: v }))]),
           h('hr'),
           ...w.env.menu.filter(a => a.when?.(w) ?? true).map(a => item(a.label, a.hint, () => { this.closePopover(); w.env.run(a.id, w) })),
           item('Keyboard shortcuts', undefined, () => { this.popKind = 'keys'; this.fill(); this.placePop() }),

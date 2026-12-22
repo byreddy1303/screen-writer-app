@@ -4,7 +4,8 @@ import type { Page } from './document'
 interface Pages {
   order(): string[]; now(): number; page(key: string): Page; go(i: number): void | Promise<void>
   inkFor(key: string): Placed[]; gone(): string[]
-  remove(keys: string[]): void; restore(): void; move(keys: string[], before: number): void; insert(after: string): void
+  remove(keys: string[]): void; restore(): void; move(keys: string[], before: number): void; insert(after: string, at?: HTMLElement): void
+  starred(key: string): boolean; menu(key: string, at: { x: number; y: number }, picked: string[]): void
 }
 const WIDE = 300
 
@@ -23,13 +24,15 @@ export class Panel {
   private box: HTMLInputElement
   private note: HTMLElement
   private asked = 0
+  private stars = false
 
   constructor(private p: Pages, private el: HTMLElement) {
     this.list = el.querySelector('ol')!; this.bar = el.querySelector('.does')!
     this.seen = new IntersectionObserver(es => { for (const e of es) if (e.isIntersecting) void this.draw((e.target as HTMLElement).dataset.key!) }, { root: this.list, rootMargin: '300px 0px' })
     const on = (what: string, f: () => void) => { this.bar.querySelector<HTMLButtonElement>(`[data-do=${what}]`)!.onclick = f }
     on('remove', () => this.remove())
-    on('insert', () => { const k = this.chosen(); p.insert(k[k.length - 1]) })
+    on('insert', () => { const k = this.chosen(); p.insert(k[k.length - 1], this.bar.querySelector<HTMLElement>('[data-do=insert]')!) })
+    on('stars', () => { this.stars = !this.stars; this.render() })
     on('empty', () => { this.picked = new Set(p.order().filter(k => !p.inkFor(k).length)); this.paintPicked() })
     on('restore', () => p.restore())
     this.box = el.querySelector('input')!; this.note = el.querySelector('output')!
@@ -62,7 +65,7 @@ export class Panel {
       const text = want ? ((await this.p.page(k).text?.()) ?? '').toLowerCase() : ''
       if (mine !== this.asked) return
       any ||= !!text.trim()
-      const yes = !want || text.includes(want)
+      const yes = (!want || text.includes(want)) && (!this.stars || this.p.starred(k))
       if (yes) hits++
       const li = this.rows.get(k)
       if (li) li.hidden = !yes
@@ -85,12 +88,16 @@ export class Panel {
       li.querySelector('span')!.textContent = String(i + 1)
       li.querySelector('button')!.setAttribute('aria-label', `Page ${i + 1}`)
       if (this.list.children[i] !== li) this.list.insertBefore(li, this.list.children[i] ?? null)
-      if (fresh) { this.inks.delete(k); this.seen.unobserve(li) }
+      if (fresh) { this.inks.delete(k); this.seen.unobserve(li); li.querySelector('canvas')!.height = Math.round((WIDE * this.p.page(k).h) / this.p.page(k).w) }
       this.seen.observe(li)
     })
     const gone = this.p.gone().length, back = this.bar.querySelector<HTMLButtonElement>('[data-do=restore]')!
     back.hidden = !gone; back.textContent = `Put back ${gone} removed`
     this.paintPicked(); this.mark()
+    const any = order.some(k => this.p.starred(k)), only = this.bar.querySelector<HTMLButtonElement>('[data-do=stars]')!
+    if (!any) this.stars = false
+    only.hidden = !any; only.setAttribute('aria-pressed', String(this.stars))
+    for (const [k, li] of this.rows) { li.classList.toggle('starred', this.p.starred(k)); li.hidden = this.stars && !this.p.starred(k) }
     if (this.box.value) void this.search()
   }
 
@@ -108,6 +115,7 @@ export class Panel {
       else { this.picked = new Set([key]); this.from = key; void this.p.go(i) }
       this.paintPicked()
     })
+    li.addEventListener('contextmenu', e => { e.preventDefault(); this.p.menu(key, { x: e.clientX, y: e.clientY }, [...this.picked]) })
     b.addEventListener('dragstart', e => {
       if (!this.picked.has(key)) { this.picked = new Set([key]); this.from = key; this.paintPicked() }
       e.dataTransfer!.setData('application/x-pages', key); e.dataTransfer!.effectAllowed = 'move'
@@ -146,6 +154,7 @@ export class Panel {
     const s = this.p.page(key), c = li.querySelector('canvas')!, k = WIDE / s.w
     let base = this.bases.get(key)
     if (!base) {
+      c.height = Math.round((WIDE * s.h) / s.w)
       base = new OffscreenCanvas(c.width, c.height)
       await s.paint(base.getContext('2d')!, k)
       this.bases.set(key, base)

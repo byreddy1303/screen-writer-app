@@ -1,12 +1,19 @@
 import { Writer, uid, type Env } from '../core/writer'
 import { luminance } from '../core/paint'
+import type { Icon } from '../app/icons'
+import { dress, h, iconButton, menu, tell, type Choice } from '../app/ui'
 import type { SavedInk } from '../core/types'
 import { blobOf, html, type HtmlPage } from '../export/compose'
 import { inExtension, kv } from '../platform/kv'
-import { backup, fileName, getMeta, inkKey, loadInk, loadPrefs, putMeta, saveInk, savePrefs, watchPrefs, type Meta, type Paper } from '../platform/library'
+import { files } from '../platform/kv'
+import { backup, fileName, getMeta, inkKey, loadInk, loadPrefs, putMeta, saveInk, savePrefs, watchPrefs, type Added, type Meta, type Paper } from '../platform/library'
 import { bring, Doc, handout, isPdf, keepPdf, keyOf, type Page } from './document'
+import { choosePages } from './choose'
 import { Panel } from './panel'
-import { PAPERS } from './paper'
+import { drawPaper, isDark, PAPERS } from './paper'
+
+/** True in the Mac app, where this page sits in a tab. Set when the app is built. */
+declare const APP: boolean
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T
 const stage = $('stage')
@@ -131,7 +138,7 @@ function hide(p: Page) { turns.set(p.key, (turns.get(p.key) ?? 0) + 1); drawn.de
 const side = () => (panel?.open && !full() ? SIDE : 0)
 /** The zoom at which a page fills the room there is. In slide view that includes its height. */
 function fitted(p: Page) {
-  const room = document.documentElement.clientWidth - side() - (full() ? 24 : 64)
+  const room = document.documentElement.clientWidth - side() - (full() ? 24 : 108)
   if (!slides()) return Math.min(room, 980) / p.w
   return Math.min(room / p.w, (innerHeight - (full() ? 0 : HEAD) - (full() ? 90 : 108)) / p.h)
 }
@@ -163,6 +170,7 @@ function mark() {
   if (document.activeElement !== n) n.value = String(now + 1)
   $('total').textContent = `/ ${order.length}`
   $<HTMLButtonElement>('prev').disabled = now === 0; $<HTMLButtonElement>('next').disabled = now === order.length - 1
+  rail()
   // With the bar hidden, the tray takes over the slide buttons.
   w?.setPager(full() ? { n: now + 1, total: order.length } : null)
   panel?.mark()
@@ -223,12 +231,120 @@ export const pages = {
     const { order } = doc, not = (k: string) => !keys.includes(k)
     reorder([...order.slice(0, before).filter(not), ...order.filter(k => keys.includes(k)), ...order.slice(before).filter(not)])
   },
-  insert(after: string) {
-    const p = doc.page(after), paper = meta.kind === 'book' ? (meta.paper ?? 'ruled') : 'plain'
-    const key = `+${paper}-${Math.round(p.w)}x${Math.round(p.h)}-${uid().slice(0, 6)}`, i = doc.order.indexOf(after) + 1
-    doc.blankPage(key)
-    reorder([...doc.order.slice(0, i), key, ...doc.order.slice(i)], key)
+  insert(after: string, at?: HTMLElement) { addMenu(at ?? $('rail'), after) },
+  starred: (k: string) => !!meta.stars?.includes(k),
+  star(keys: string[]) {
+    const now = new Set(meta.stars), all = keys.every(k => now.has(k))
+    for (const k of keys) if (all) now.delete(k); else now.add(k)
+    meta.stars = now.size ? [...now] : undefined
+    keep(); panel.render(); rail()
   },
+  menu: (k: string, at: HTMLElement | { x: number; y: number }, picked: string[]) => menu(at, pageMenu(k, picked)),
+}
+
+/* ---------- adding to the document ---------- */
+
+/** Slip pages in after this one, and go to the first of them. */
+function slip(keys: string[], after: string) {
+  if (!keys.length) return
+  const i = doc.order.indexOf(after) + 1
+  reorder([...doc.order.slice(0, i), ...keys, ...doc.order.slice(i)], keys[0])
+}
+async function addPaper(paper: Paper, after: string, a4: boolean) {
+  const p = doc.page(after), s = a4 ? { w: 794, h: 1123 } : p.own
+  // In a slide deck, A4 is laid on its side to match.
+  const size = a4 && meta.kind === 'pdf' ? { w: 595, h: 842 } : s, key = `+${paper}-${Math.round(size.w)}x${Math.round(size.h)}-${uid().slice(0, 6)}`
+  await doc.extraPage(key); slip([key], after)
+  if (isDark(paper) && luminance(w.color ?? '#ffffff') < 0.35) w.setColor('#ffffff')
+}
+async function addPicturePage(after: string) {
+  const f = await pick('image/*')
+  if (!f) return
+  const pic = await createImageBitmap(f), p = doc.page(after).own, k = Math.min(p.w / pic.width, (p.h * 1.4) / pic.height), src = `${meta.id}:pic-${uid()}`
+  await files.put(src, f)
+  slip(await doc.bringPages([{ src, w: Math.round(pic.width * k), h: Math.round(pic.height * k) }]), after)
+}
+async function addFrom(after: string) {
+  const list = await choosePages(meta.id)
+  if (list?.length) { w.toast('Adding pages…'); const keys = await doc.bringPages(list); slip(keys, after); w.toast(`Added ${many(keys.length)}.`) }
+}
+async function copyPages(keys: string[]) {
+  const after = keys[keys.length - 1], made: string[] = []
+  for (const k of keys) {
+    const from = doc.origin(k), p = doc.page(k)
+    let key: string | undefined
+    if (from) [key] = await doc.bringPages([from as Added]); else { key = `+${p.paper ?? 'plain'}-${Math.round(p.own.w)}x${Math.round(p.own.h)}-${uid().slice(0, 6)}`; await doc.extraPage(key) }
+    if (!key) continue
+    if (meta.turned?.[k]) meta.turned = { ...meta.turned, [key]: meta.turned[k] }
+    if (meta.room?.[k]) doc.setRoom(key, { ...meta.room[k] })
+    // The copy starts with the same ink, free to go its own way.
+    const ink = items().filter(i => keyOf(i) === k).map(i => ({ ...i, id: uid(), anchor: { ...i.anchor!, path: `[data-sheet="${key}"]` } }))
+    if (ink.length) w.doc.change([], ink)
+    made.push(key)
+  }
+  slip(made, after); w.toast(made.length > 1 ? `Copied ${many(made.length)}.` : 'Copied.')
+}
+function room(key: string, side: 'right' | 'below' | null, paper?: Paper) {
+  const p = doc.page(key), was = p.w, old = meta.room?.[key]
+  doc.setRoom(key, side === null ? undefined : { paper: paper ?? old?.paper ?? 'ruled', ...(side === 'right' ? { right: Math.round(p.own.w * 0.62) } : { below: Math.round(p.own.h * 0.62) }) })
+  w.doc.amend(doc.rescale(items(), key, was))
+  redo([key])
+}
+function turn(keys: string[]) { for (const k of keys) if (doc.page(k).from) w.doc.amend(doc.turn(items(), k)); redo(keys) }
+/** Pages have changed shape: draw them again. */
+function redo(keys: string[]) {
+  for (const k of keys) { size(doc.page(k)); elOf(k).querySelector('.textLayer')?.remove(); if (elOf(k).firstChild) void show(doc.page(k), true) }
+  keep(); panel.render(true); custom = false
+  if (slides()) void go(now); else { refit(); w.refresh() }
+}
+const pick = (accept: string) => new Promise<File | null>(ok => { const i = h('input', { type: 'file', accept }); i.onchange = () => ok(i.files?.[0] ?? null); i.click() })
+
+/** The kinds of page that can go in after this one, each shown as itself. */
+function papersFor(size: { w: number; h: number }, now: Paper | undefined, done: (p: Paper) => void) {
+  const box = h('div', { class: 'papers' }), k = 88 / size.w
+  for (const p of PAPERS) {
+    const c = h('canvas', { width: 176, height: Math.round(size.h * k * 2) })
+    drawPaper(c.getContext('2d')!, p.id, k * 2, size)
+    box.append(h('button', { type: 'button', 'aria-pressed': p.id === now, onclick: () => done(p.id) }, c, p.label))
+  }
+  return box
+}
+let a4 = false
+function addMenu(at: HTMLElement | { x: number; y: number }, after: string) {
+  const own = doc.page(after).own, wide = own.w > own.h, size = a4 ? { w: 595, h: 842 } : own
+  const m = menu(at, [
+    { title: `New ${slides() ? 'slide' : 'page'} after this one` },
+    ...(wide || Math.abs(own.h / own.w - 1.414) > 0.05 ? [h('div', { class: 'sizes' }, ...([[false, wide ? 'Same shape as the slides' : 'Same shape'], [true, 'Upright A4']] as const).map(([v, t]) => h('button', { type: 'button', 'aria-pressed': a4 === v, onclick: () => { a4 = v; m.close(); addMenu(at, after) } }, t)))] : []),
+    papersFor({ w: size.w, h: Math.min(size.h, size.w * 1.1) }, meta.kind === 'book' ? meta.paper : undefined, p => { m.close(); void addPaper(p, after, a4) }), '-',
+    { label: 'From another PDF', hint: 'Choose exactly which pages', icon: 'import', run: () => void addFrom(after) }, { label: 'A picture as a page', icon: 'picture', run: () => void addPicturePage(after) }, { label: 'A copy of this one', hint: 'With its ink', icon: 'copy', run: () => void copyPages([after]) },
+  ])
+}
+function roomMenu(at: HTMLElement, key: string) {
+  const r = meta.room?.[key]
+  menu(at, [{ title: 'Room for your own notes' },
+    { label: 'Beside this page', icon: 'widen', checked: !!r?.right, run: () => room(key, 'right') }, { label: 'Below this page', icon: 'widen', checked: !!r?.below, run: () => room(key, 'below') },
+    ...(r ? ['-' as const, ...(['ruled', 'grid', 'dots', 'plain'] as const).map((p): Choice => ({ label: `${PAPERS.find(x => x.id === p)!.label} lines`.replace('Plain lines', 'No lines'), checked: r.paper === p, run: () => room(key, r.right ? 'right' : 'below', p) })), '-' as const, { label: 'Take the room away', hint: 'Ink written there is hidden, not lost', icon: 'close', run: () => room(key, null) } as Choice] : []),
+    '-', { label: 'Beside every page', icon: 'widen', run: () => { for (const k of doc.order) if (!meta.room?.[k]) { const was = doc.page(k).w; doc.setRoom(k, { paper: 'ruled', right: Math.round(doc.page(k).own.w * 0.62) }); w.doc.amend(doc.rescale(items(), k, was)) } redo(doc.order) } }, ...(meta.room ? [{ label: 'Take away all added room', icon: 'close', run: () => { for (const k of Object.keys(meta.room!)) { const p = doc.page(k); if (!p) continue; const was = p.w; doc.setRoom(k, undefined); w.doc.amend(doc.rescale(items(), k, was)) } redo(doc.order) } } as Choice] : [])])
+}
+function pageMenu(k: string, picked: string[]): (Choice | '-')[] {
+  const all = picked.includes(k) && picked.length > 1 ? doc.order.filter(x => picked.includes(x)) : [k], n = all.length, some = n > 1 ? ` ${n} pages` : ''
+  return [
+    { label: 'Add a page after this', icon: 'plus', run: () => addMenu($('rail'), all[n - 1]) }, { label: n > 1 ? `Copy${some}` : 'Make a copy', icon: 'copy', run: () => void copyPages(all) },
+    ...(all.some(x => doc.page(x).from) ? [{ label: 'Turn to the right', icon: 'rotate', run: () => turn(all) } as Choice] : []), { label: all.every(pages.starred) ? 'Take the star off' : 'Star', hint: 'Find it again quickly', icon: 'star', run: () => pages.star(all) }, '-',
+    { label: n > 1 ? `Save${some} as a PDF` : 'Save this page as a PDF', icon: 'save', run: async () => { try { give(await doc.toPdf(items(), all), fileName(`${meta.title} ${n > 1 ? 'pages' : `page ${doc.order.indexOf(k) + 1}`}`, 'pdf')); w.toast('Saved in Downloads.') } catch (e) { w.toast((e as Error).message) } } },
+    { label: n > 1 ? `Remove${some}` : 'Remove', hint: 'You can put it back', icon: 'trash', danger: true, run: () => pages.remove(all) },
+  ]
+}
+
+/** What can be done to the page on show, always within reach at the side. */
+let railFor = ''
+function rail() {
+  const k = doc.order[now], el = $('rail'), star = pages.starred(k), key = `${k}|${star}|${!!meta.room?.[k]}|${doc.order.length}`
+  if (!w || key === railFor) return
+  railFor = key
+  const b = (i: Icon, label: string, run: (at: HTMLElement) => void, on = false) => { const x = iconButton(i, label, () => run(x)); if (on) x.setAttribute('aria-pressed', 'true'); return x }
+  const what = slides() ? 'slide' : 'page'
+  el.replaceChildren(b('plus', `Add a page after this ${what}`, at => addMenu(at, k)), b('widen', 'Make room for notes', at => roomMenu(at, k), !!meta.room?.[k]), b('star', star ? 'Take the star off' : `Star this ${what}`, () => pages.star([k]), star), b('copy', 'Make a copy', () => void copyPages([k])), ...(doc.page(k).from ? [b('rotate', 'Turn to the right', () => turn([k]))] : []), b('trash', `Remove this ${what}`, () => pages.remove([k])))
 }
 
 /* ---------- saving ---------- */
@@ -279,9 +395,28 @@ const env: Env = {
     }
     return 'Saved in Downloads.'
   },
-  menu: [{ id: 'home', label: 'Library' }, { id: 'notebook', label: 'New notebook' }],
-  run: id => { location.href = id === 'home' ? 'home.html' : 'sheet.html?new=ruled' },
+  menu: APP ? [{ id: 'cloth', label: 'Rename' }] : [{ id: 'home', label: 'Library' }, { id: 'notebook', label: 'New notebook' }],
+  run: id => { if (APP) $('title').focus(); else location.href = id === 'home' ? 'home.html' : 'sheet.html?new=ruled' },
+  picture: async () => {
+    const f = await pick('image/*')
+    if (f) await putPicture(f)
+  },
+  line(x, y) {
+    const el = document.elementsFromPoint(x, clampY(y)).find(n => (n as HTMLElement).dataset?.sheet) as HTMLElement | undefined, p = el && doc.page(el.dataset.sheet!)
+    if (!p || !el || !/ruled|khadi/.test(p.paper ?? '')) return null
+    const r = el.getBoundingClientRect(), k = r.width / p.w, top = p.own.h > 800 ? 112 : 64
+    return r.top + (top + Math.round(((y - r.top) / k - top) / 32) * 32) * k
+  },
   onClose: () => { if (document.fullscreenElement) void document.exitFullscreen(); else { w.setMode('browse'); w.toast('Press P to pick the pen up again.') } },
+}
+
+const clampY = (y: number) => Math.max(HEAD, Math.min(innerHeight - 1, y))
+async function putPicture(f: Blob, at?: { x: number; y: number }) {
+  const pic = await createImageBitmap(f).catch(() => null)
+  if (!pic) return w.toast('That picture couldn’t be read.')
+  const src = `${meta.id}:pic-${uid()}`
+  await files.put(src, f)
+  w.addPicture(src, pic.width, pic.height, at)
 }
 
 async function bringOver(from: string) {
@@ -315,7 +450,12 @@ async function useFile(f: File) {
 const reason = (e: Error) => /Password/i.test(e.name) ? 'This PDF needs a password. Open it in Preview, save a copy without one, and drag the copy here.'
   : /InvalidPDF|FormatError/i.test(e.name) ? 'That file is damaged or isn’t really a PDF.' : e.message
 addEventListener('dragover', e => { if (e.dataTransfer?.types.includes('Files')) e.preventDefault() })
-addEventListener('drop', e => { const f = e.dataTransfer?.files[0]; if (f) { e.preventDefault(); void useFile(f) } })
+addEventListener('drop', e => {
+  const f = e.dataTransfer?.files[0]
+  if (!f) return
+  if (f.type.startsWith('image/') && w) { e.preventDefault(); void putPicture(f, { x: e.clientX, y: e.clientY }) } else if (!APP) { e.preventDefault(); void useFile(f) }
+})
+addEventListener('paste', e => { const f = [...(e.clipboardData?.files ?? [])].find(x => x.type.startsWith('image/')); if (f && w) { e.preventDefault(); void putPicture(f) } })
 
 async function main() {
   const q = new URLSearchParams(location.search), from = q.get('from')
@@ -324,11 +464,13 @@ async function main() {
     doc = await Doc.open(meta)
   } catch (e) { return say(reason(e as Error)) }
   document.body.classList.remove('loading')
+  const page = q.get('page')
   history.replaceState(null, '', `?id=${encodeURIComponent(meta.id)}`)
+  tell('title', { id: meta.id, title: meta.title })
 
   const title = $<HTMLInputElement>('title')
   title.value = document.title = meta.title; title.hidden = false
-  title.addEventListener('change', () => { meta.title = title.value.trim() || meta.title; title.value = document.title = meta.title; keep() })
+  title.addEventListener('change', () => { meta.title = title.value.trim() || meta.title; title.value = document.title = meta.title; keep(); tell('title', { id: meta.id, title: meta.title }); tell('changed') })
   title.addEventListener('keydown', e => { if (e.key === 'Enter') title.blur() })
 
   sayView()
@@ -341,7 +483,12 @@ async function main() {
   room(); percent(); $('controls').hidden = $('tools').hidden = false
   w.showBar(true); w.setMode('draw'); panel.render()
   if (slides()) await go(0)
-  const lighten = () => { if (meta.paper === 'black' && luminance(w.color ?? '#ffffff') < 0.35) w.setColor('#ffffff') }
+  rail()
+  // A link to one page, by its number in the PDF as it came.
+  const goto = (n: string) => { const i = doc.order.indexOf(n); void go(i >= 0 ? i : +n - 1) }
+  Object.assign(window, { goto, flush: async () => { w.flush(); await putMeta({ ...meta, count: w.doc.size, updated: meta.updated }) } })
+  if (page) goto(page)
+  const lighten = () => { if (isDark(meta.paper) && luminance(w.color ?? '#ffffff') < 0.35) w.setColor('#ffffff') }
   lighten()
   if (from && meta.kind === 'pdf') await bringOver(from)
 
@@ -372,7 +519,7 @@ async function main() {
   $('prev').onclick = () => void go(now - 1); $('next').onclick = () => void go(now + 1)
   $('view').onclick = () => setView(slides() ? 'scroll' : 'slides')
   $('present').onclick = () => { if (!slides()) setView('slides'); void document.documentElement.requestFullscreen() }
-  $('drop').onclick = () => pages.remove([doc.order[now]])
+  $('add').onclick = () => addMenu($('add'), doc.order[now])
   $('pages').onclick = () => { panel.toggle(); $('pages').setAttribute('aria-expanded', String(panel.open)); room(); if (!custom) refit(); w.relayout() }
   const num = $<HTMLInputElement>('page')
   num.onchange = () => { const n = parseInt(num.value); if (n) void go(n - 1); num.blur(); mark() }
@@ -397,4 +544,5 @@ async function main() {
   })
 }
 if (!inExtension) document.documentElement.classList.add('mac')
+if (APP) void dress()
 void main()

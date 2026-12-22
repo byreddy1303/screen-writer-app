@@ -1,0 +1,10 @@
+@import "../pages/sheet.css";
+@import "./theme.css";
+/* The PDF and notebook reader, dressed for the app. */
+:root { --desk: var(--wall); --tray: var(--wall); --page: var(--paper); --blue: var(--go) }
+:root.night { --desk: #10142a; --tray: #1a1f35; --page: #262c46 }
+body { font: 450 15px/1.45 var(--ui); background: var(--desk) }
+header { box-shadow: 0 1px 0 var(--rule) } header a[href="home.html"] { display: none } #title { font: 600 17px/1.3 var(--book) }
+#panel { box-shadow: 1px 0 0 var(--rule) } .does button, .find input { box-shadow: inset 0 0 0 1px var(--rule) }
+.sheet { box-shadow: 0 0 0 1px rgb(27 33 66 / .07), 0 18px 40px -26px var(--shade) }
+.slides .sheet { border-radius: 2px }

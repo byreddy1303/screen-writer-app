@@ -1,0 +1,247 @@
+import { Extension, Mark, mergeAttributes, Node, type Editor } from '@tiptap/core'
+import { CodeBlockLowlight } from '@tiptap/extension-code-block-lowlight'
+import { Details, DetailsContent, DetailsSummary } from '@tiptap/extension-details'
+import { Highlight } from '@tiptap/extension-highlight'
+import { TaskItem, TaskList } from '@tiptap/extension-list'
+import { Mathematics } from '@tiptap/extension-mathematics'
+import { TableKit } from '@tiptap/extension-table'
+import { TextAlign } from '@tiptap/extension-text-align'
+import { Color, TextStyle } from '@tiptap/extension-text-style'
+import { UniqueID } from '@tiptap/extension-unique-id'
+import { Placeholder } from '@tiptap/extensions'
+import { Markdown } from '@tiptap/markdown'
+import { Plugin, PluginKey, TextSelection } from '@tiptap/pm/state'
+import { Decoration, DecorationSet } from '@tiptap/pm/view'
+import { StarterKit } from '@tiptap/starter-kit'
+import { common, createLowlight } from 'lowlight'
+import { BORDERS, edgeTile, tileSvg, WAYS, type Border } from '../core/cloth'
+import { I } from './icons'
+import { h } from './ui'
+
+export const freshId = () => crypto.randomUUID().slice(0, 8)
+
+declare module '@tiptap/core' {
+  interface Commands<ReturnType> {
+    hide: { toggleHide(): ReturnType }
+    blocks: { addPicture(a: { src: string; w?: number; caption?: string }): ReturnType; addHand(a?: { h?: number; paper?: string }): ReturnType; addBorder(a?: { border?: Border; way?: number }): ReturnType; addDocLink(a: { id: string; page?: string; label: string; kind: string }): ReturnType }
+  }
+}
+
+/** What the page has to provide for blocks that reach outside the text. */
+export interface Host {
+  picture(src: string): Promise<string | null>
+  openDoc(id: string, page?: string): void
+  editMath(latex: string, block: boolean, done: (next: string | null) => void): void
+  takePen(): void
+  borderMenu(at: HTMLElement, set: (border: Border, way: number) => void): void
+}
+
+/* ---------- words to hide ---------- */
+
+const shownKey = new PluginKey<Set<string>>('shown')
+/**
+ * Words covered up for testing yourself. While testing they are blocked out,
+ * and each can be tapped to see it.
+ */
+export const Hide = Mark.create({
+  name: 'hide', inclusive: false,
+  parseHTML: () => [{ tag: 'span[data-hide]' }],
+  renderHTML: ({ HTMLAttributes }) => ['span', mergeAttributes(HTMLAttributes, { 'data-hide': '', class: 'hide' }), 0],
+  addCommands() { return { toggleHide: () => ({ commands }) => commands.toggleMark(this.name) } },
+  addKeyboardShortcuts() { return { 'Mod-Shift-h': () => this.editor.commands.toggleHide() } },
+  addProseMirrorPlugins() {
+    const type = this.type
+    const spans = (doc: Parameters<typeof DecorationSet.create>[0], shown: Set<string>) => {
+      const out: Decoration[] = []
+      doc.descendants((n, pos) => { if (n.isText && type.isInSet(n.marks)) out.push(Decoration.inline(pos, pos + n.nodeSize, { class: shown.has(`${pos}`) ? 'shown' : 'covered', 'data-at': `${pos}` })) })
+      return DecorationSet.create(doc, out)
+    }
+    return [new Plugin<Set<string>>({
+      key: shownKey,
+      state: { init: () => new Set(), apply: (tr, was) => tr.getMeta(shownKey) ?? (tr.docChanged ? new Set() : was) },
+      props: {
+        decorations: s => spans(s.doc, shownKey.getState(s)!),
+        handleClick: (view, _pos, e) => {
+          const el = (e.target as HTMLElement).closest<HTMLElement>('[data-at]')
+          if (!el || !document.body.classList.contains('testing')) return false
+          const next = new Set(shownKey.getState(view.state)), k = el.dataset.at!
+          if (!next.delete(k)) next.add(k)
+          view.dispatch(view.state.tr.setMeta(shownKey, next))
+          return true
+        },
+      },
+    })]
+  },
+})
+export const coverAll = (e: Editor) => e.view.dispatch(e.state.tr.setMeta(shownKey, new Set()))
+
+/* ---------- blocks ---------- */
+
+/** A handle on an edge of a block. Reports the distance dragged, then once more when let go. */
+function grip(cls: string, label: string, move: (dx: number, dy: number, done: boolean) => void) {
+  const g = h('div', { class: `grip ${cls}`, 'aria-label': label, role: 'separator' })
+  g.addEventListener('pointerdown', e => {
+    e.preventDefault(); e.stopPropagation(); g.setPointerCapture(e.pointerId)
+    const x = e.clientX, y = e.clientY
+    const go = (m: PointerEvent) => move(m.clientX - x, m.clientY - y, false)
+    g.addEventListener('pointermove', go)
+    g.addEventListener('pointerup', u => { g.removeEventListener('pointermove', go); move(u.clientX - x, u.clientY - y, true) }, { once: true })
+  })
+  return g
+}
+
+const Picture = (host: Host) => Node.create({
+  name: 'picture', group: 'block', atom: true, draggable: true,
+  addAttributes: () => ({ src: { default: null }, w: { default: null }, caption: { default: '' }, align: { default: 'center' } }),
+  parseHTML: () => [{ tag: 'figure[data-src]', getAttrs: e => ({ src: e.dataset.src, w: +(e.dataset.w ?? 0) || null, caption: e.querySelector('figcaption')?.textContent ?? '' }) }],
+  renderHTML: ({ node, HTMLAttributes }) => ['figure', mergeAttributes(HTMLAttributes, { 'data-src': node.attrs.src, 'data-w': node.attrs.w }), ['img', { alt: node.attrs.caption }], ['figcaption', {}, node.attrs.caption]],
+  renderMarkdown: node => `![${node.attrs?.caption ?? ''}](${node.attrs?.src ?? ''})`,
+  addCommands() { return { addPicture: a => ({ commands }) => commands.insertContent({ type: this.name, attrs: a }) } },
+  addNodeView() {
+    return ({ node, editor, getPos, HTMLAttributes }) => {
+      let now = node
+      const img = h('img', { alt: '', draggable: 'false' }), cap = h('input', { class: 'caption', placeholder: 'Add a caption', 'aria-label': 'Caption', value: node.attrs.caption })
+      const set = (a: Record<string, unknown>) => { const p = getPos(); if (p !== undefined) editor.view.dispatch(editor.state.tr.setNodeMarkup(p, undefined, { ...now.attrs, ...a })) }
+      const box = h('div', { class: 'frame' }, img, grip('right', 'Resize picture', (dx, _dy, done) => {
+        const start = +(box.dataset.from ??= String(box.getBoundingClientRect().width)), most = dom.parentElement!.getBoundingClientRect().width
+        const w = Math.max(80, Math.min(most, start + dx * 2))
+        box.style.width = `${w}px`
+        if (done) { delete box.dataset.from; set({ w: Math.round(w) }) }
+      }))
+      const dom = h('figure', { ...HTMLAttributes, 'data-scales': '', class: 'picture', contenteditable: 'false' }, box, cap)
+      cap.addEventListener('change', () => set({ caption: cap.value.trim() }))
+      cap.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); cap.blur(); const p = getPos(); if (p !== undefined) editor.chain().focus(p + now.nodeSize).run() } })
+      const size = () => { box.style.width = now.attrs.w ? `${now.attrs.w}px` : ''; dom.classList.toggle('titled', !!now.attrs.caption) }
+      void host.picture(node.attrs.src).then(u => { if (u) img.src = u; else dom.classList.add('lost') })
+      size()
+      return {
+        dom, update: n => { if (n.type !== now.type || n.attrs.src !== now.attrs.src) return false; now = n; if (document.activeElement !== cap) cap.value = n.attrs.caption; size(); return true },
+        stopEvent: e => e.target === cap || !!(e.target as HTMLElement).closest?.('.grip'), ignoreMutation: () => true,
+      }
+    }
+  },
+})
+
+const PAPERS = ['ruled', 'grid', 'dots', 'plain']
+/** Blank space to write in by hand. It grows as it fills. */
+const Hand = (host: Host) => Node.create({
+  name: 'hand', group: 'block', atom: true, selectable: true,
+  addAttributes: () => ({ h: { default: 260 }, paper: { default: 'ruled' } }),
+  parseHTML: () => [{ tag: 'div[data-hand]', getAttrs: e => ({ h: +(e.dataset.h ?? 260), paper: e.dataset.hand || 'ruled' }) }],
+  renderHTML: ({ node, HTMLAttributes }) => ['div', mergeAttributes(HTMLAttributes, { 'data-hand': node.attrs.paper, 'data-h': node.attrs.h, class: `hand ${node.attrs.paper}`, style: `height:${node.attrs.h}px` })],
+  renderMarkdown: () => '',
+  addCommands() { return { addHand: (a = {}) => ({ commands }) => commands.insertContent({ type: this.name, attrs: a }) } },
+  addNodeView() {
+    return ({ node, editor, getPos, HTMLAttributes }) => {
+      let now = node
+      const set = (a: Record<string, unknown>) => { const p = getPos(); if (p !== undefined) editor.view.dispatch(editor.state.tr.setNodeMarkup(p, undefined, { ...now.attrs, ...a })) }
+      const pen = h('button', { type: 'button', class: 'pen', html: `${I.pen}<span>Write here</span>`, onclick: () => host.takePen() })
+      const paper = h('button', { type: 'button', class: 'swap', title: 'Change the lines', 'aria-label': 'Change the lines', html: I.page, onclick: () => set({ paper: PAPERS[(PAPERS.indexOf(now.attrs.paper) + 1) % PAPERS.length] }) })
+      const dom = h('div', { ...HTMLAttributes, contenteditable: 'false' }, h('div', { class: 'does' }, pen, paper), grip('bottom', 'Make taller or shorter', (_dx, dy, done) => {
+        const start = +(dom.dataset.from ??= String(now.attrs.h)), tall = Math.max(96, Math.round((start + dy) / 32) * 32)
+        dom.style.height = `${tall}px`
+        if (done) { delete dom.dataset.from; set({ h: tall }) }
+      }))
+      const wear = () => { dom.className = `hand ${now.attrs.paper}`; dom.style.height = `${now.attrs.h}px` }
+      wear()
+      return { dom, update: n => { if (n.type !== now.type) return false; now = n; wear(); return true }, stopEvent: e => !!(e.target as HTMLElement).closest?.('.grip, button'), ignoreMutation: () => true }
+    }
+  },
+})
+
+export const borderStrip = (b: Border, way: number, id = freshId()) => {
+  const t = edgeTile(b), c = WAYS[way % WAYS.length].c
+  return `<svg width="100%" height="20" preserveAspectRatio="none" aria-hidden="true"><defs><pattern id="b${id}" width="${t.w / 2}" height="20" patternUnits="userSpaceOnUse"><g transform="scale(.5)">${tileSvg(t, c)}</g></pattern></defs><rect width="100%" height="20" fill="${c[0]}"/><rect width="100%" height="20" fill="url(#b${id})"/></svg>`
+}
+/** A woven border where another app would draw a line. */
+const Divider = (host: Host) => Node.create({
+  name: 'border', group: 'block', atom: true, selectable: true,
+  addAttributes: () => ({ border: { default: 'temple' }, way: { default: 0 } }),
+  parseHTML: () => [{ tag: 'div[data-border]', getAttrs: e => ({ border: e.dataset.border, way: +(e.dataset.way ?? 0) }) }, { tag: 'hr' }],
+  renderHTML: ({ node, HTMLAttributes }) => ['div', mergeAttributes(HTMLAttributes, { 'data-border': node.attrs.border, 'data-way': node.attrs.way, class: 'border' })],
+  renderMarkdown: () => '---',
+  addCommands() { return { addBorder: (a = {}) => ({ commands }) => commands.insertContent([{ type: this.name, attrs: a }, { type: 'paragraph' }]) } },
+  addNodeView() {
+    return ({ node, editor, getPos, HTMLAttributes }) => {
+      let now = node
+      const dom = h('div', { ...HTMLAttributes, class: 'border', contenteditable: 'false', title: 'Click to change the border' })
+      const wear = () => { dom.innerHTML = borderStrip(BORDERS.some(b => b.id === now.attrs.border) ? now.attrs.border : 'temple', now.attrs.way) }
+      dom.addEventListener('click', () => { if (editor.isEditable) host.borderMenu(dom, (border, way) => { const p = getPos(); if (p !== undefined) editor.view.dispatch(editor.state.tr.setNodeMarkup(p, undefined, { ...now.attrs, border, way })) }) })
+      wear()
+      return { dom, update: n => { if (n.type !== now.type) return false; now = n; wear(); return true }, ignoreMutation: () => true }
+    }
+  },
+})
+
+/** A link to another note, a PDF, or one page of it. */
+const DocLink = (host: Host) => Node.create({
+  name: 'docLink', group: 'inline', inline: true, atom: true, selectable: false,
+  addAttributes: () => ({ id: { default: null, renderHTML: () => ({}) }, page: { default: null }, label: { default: '' }, kind: { default: 'note' } }),
+  parseHTML: () => [{ tag: 'a[data-doc]', getAttrs: e => ({ id: e.dataset.doc, page: e.dataset.page || null, label: e.textContent, kind: e.dataset.kind }) }],
+  renderHTML: ({ node }) => ['a', { 'data-doc': node.attrs.id, 'data-page': node.attrs.page, 'data-kind': node.attrs.kind, class: 'doclink' }, node.attrs.label],
+  renderMarkdown: node => `[[${node.attrs?.label ?? ''}]]`,
+  addCommands() { return { addDocLink: a => ({ commands }) => commands.insertContent([{ type: this.name, attrs: a }, { type: 'text', text: ' ' }]) } },
+  addNodeView() {
+    return ({ node }) => {
+      const a = node.attrs, dom = h('a', { class: 'doclink', 'data-kind': a.kind, href: '#', html: a.kind === 'pdf' ? I.page : a.kind === 'book' ? I.library : I.notes })
+      dom.append(a.label)
+      dom.addEventListener('click', e => { e.preventDefault(); host.openDoc(a.id, a.page ?? undefined) })
+      return { dom, ignoreMutation: () => true }
+    }
+  },
+})
+
+/** Enter on an empty heading or quote returns to plain text, and ⌘↵ always starts a fresh line below. */
+const Habits = Extension.create({
+  name: 'habits',
+  addKeyboardShortcuts() {
+    return {
+      'Mod-Enter': () => {
+        const { $to } = this.editor.state.selection, end = $to.after(1)
+        return this.editor.chain().insertContentAt(end, { type: 'paragraph' }).setTextSelection(end + 1).run()
+      },
+      // Move the paragraph, list item or picture up or down.
+      'Alt-ArrowUp': () => shift(this.editor, -1), 'Alt-ArrowDown': () => shift(this.editor, 1),
+    }
+  },
+})
+function shift(e: Editor, d: -1 | 1): boolean {
+  const { state } = e, { $from } = state.selection, i = $from.index(0), j = i + d
+  if ($from.depth < 1 && !state.selection.empty) return false
+  if (j < 0 || j >= state.doc.childCount) return false
+  const at = (n: number) => { let p = 0; for (let k = 0; k < n; k++) p += state.doc.child(k).nodeSize; return p }
+  const node = state.doc.child(i), from = at(i), inside = $from.pos - from, tr = state.tr.delete(from, from + node.nodeSize)
+  const to = d < 0 ? at(j) : from + state.doc.child(j).nodeSize
+  tr.insert(to, node)
+  tr.setSelection(TextSelection.near(tr.doc.resolve(Math.min(tr.doc.content.size, to + inside))))
+  e.view.dispatch(tr.scrollIntoView())
+  return true
+}
+
+const lowlight = createLowlight(common)
+/** Everything a note can hold. */
+export function blocks(host: Host, place: (node: { type: { name: string }; attrs: Record<string, unknown> }) => string) {
+  let editor: Editor | undefined
+  const math = (block: boolean) => ({
+    onClick: (node: { attrs: Record<string, unknown> }, pos: number) => {
+      if (!editor?.isEditable) return
+      host.editMath(String(node.attrs.latex), block, next => {
+        if (next === null || !editor) return
+        const c = editor.chain().setNodeSelection(pos)
+        if (!next) c.deleteSelection().run()
+        else if (block) c.updateBlockMath({ latex: next }).focus().run()
+        else c.updateInlineMath({ latex: next }).focus().run()
+      })
+    },
+  })
+  return [
+    Extension.create({ name: 'self', onBeforeCreate() { editor = this.editor } }),
+    StarterKit.configure({ horizontalRule: false, codeBlock: false, link: { openOnClick: false, autolink: true, defaultProtocol: 'https', HTMLAttributes: { rel: 'noopener', target: '_blank' } }, dropcursor: { color: '#b0135a', width: 3 } }),
+    CodeBlockLowlight.configure({ lowlight }), TaskList, TaskItem.configure({ nested: true }), TableKit.configure({ table: { resizable: true, lastColumnResizable: false } }),
+    Highlight.configure({ multicolor: true }), TextStyle, Color, TextAlign.configure({ types: ['heading', 'paragraph'] }),
+    Details.configure({ persist: true }), DetailsSummary, DetailsContent, Mathematics.configure({ inlineOptions: math(false), blockOptions: math(true), katexOptions: { throwOnError: false } }),
+    Placeholder.configure({ placeholder: ({ node }) => place(node), includeChildren: true, showOnlyCurrent: true }),
+    UniqueID.configure({ attributeName: 'id', types: ['paragraph', 'heading', 'codeBlock', 'picture', 'hand', 'border', 'blockMath', 'details', 'table'], generateID: freshId }),
+    Markdown, Hide, Picture(host), Hand(host), Divider(host), DocLink(host), Habits,
+  ]
+}

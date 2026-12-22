@@ -1,11 +1,16 @@
 import type { Item, Prefs, SavedInk } from '../core/types'
+import type { Cover } from '../core/cloth'
 import { kv } from './kv'
 
-export type Paper = 'ruled' | 'grid' | 'dots' | 'plain' | 'black'
+export type Paper = 'ruled' | 'grid' | 'dots' | 'plain' | 'black' | 'cornell' | 'graph' | 'iso' | 'muggu' | 'planner' | 'todo' | 'khadi' | 'slate'
+/** Room added beside or below a page for notes, in the page's own units. */
+export interface Room { right?: number; below?: number; paper: Paper }
+/** A page that didn't come with the document. */
+export type Added = { file: string; page: number } | { src: string; w: number; h: number }
 export interface Meta {
   /** Web address, or `pdf:<id>` / `book:<id>` for the app's own documents. */
   id: string
-  kind: 'web' | 'pdf' | 'book'
+  kind: 'web' | 'pdf' | 'book' | 'note'
   title: string
   count: number
   updated: number
@@ -22,6 +27,25 @@ export interface Meta {
   skip?: number[]
   /** Those of them already taken out here, so putting one back is respected. */
   skipped?: number[]
+  /** Its cloth. Chosen by the title until someone picks another. */
+  cover?: Cover
+  shelf?: string
+  pinned?: boolean
+  opened?: number
+  tags?: string[]
+  /** Pages brought in from other PDFs, copies, and pictures used as pages. */
+  added?: Record<string, Added>
+  room?: Record<string, Room>
+  /** Extra quarter turns, clockwise. */
+  turned?: Record<string, number>
+  stars?: string[]
+  /** A journal entry: its day, and the feeling of it. */
+  day?: string
+  rasa?: string
+  /** Notes and pages this note links to. */
+  links?: string[]
+  /** The first words of a note, for its card. */
+  peek?: string
   /** Ids of ink already brought over from a website, so it is brought only once. */
   brought?: string[]
 }
@@ -70,7 +94,10 @@ export async function list(): Promise<Meta[]> {
 }
 export const getMeta = (id: string) => kv.get<Meta>(metaKey(id))
 export const putMeta = (m: Meta) => kv.set({ [metaKey(m.id)]: m })
-export const remove = (id: string) => kv.del([inkKey(id), metaKey(id)])
+export const wordsKey = (id: string) => `words:${id}`
+export async function remove(id: string) {
+  await kv.del([inkKey(id), metaKey(id), wordsKey(id), `note:${id}`, `past:${id}`, `snap:${id}`])
+}
 
 export const loadPrefs = () => kv.get<Partial<Prefs>>('prefs')
 let prefTimer: ReturnType<typeof setTimeout> | undefined

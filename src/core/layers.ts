@@ -104,7 +104,8 @@ export class Layer {
       const thing = at ? null : thingOf(it.anchor)
       if (thing && !thing.getClientRects().length) t = GONE
       // ...unless it was on a slide or in a frame, which may be loading something else entirely.
-      if (!at && restless(it.anchor)) t = GONE
+      // A paragraph deleted from a note takes its ink with it, and undo brings both back.
+      if (!at && (restless(it.anchor) || it.anchor.path.startsWith('[data-id'))) t = GONE
       if (at) {
         const s = it.anchor.w && at.w ? at.w / it.anchor.w : 1
         t = { s, dx: at.x - it.anchor.x * s, dy: at.y - it.anchor.y * s, clip: at.clip }
