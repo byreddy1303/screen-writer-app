@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { repairs } from '../../src/notes/diagram.ts'
 
-const best = (code: string) => { const all = repairs(code); return all.find(t => t.includes('"')) ?? all[0] }
+const best = (code: string) => { const all = repairs(code); return all.find(t => /(\[|\(|\{|\||subgraph )"/.test(t)) ?? all[0] }
 
 test('labels with brackets, signs and quotes are put in quotes, and nothing else is touched', () => {
   assert.equal(best('graph TD\n  A[Start (main)] --> B{Is n > 0?}\n  B -->|Yes (n)| C[Return [0]]'), 'graph TD\n  A["Start (main)"] --> B{"Is n #gt; 0?"}\n  B -->|"Yes (n)"| C["Return [0]"]')

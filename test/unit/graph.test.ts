@@ -17,16 +17,18 @@ function some(n: number, seed = 7, linked = 0.55): { b: Board; size: (id: string
 test('a note slide starts the shape of its slide and grows to hold what is on it', () => {
   assert.deepEqual(base, { w: 800, h: 450 }); assert.deepEqual(freshSize({ w: 595, h: 842 }), { w: 800, h: 1132 })
   const size = () => ({ w: 250, h: 100 })
-  assert.deepEqual(sheetFor(EMPTY, size, base), base)
-  assert.deepEqual(sheetFor(addCard(EMPTY, { x: 26, y: 26 }).board, size, base), base)
+  const whole = { x: 0, y: 0, ...base }; assert.deepEqual(sheetFor(EMPTY, size, base), whole)
+  assert.deepEqual(sheetFor(addCard(EMPTY, { x: 26, y: 26 }).board, size, base), whole)
   const low = sheetFor(addCard(EMPTY, { x: 26, y: 700 }).board, size, base); assert.equal(low.w, 800); assert.ok(low.h >= 826 && low.h < 860)
   assert.ok(sheetFor(addCard(EMPTY, { x: 900, y: 26 }).board, size, base).w >= 1176)
+  // Left and up as well, without losing any of what it had.
+  const up = sheetFor(addCard(EMPTY, { x: -300, y: -120 }).board, size, base); assert.ok(up.x <= -326 && up.y <= -146); assert.equal(up.x + up.w, 800); assert.equal(up.y + up.h, 450)
 })
 
 test('arranging never lays one card on another, or off the slide', () => {
   for (const way of ['auto', 'columns', 'right', 'down', 'middle'] as Way[]) for (let n = 1; n < 34; n += 4) for (const seed of [3, 11, 29]) {
     const { b, size } = some(n, seed), out = arrange(b, size, base, way), boxes = out.cards.map(c => boxOf(c, size)), sheet = sheetFor(out, size, base)
-    boxes.forEach((a, i) => { assert.ok(a.x >= EDGE - 1 && a.y >= EDGE - 1 && a.x + a.w <= sheet.w && a.y + a.h <= sheet.h, `${way} ${n}: off the slide`); for (const z of boxes.slice(i + 1)) assert.ok(!meets(a, z, 8), `${way} ${n} ${seed}: two cards touch`) })
+    boxes.forEach((a, i) => { assert.ok(a.x >= sheet.x + EDGE - 1 && a.y >= sheet.y + EDGE - 1 && a.x + a.w <= sheet.x + sheet.w - EDGE + 1 && a.y + a.h <= sheet.y + sheet.h - EDGE + 1, `${way} ${n}: off the slide`); for (const z of boxes.slice(i + 1)) assert.ok(!meets(a, z, 8), `${way} ${n} ${seed}: two cards touch`) })
     assert.equal(out.cards.length, n); assert.deepEqual(out.links, b.links)
   }
 })
@@ -41,6 +43,7 @@ test('one topic with several branches becomes a map around it', () => {
   for (let i = 0; i < 6; i++) b = addCard(b, { x: 0, y: 0 }, { id: top.card.id }).board
   const out = arrange(b, () => ({ w: 200, h: 60 }), base), c = out.cards[0]
   assert.equal(out.cards.filter(k => k.x > c.x + 200).length, 3); assert.equal(out.cards.filter(k => k.x + 200 < c.x).length, 3)
+  const s = sheetFor(out, () => ({ w: 200, h: 60 }), base); assert.ok(Math.abs(c.x + 100 - (s.x + s.w / 2)) < 21, 'and the slide grows evenly round it')
 })
 
 test('every new card finds a free place, near what it hangs from', () => {

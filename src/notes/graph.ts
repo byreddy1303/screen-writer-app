@@ -8,7 +8,8 @@ import type { JSONContent } from '@tiptap/core'
  *
  * A note slide starts out the same shape as its slide and 800 units across,
  * whatever the slide's real size, so writing is always the same size on it. It
- * grows to hold what is put there.
+ * grows whichever way things are put: right and down, and also left and up,
+ * which is why places on it can be less than nothing.
  */
 export type MarkKind = 'key' | 'formula' | 'example' | 'trap' | 'doubt' | 'pyq'
 export const MARKS: { id: MarkKind; name: string; many: string; te: string; c: string; hint: string }[] = [
@@ -29,8 +30,12 @@ export interface Card {
   mark?: MarkKind
   hue?: number
   font?: string
+  /** How tall it was when last seen, so that others can be laid out round it before it is drawn. */
+  h?: number
   /** What hangs from it is folded away. */
   fold?: boolean
+  /** Shrunk to its first line. */
+  min?: boolean
   /** A doubt that has been cleared up. */
   done?: boolean
   at: number
@@ -169,10 +174,13 @@ export function around(boxes: Box[]): Box {
   const x = Math.min(...boxes.map(b => b.x)), y = Math.min(...boxes.map(b => b.y))
   return { x, y, w: Math.max(...boxes.map(b => b.x + b.w)) - x, h: Math.max(...boxes.map(b => b.y + b.h)) - y }
 }
-/** How big the white slide has to be to hold everything, growing a little at a time and never smaller than it began. */
-export function sheetFor(b: Board, size: (id: string) => Size, base: Size): Size {
-  const gone = folded(b), a = around(b.cards.filter(c => !gone.has(c.id)).map(c => boxOf(c, size))), step = (v: number, by: number, least: number) => (v <= least ? least : least + Math.ceil((v - least) / by) * by)
-  return { w: step(a.x + a.w + EDGE, 40, base.w), h: step(a.y + a.h + EDGE, 30, base.h) }
+export const sizeIn = (b: Board) => (id: string): Size => { const c = cardOf(b, id); return { w: c?.w ?? CARD, h: c?.h ?? 44 } }
+/** How big the white slide has to be to hold everything, growing a little at a time in any direction and never smaller than it began. */
+export function sheetFor(b: Board, size: (id: string) => Size, base: Size): Box {
+  if (!b.cards.length) return { x: 0, y: 0, ...base }
+  const gone = folded(b), a = around(b.cards.filter(c => !gone.has(c.id)).map(c => boxOf(c, size))), more = (v: number, by: number) => Math.ceil(Math.max(0, v) / by) * by
+  const l = more(EDGE - a.x, 20), t = more(EDGE - a.y, 20)
+  return { x: 0 - l, y: 0 - t, w: l + base.w + more(a.x + a.w + EDGE - base.w, 20), h: t + base.h + more(a.y + a.h + EDGE - base.h, 20) }
 }
 
 /** One branch laid out by itself, from its own top left corner. */
@@ -228,8 +236,8 @@ export function arrange(b: Board, size: (id: string) => Size, base: Size, way: W
     const all = first.map(id => block(id, way!)), room = Math.max(base.w, ...all.map(k => k.w + EDGE * 2)) - EDGE
     let x = EDGE, y = EDGE, row = 0
     for (const k of all) { if (x > EDGE && x + k.w > room) { x = EDGE; y += row + APART * 1.7; row = 0 } lay(k, x, y); x += k.w + APART * 1.7; row = Math.max(row, k.h) }
-    // Alone on the slide, a map sits in the middle of it.
-    if (all.length === 1) { const k = all[0], dx = Math.max(0, (base.w - k.w) / 2 - EDGE), dy = Math.max(0, (base.h - k.h) / 2 - EDGE); for (const p of to.values()) { p.x += dx; p.y += dy } }
+    // Alone on the slide, a map sits in the middle of it, and the slide grows evenly round it.
+    if (all.length === 1) { const k = all[0], dx = (base.w - k.w) / 2 - EDGE, dy = (base.h - k.h) / 2 - EDGE; for (const p of to.values()) { p.x += dx; p.y += dy } }
   }
   return { ...b, cards: b.cards.map(c => { const p = to.get(c.id); return p ? { ...c, x: Math.round(p.x), y: Math.round(p.y) } : c }) }
 }
@@ -237,15 +245,15 @@ export function arrange(b: Board, size: (id: string) => Size, base: Size, way: W
 /** A free place for a new card: beside or below the one it hangs from, or else the first gap in reading order. */
 export function placeFor(b: Board, size: (id: string) => Size, base: Size, from: string, s: Size): { x: number; y: number } {
   const t = treeOf(b), gone = folded(b, t), boxes = b.cards.filter(c => !gone.has(c.id)).map(c => ({ id: c.id, ...boxOf(c, size) })), free = (x: number, y: number) => !boxes.some(o => meets({ x, y, ...s }, o, APART - 2))
-  const sheet = sheetFor(b, size, base), fits = (x: number, y: number) => x >= EDGE - 1 && x + s.w <= sheet.w - EDGE + 1 && y >= EDGE - 1 && free(x, y)
+  const sheet = sheetFor(b, size, base), lo = sheet.x + EDGE - 1, hi = sheet.x + sheet.w - EDGE + 1, fits = (x: number, y: number) => x >= lo && x + s.w <= hi && y >= sheet.y + EDGE - 1 && free(x, y)
   if (from !== SLIDE) {
     const at = boxes.find(o => o.id === from)!, kin = (t.kids.get(from) ?? []).map(k => boxes.find(o => o.id === k)).filter(o => !!o), right = at.x + at.w + OUT, left = at.x - s.w - OUT, last = kin.length ? kin.reduce((a, k) => (k.y + k.h > a.y + a.h ? k : a)) : null
     // On the side its other branches are, under the last of them; otherwise wherever there is room.
-    const sides = (last && last.x < at.x ? [left, right] : [right, left]).filter(x => x >= EDGE - 1 && (x + s.w <= sheet.w - EDGE + 1 || x === right))
-    for (const x of sides) for (let y = last && (last.x < at.x) === (x < at.x) ? last.y + last.h + APART : Math.max(EDGE, at.y + at.h / 2 - s.h / 2), i = 0; i < 40; i++) { if (free(x, y)) { if (x + s.w <= sheet.w - EDGE + 1 || i < 1) return { x: Math.round(x), y: Math.round(y) }; break } const hit = boxes.filter(o => meets({ x, y, ...s }, o, APART - 2)); y = Math.max(...hit.map(o => o.y + o.h)) + APART; if (y > at.y + at.h + 500) break }
+    const sides = (last && last.x < at.x ? [left, right] : [right, left]).filter(x => x >= lo && (x + s.w <= hi || x === right))
+    for (const x of sides) for (let y = last && (last.x < at.x) === (x < at.x) ? last.y + last.h + APART : Math.max(sheet.y + EDGE, at.y + at.h / 2 - s.h / 2), i = 0; i < 40; i++) { if (free(x, y)) { if (x + s.w <= hi || i < 1) return { x: Math.round(x), y: Math.round(y) }; break } const hit = boxes.filter(o => meets({ x, y, ...s }, o, APART - 2)); y = Math.max(...hit.map(o => o.y + o.h)) + APART; if (y > at.y + at.h + 500) break }
     for (let y = at.y + at.h + APART * 2; ; y += 10) if (free(at.x, y)) return { x: Math.round(at.x), y: Math.round(y) }
   }
-  const ys = [EDGE, ...boxes.map(o => o.y + o.h + APART)].sort((p, q) => p - q), xs = [EDGE, ...boxes.map(o => o.x + o.w + APART)].sort((p, q) => p - q)
+  const ys = [EDGE, sheet.y + EDGE, ...boxes.map(o => o.y + o.h + APART)].sort((p, q) => p - q), xs = [EDGE, ...boxes.map(o => o.x + o.w + APART)].sort((p, q) => p - q)
   for (const y of ys) for (const x of xs) if (fits(x, y)) return { x: Math.round(x), y: Math.round(y) }
   return { x: EDGE, y: Math.round(Math.max(EDGE, ...boxes.map(o => o.y + o.h + APART))) }
 }
