@@ -64,7 +64,7 @@ async function handle(m: ToComposer): Promise<unknown> {
       return URL.createObjectURL(await build(shots, m.spec))
     }
     case 'deck': return deck(m)
-    case 'rough': return roughPdf(m.set, m.times)
+    case 'rough': { const { pdf, ...made } = await roughPdf(m.set, m.times); return { ...made, url: URL.createObjectURL(pdf) } }
     case 'cancel': jobs.get(m.job)?.forEach(s => s.image.close()); jobs.delete(m.job); return
     case 'blob': return URL.createObjectURL(new Blob([m.text], { type: m.mime }))
     case 'free': URL.revokeObjectURL(m.url)

@@ -4,6 +4,7 @@ import { luminance } from '../core/paint'
 import { Writer, type Env } from '../core/writer'
 import { blobOf, html, picturePdf, type Placed } from '../export/compose'
 import { dated, fileName, loadPrefs, savePrefs, watchPrefs } from '../platform/library'
+import type { Pad } from '../rough/pad'
 import type { Bridge } from './bridge'
 
 declare global { interface Window { mac: Bridge; writer: Writer } }
@@ -18,8 +19,25 @@ async function picture(w: Writer, withInk: boolean): Promise<OffscreenCanvas> {
   return c
 }
 
+/** Whether clicks land on us just now. While the pens are in hand, all of them do. */
+let solid = true
+
+/* ---------- the rough sheet, over any app ---------- */
+
+let sheet: Promise<Pad> | undefined
+const bring = async () => (await import('../app/rough')).bringOut({
+  title: () => 'Kalam', view: () => mac.screenshot(), save: async (pdf, name) => mac.save(name, await bytes(pdf)), now: out => mac.rough(out),
+  how: '⌃⌥R opens and closes it over any app. In an online test use the one in Chrome, because the test may notice when you click on Kalam.',
+})
+async function rough(out?: boolean) {
+  if (!sheet) { if (out !== false) { sheet = bring(); sheet.catch(() => { sheet = undefined; mac.rough(false) }) } return }
+  const s = await sheet
+  if (out ?? s.state !== 'open') s.show(); else s.hide()
+}
+
 const env: Env = {
   kind: 'mac',
+  rough: () => void rough(), elsewhere: () => !!window.__rough?.listening,
   // Scribbles over a passing screen would make no sense tomorrow, so they last until cleared or quit.
   loadInk: async () => undefined, saveInk: async () => {}, watchInk: () => () => {},
   loadPrefs, savePrefs, watchPrefs,
@@ -56,7 +74,8 @@ const env: Env = {
     w.relight()
     if (id === 'black' && luminance(w.color ?? '#ffffff') < 0.35) w.setColor('#ffffff')
   },
-  onMode: m => mac.mode(m),
+  // The Mac lets clicks through from then on, until the pointer comes to something of ours.
+  onMode: m => { mac.mode(m); if (m === 'browse') solid = false },
   onClose: () => mac.close(),
 }
 
@@ -64,11 +83,14 @@ const env: Env = {
 await dress(); enliven()
 const w = (window.writer = new Writer(env))
 await w.start()
-mac.onShow(mode => { w.showBar(true); w.setMode(mode) })
-w.showBar(true); w.setMode('draw')
+const away = (is: boolean) => document.documentElement.classList.toggle('away', is)
+const put = () => { away(true); w.showBar(false); w.setMode('browse') }
+mac.onShow(mode => { away(false); w.showBar(true); w.setMode(mode) }); mac.onAway(put); mac.onRough(out => void rough(out))
+const out = await mac.out()
+if (out.pens || !out.rough) { w.showBar(true); w.setMode('draw') } else put()
+if (out.rough) void rough(true)
 
-// While using the app underneath, only the toolbar and covers should catch the pointer.
-let solid = true
+// While using the app underneath, only the toolbar, covers and the rough sheet should catch the pointer.
 addEventListener('mousemove', e => {
   if (w.mode === 'draw') { solid = true; return }
   const t = e.composedPath()[0], over = t instanceof Element && t !== document.body && t !== document.documentElement

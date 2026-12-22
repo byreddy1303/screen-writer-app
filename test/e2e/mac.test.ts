@@ -74,7 +74,7 @@ test('the Go menu has every place, under the keys the side shows', async () => {
   assert.equal(await page.locator('.head h1').textContent(), 'Cultureసంస్కృతి')
 })
 test('the Telugu calendar prints in its own letters, twelve pages of it', async () => {
-  await page.keyboard.press('Control+2'); await pause(900)
+  await page.keyboard.press('Control+3'); await pause(900)
   await page.locator('#view').getByRole('button', { name: 'More', exact: true }).click(); await page.getByRole('menuitem', { name: /Make a 2027/ }).click()
   await page.locator('.tab.on', { hasText: 'Telugu calendar 2027' }).waitFor({ timeout: 40000 }); await pause(1200)
   const f = await inner(page); assert.equal(await f.locator('#total').textContent(), '/ 12')
@@ -110,4 +110,48 @@ test('the overlay covers the display, floats above everything, and takes ink', a
 test('Escape hands the pointer to the app underneath; the ink stays', async () => {
   await over.keyboard.press('Escape'); await pause(150)
   assert.equal(await over.evaluate(() => window.writer.mode), 'browse'); assert.equal(await items(), 1)
+})
+
+/* ---------- the rough sheet ---------- */
+
+const overlayNow = () => app.evaluate(({ BrowserWindow }) => { const o = BrowserWindow.getAllWindows().find(x => x.webContents.getURL().includes('overlay')); return { seen: !!o?.isVisible(), focused: !!o?.isFocused() } })
+/** Choose something from the menu bar, or a shortcut's own line in it. */
+const pickView = (label: string) => app.evaluate(({ Menu }, l) => Menu.getApplicationMenu()!.items.find(i => i.label === 'View')!.submenu!.items.find(i => i.label === l)!.click(), label)
+const sheetIn = <T>(p: Page, what: string): Promise<T> => p.evaluate(`(() => { const s = window.__rough, l = s?.board?.doc.items ?? []; return ${what} })()`) as Promise<T>
+
+test('the rough sheet stays when the pens are put away, and takes the screen away with it when it goes', async () => {
+  await over.getByRole('button', { name: 'Fountain pen' }).click(); await pause(150); assert.equal(await over.evaluate(() => window.writer.mode), 'draw')
+  await over.keyboard.press('r'); await over.locator('.pad').waitFor({ timeout: 6000 }); await pause(300)
+  const b = (await over.locator('.pad .board').boundingBox())!, n = await items()
+  await stroke(over, wave(b.x + 40, b.y + 60, 140, 9)); assert.equal(await sheetIn(over, 'l.length'), 1); assert.equal(await items(), n, 'nothing on the screen itself')
+  await over.screenshot({ path: `${OUT}/rough-overlay.png` })
+  // Put the pens away, as their own cross does.
+  await over.evaluate(() => (window as unknown as { mac: { close(): void } }).mac.close()); await pause(400)
+  assert.equal((await overlayNow()).seen, true); assert.equal(await over.locator('.pad').isVisible(), true)
+  assert.equal(await over.getByRole('toolbar', { name: 'Screen Writer tools' }).isVisible(), false); assert.equal(await over.evaluate(() => window.writer.mode), 'browse')
+  await stroke(over, wave(b.x + 40, b.y + 110, 140, 9)); assert.equal(await sheetIn(over, 'l.length'), 2)
+  await over.locator('.pad [aria-label="Put it away"]').click(); await pause(400); assert.equal((await overlayNow()).seen, false, 'and nothing is left over the other apps')
+})
+test('over other apps by itself, it lets everything else through', async () => {
+  const solid: boolean[] = []
+  await app.evaluate(({ ipcMain }) => { const g = globalThis as unknown as { solid: boolean[] }; g.solid = []; ipcMain.on('solid', (_e, s: boolean) => g.solid.push(s)) })
+  await pickView('Rough Sheet over Other Apps'); await over.locator('.pad').waitFor(); await pause(300); assert.equal((await overlayNow()).seen, true)
+  assert.equal(await over.getByRole('toolbar', { name: 'Screen Writer tools' }).isVisible(), false); assert.equal(await sheetIn(over, 'l.length'), 2, 'with what was on it')
+  const b = (await over.locator('.pad .board').boundingBox())!
+  await over.mouse.move(60, 200); await pause(60); await over.mouse.move(b.x + 50, b.y + 50); await pause(60); await over.mouse.move(60, 210); await pause(120)
+  solid.push(...(await app.evaluate(() => (globalThis as unknown as { solid: boolean[] }).solid)))
+  assert.deepEqual(solid.slice(-2), [true, false], 'presses are ours on the sheet, and the app’s beside it')
+  // The pens can join it, and leave it again. The same line in the menu puts it away.
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find(x => x.webContents.getURL().includes('app.html'))!.webContents.executeJavaScript('kalam.overlay()')); await over.getByRole('toolbar', { name: 'Screen Writer tools' }).waitFor(); await pause(300)
+  assert.equal(await over.locator('.pad').isVisible(), true); await over.evaluate(() => (window as unknown as { mac: { close(): void } }).mac.close()); await pause(300)
+  await pickView('Rough Sheet over Other Apps'); await pause(300); assert.equal((await overlayNow()).seen, false)
+})
+test('in the window it comes from the menu too, and takes in a figure from what is open', async () => {
+  await pickView('Rough Sheet'); await page.locator('.pad').waitFor({ timeout: 6000 }); await pause(500)
+  assert.equal(await sheetIn(page, 'l.length'), 2, 'the same sheets as over the other apps')
+  await page.locator('.pad [aria-label="Copy a figure from the page"]').click(); await pause(200)
+  await page.mouse.move(300, 200); await page.mouse.down(); await page.mouse.move(420, 300, { steps: 4 }); await page.mouse.up(); await pause(900)
+  assert.deepEqual(await sheetIn(page, 'l.slice(-1).map(i => [i.type, Math.round(i.w), Math.round(i.h)])'), [['image', 120, 100]])
+  await page.screenshot({ path: `${OUT}/rough-window.png` })
+  await pickView('Rough Sheet'); await pause(300); assert.equal(await page.locator('.pad').isVisible(), false)
 })

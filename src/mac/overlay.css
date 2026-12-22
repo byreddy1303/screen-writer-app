@@ -1,2 +1,5 @@
 @import "../app/fonts.css";
 #flourish { position: fixed; inset: 0; z-index: 2147483647; pointer-events: none; overflow: hidden }
+/* Only the rough sheet is out. The pens' tray, their ink and their boards wait until they are wanted. */
+html.away [data-screen-writer]:not([data-screen-writer="rough"]) { visibility: hidden !important }
+html.away body { background: transparent !important }

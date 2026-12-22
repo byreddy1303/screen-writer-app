@@ -12,6 +12,7 @@ import { boxFor, coverOf, dateOf, dayId, dayOf, entries, everything, isSafe, new
 import { ask, dress, give, h, $, iconButton, LOOK, menu, pageFor, sure, toast, wear, type Choice, type Look } from './ui'
 import { Vault } from './vault'
 import { dressIn, edge, ROOMS } from '../core/woven'
+import type { Pad } from '../rough/pad'
 
 export const NAME = 'Kalam'
 /** Set when the app is built. */
@@ -42,6 +43,22 @@ async function openTab(href: string) {
   if (!isSafe(id)) await getMeta(id).then(m => { if (m) { t.title = m.title; return putMeta({ ...m, opened: Date.now() }) } })
   frame.src = href; stage.append(frame); show(t); loom(true); setTimeout(() => loom(false), 5000)
 }
+/* ---------- the rough sheet ---------- */
+
+let sheet: Pad | undefined, bringing = false, flipped = 0
+/** Out over everything in this window, or away again. It is only loaded when it is first asked for. */
+async function rough() {
+  // Its key can reach us twice: from the page, and from the menu.
+  if (bringing || performance.now() - flipped < 150) return
+  flipped = performance.now()
+  if (sheet?.alive) return sheet.flip()
+  bringing = true
+  try {
+    const { bringOut } = await import('./rough')
+    sheet = await bringOut({ title: () => on?.title || `Rough work, ${new Date().toLocaleDateString(undefined, { day: 'numeric', month: 'long' })}`, view: native.view, save: give, how: '⌥R opens and closes it anywhere in Kalam. ⌃⌥R does so over any other app.' })
+  } catch (e) { console.warn(e); toast('The rough sheet couldn’t be opened. Try again.') } finally { bringing = false }
+}
+
 /** A border weaves itself across the top while something opens. */
 function loom(on: boolean) { const l = $('loom'); l.classList.toggle('done', !on && l.classList.contains('on')); l.classList.toggle('on', on); if (!on) setTimeout(() => l.classList.remove('done'), 500) }
 /** Change a document's details. If it's open, its own page does it, so that neither undoes the other's work. */
@@ -106,7 +123,7 @@ function drawSide() {
     item('library', 'Library', { at: 'library' }, '⌘1', 'గ్రంథాలయం'), item('recall', 'Revise', { at: 'revise' }, '⌘2', 'పునశ్చరణ'), item('calendar', 'Calendar', { at: 'calendar' }, '⌘3', 'పంచాంగం'), item('journal', 'Journal', { at: 'journal' }, '⌘4', 'దినచర్య'), item('tijori', vault.open ? 'Tijori, open' : 'Tijori', { at: 'tijori' }, '⌘5', 'తిజోరీ'), item('guide', 'Culture', { at: 'guide' }, '⌘6', 'సంస్కృతి'),
     h('div', { class: 'heading' }, h('span', {}, 'Shelves '), iconButton('plus', 'New shelf', () => void newShelf())),
     h('div', { class: 'shelves' }, ...shelves.map(shelf), ...(shelves.length ? [] : [h('p', {}, 'Make a shelf for each subject, then drag things onto it.')])),
-    h('div', { class: 'foot' }, moonToday, h('button', { type: 'button', class: 'go', title: 'Write on top of any app  ⌃⌥W', onclick: () => native.overlay(), html: `${I.screen}<span>Write on screen</span>` }), item('gear', 'Settings', { at: 'settings' }, '⌘,', 'అమరికలు')))
+    h('div', { class: 'foot' }, moonToday, h('button', { type: 'button', class: 'go', title: 'For sums, floating over whatever is open  ⌥R', onclick: () => void rough(), html: `${I.rough}<span>Rough sheet</span>` }), h('button', { type: 'button', class: 'go', title: 'Write on top of any app  ⌃⌥W', onclick: () => native.overlay(), html: `${I.screen}<span>Write on screen</span>` }), item('gear', 'Settings', { at: 'settings' }, '⌘,', 'అమరికలు')))
 }
 /** Tonight's Moon and today's Telugu date, always in sight. */
 const moonToday = h('button', { type: 'button', class: 'go tonight', title: 'Open the calendar at today', onclick: () => void go({ at: 'calendar' }, false, dayOf()) })
@@ -415,7 +432,7 @@ async function settings() {
       act('Safety copies', 'Kalam also keeps the last three full copies by itself.', 'Show them', () => native.showCopies()),
       act('Bring a copy in', 'From another Mac, or from Screen Writer in Chrome. Nothing you have is replaced.', 'Choose a file', () => void choosePdf())),
     group('Chrome', h('p', {}, 'Screen Writer in Chrome writes on any web page. To bring its notebooks and PDFs here, open its library, choose “Save a full copy”, then bring that file in above.')),
-    group('Keys', h('dl', { class: 'keys' }, ...([['⌘N', 'New note'], ['⇧⌘N', 'New notebook'], ['⌘O', 'Open a PDF'], ['⌘J', 'Today’s journal'], ['⌘2', 'Revise'], ['⌘3', 'Calendar'], ['⌘6', 'Culture'], ['⌘F', 'Search'], ['⌘L', 'Lock Tijori'], ['⌘W', 'Close this tab'], ['⌃⇥', 'Next tab'], ['⌘\\', 'Hide the side'], ['⌘E', 'Pen in a note'], ['⌃⌥W', 'Write on the screen, from any app']]).flatMap(([k, v]) => [h('dt', {}, h('kbd', {}, k)), h('dd', {}, v)]))),
+    group('Keys', h('dl', { class: 'keys' }, ...([['⌘N', 'New note'], ['⇧⌘N', 'New notebook'], ['⌘O', 'Open a PDF'], ['⌘J', 'Today’s journal'], ['⌘2', 'Revise'], ['⌘3', 'Calendar'], ['⌘6', 'Culture'], ['⌘F', 'Search'], ['⌘L', 'Lock Tijori'], ['⌘W', 'Close this tab'], ['⌃⇥', 'Next tab'], ['⌘\\', 'Hide the side'], ['⌘E', 'Pen in a note'], ['⌃⌥W', 'Write on the screen, from any app'], ['⌥R', 'Rough sheet'], ['⌃⌥R', 'Rough sheet over any app']]).flatMap(([k, v]) => [h('dt', {}, h('kbd', {}, k)), h('dd', {}, v)]))),
     group('About', act(`${NAME} ${VERSION}`, 'Everything stays on this Mac. No account, no server, no tracking.', 'Show licences', async () => {
       const text = await (await fetch('licences.txt')).text(), d = h('dialog', { class: 'licences' }, h('h2', {}, 'Built with'), h('p', {}, 'The fonts, libraries and map in this app, and the terms their makers share them on.'), h('pre', { tabindex: '0' }, text), h('div', { class: 'row' }, h('button', { type: 'button', class: 'act', onclick: () => d.close() }, 'Close')))
       d.addEventListener('close', () => d.remove()); document.body.append(d); d.showModal()
@@ -468,6 +485,8 @@ async function weave() {
 function keys(e: KeyboardEvent) {
   const k = e.key.toLowerCase(), mod = e.metaKey || (e.ctrlKey && !/mac/i.test(navigator.platform))
   if (e.ctrlKey && k === 'tab') { e.preventDefault(); if (tabs.length) { const i = on ? tabs.indexOf(on) : -1; show(tabs[(i + (e.shiftKey ? tabs.length - 1 : 1) + tabs.length) % tabs.length]) } return }
+  // By its place on the keyboard, because with Option held the letter is another one.
+  if (e.altKey && !mod && !e.ctrlKey && !e.shiftKey && e.code === 'KeyR') { e.preventDefault(); e.stopPropagation(); if (!e.repeat) void rough(); return }
   if (!mod || e.altKey) return
   const does: Record<string, () => void> = {
     n: () => (e.shiftKey ? bookDialog() : void addNote()), o: () => void choosePdf(), j: () => openTab(pageFor(dayId(dayOf()))), w: () => { if (on) void closeTab(on); else window.close() }, ',': () => void go({ at: 'settings' }), '1': () => void go({ at: 'library' }), '2': () => void go({ at: 'revise' }), '3': () => void go({ at: 'calendar' }), '4': () => void go({ at: 'journal' }), '5': () => void go({ at: 'tijori' }), '6': () => void go({ at: 'guide' }), '\\': () => document.body.classList.toggle('bare'),
@@ -479,6 +498,13 @@ let stirred = Date.now()
 /** Pages in tabs are windows of their own, so each has to be told to pass these on. */
 function listen(w: Window) {
   w.addEventListener('keydown', keys)
+  if (w !== window) {
+    // The rough sheet floats over the tabs, and has the keys while the pointer is on it.
+    for (const t of ['keydown', 'keyup'] as const) w.addEventListener(t, e => sheet?.hear(e), true)
+    const mine = (e: Event) => !(e.target as Element).closest?.('[data-screen-writer=rough]')
+    w.addEventListener('pointerdown', e => { if (mine(e)) sheet?.left() }, true)
+    w.addEventListener('pointermove', e => { if (mine(e) && sheet?.release()) w.focus() }, { capture: true, passive: true })
+  }
   for (const t of ['pointerdown', 'pointermove', 'keydown', 'wheel']) w.addEventListener(t, () => { stirred = Date.now() }, { passive: true, capture: true })
   w.addEventListener('dragover', dragging); w.addEventListener('drop', dropped)
 }
@@ -496,6 +522,7 @@ addEventListener('message', e => {
   else if (what === 'calendar') void go({ at: 'calendar' }, false, arg)
   else if (what === 'unsaved' && t) { if (arg) unsaved.add(t.id); else unsaved.delete(t.id); native.unsaved(unsaved.size > 0); glow() }
   else if (what === 'gone' && t) void closeTab(t, true).then(refresh)
+  else if (what === 'rough') void rough()
   else if (what === 'home') void go(place.at === 'library' ? place : { at: 'library' })
   else if (what === 'lock') void lock()
   else if (what === 'focus') document.body.classList.toggle('focus', !!arg)
@@ -528,7 +555,7 @@ async function main() {
       const m = await newNote({ title: `Screen, ${new Date().toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}` }), box = boxFor(m.id), src = await box.addFile(new Blob([arg as BlobPart], { type: 'image/png' }))
       await box.save(m, { doc: { type: 'doc', content: [{ type: 'picture', attrs: { src } }, { type: 'paragraph' }] }, items: [] }, m.title)
       openTab(pageFor(m.id))
-    } else if (what === 'do') ({ note: () => void addNote(), book: bookDialog, open: () => void choosePdf(), today: () => openTab(pageFor(dayId(dayOf()))), close: () => { if (on) void closeTab(on) }, library: () => void go({ at: 'library' }), revise: () => void go({ at: 'revise' }), calendar: () => void go({ at: 'calendar' }), journal: () => void go({ at: 'journal' }), tijori: () => void go({ at: 'tijori' }), guide: () => void go({ at: 'guide' }), settings: () => void go({ at: 'settings' }), lock: () => void lock() } as Record<string, () => void>)[arg as string]?.()
+    } else if (what === 'do') ({ rough: () => void rough(), note: () => void addNote(), book: bookDialog, open: () => void choosePdf(), today: () => openTab(pageFor(dayId(dayOf()))), close: () => { if (on) void closeTab(on) }, library: () => void go({ at: 'library' }), revise: () => void go({ at: 'revise' }), calendar: () => void go({ at: 'calendar' }), journal: () => void go({ at: 'journal' }), tijori: () => void go({ at: 'tijori' }), guide: () => void go({ at: 'guide' }), settings: () => void go({ at: 'settings' }), lock: () => void lock() } as Record<string, () => void>)[arg as string]?.()
   })
   const start = new URLSearchParams(location.search).get('open')
   if (start) openTab(start)

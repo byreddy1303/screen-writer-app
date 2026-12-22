@@ -126,7 +126,7 @@ export class Toolbar {
       group(
         this.button('undo', 'Undo', '⌘Z', ICON.undo, () => w.undo()),
         this.button('redo', 'Redo', '⇧⌘Z', ICON.redo, () => w.redo())),
-      ...(w.env.rough ? [keep(group(this.button('rough', 'Rough sheet', 'R', ICON.rough, () => w.env.rough!())))] : []),
+      ...(w.env.rough && !w.env.roughNearby ? [keep(group(this.button('rough', 'Rough sheet', 'R', ICON.rough, () => w.env.rough!())))] : []),
       group(
         this.button('save', 'Save a copy', undefined, ICON.save, () => this.toggle('save', this.btn.get('save')!)),
         this.button('more', 'More', undefined, ICON.more, () => this.toggle('more', this.btn.get('more')!))),

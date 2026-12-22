@@ -7,12 +7,14 @@ import { basename, join, normalize, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
 const NAME = 'Kalam', ROOT = join(__dirname, 'app'), HOME = 'app://screen-writer/'
-const TOGGLE = 'Control+Alt+W', SWITCH = 'Control+Alt+Q'
+const TOGGLE = 'Control+Alt+W', SWITCH = 'Control+Alt+Q', ROUGH = 'Control+Alt+R'
 const isMac = process.platform === 'darwin'
 type Mode = 'draw' | 'browse'
 
 let overlay: BrowserWindow | null = null, display: Display | null = null, tray: Tray | null = null, main: BrowserWindow | null = null
 let mode: Mode = 'draw', ready = false
+/** What is out over the other apps. */
+let pens = false, rough = false
 /** Things asked for before the window could hear them, such as a PDF opened from Finder. */
 const waiting: [string, unknown][] = []
 
@@ -117,7 +119,7 @@ function makeOverlay() {
   if (isMac) w.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true })
   guard(w)
   void w.loadURL(HOME + 'overlay.html')
-  w.on('closed', () => { overlay = null })
+  w.on('closed', () => { overlay = null; pens = rough = false })
   return w
 }
 
@@ -131,22 +133,41 @@ function applyMode(m: Mode) {
   // Clicks pass through to the app underneath, but we still hear movement, to notice the toolbar.
   overlay.setIgnoreMouseEvents(m === 'browse', { forward: true })
   if (m === 'draw') overlay.focus()
-  else overlay.blur()
+  else if (pens || overlay.isFocused()) overlay.blur()
   menu()
 }
 
-function show(m: Mode = 'draw') {
-  display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint())
+/** Put the glass over the display the pointer is on, then do this. */
+function over(then: () => void) {
+  // With the rough sheet out already, the pens come to it, and it doesn't jump away to another display.
+  if (!overlay?.isVisible()) display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint())
   const fresh = !overlay
   overlay ??= makeOverlay()
   place()
-  const go = () => { overlay?.show(); place(); applyMode(m); overlay?.webContents.send('show', m) }
+  // For the rough sheet alone, the app underneath keeps the keyboard.
+  const go = () => { if (pens) overlay?.show(); else overlay?.showInactive(); place(); then() }
   if (fresh) overlay.once('ready-to-show', go)
   else go()
 }
-const hide = () => { overlay?.hide(); menu() }
-const toggle = () => (overlay?.isVisible() ? hide() : show())
-const swap = () => (overlay?.isVisible() ? show(mode === 'draw' ? 'browse' : 'draw') : show())
+function show(m: Mode = 'draw') {
+  if (!rough) display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint())
+  pens = true
+  over(() => { applyMode(m); overlay?.webContents.send('show', m) })
+}
+/** Put the pens away. If the rough sheet is out, it stays where it is. */
+function hide() {
+  pens = false
+  if (rough && overlay) { overlay.webContents.send('away'); applyMode('browse') }
+  else { overlay?.hide(); menu() }
+}
+const toggle = () => (pens && overlay?.isVisible() ? hide() : show())
+const swap = () => (pens && overlay?.isVisible() ? show(mode === 'draw' ? 'browse' : 'draw') : show())
+/** The rough sheet over whatever app is in front, with or without the pens. */
+function roughOver(out = !(rough && overlay?.isVisible())) {
+  rough = out
+  if (out) over(() => { if (!pens) applyMode('browse'); overlay?.webContents.send('rough', true); menu() })
+  else { overlay?.webContents.send('rough', false); if (!pens) overlay?.hide(); menu() }
+}
 
 /* ---------- saving ---------- */
 
@@ -234,6 +255,10 @@ function wire() {
   hear('mode', (m: Mode) => { if (m === 'draw' || m === 'browse') applyMode(m) })
   hear('solid', (s: boolean) => { if (mode === 'browse') overlay?.setIgnoreMouseEvents(!s, { forward: true }) })
   hear('close', hide)
+  answer('out', () => ({ pens, rough, mode }))
+  // Put away with its own button, or brought out with the one among the pens.
+  hear('rough', (out: boolean) => { rough = !!out; if (!rough && !pens) overlay?.hide(); menu() })
+  answer('view', async () => { if (!main) throw new Error('The window is closed.'); return (await main.webContents.capturePage()).toPNG() })
   hear('open', (what: string) => { hide(); if (/^\w+$/.test(what)) ask(what) })
   hear('keep', (png: Uint8Array) => { hide(); openMain(['picture', png]) })
   hear('overlay', () => show())
@@ -259,17 +284,18 @@ function wire() {
     item.setSavePath(p)
   })
   screen.on('display-metrics-changed', (_e, d) => { if (d.id === display?.id) { display = d; place() } })
-  screen.on('display-removed', (_e, d) => { if (d.id === display?.id) hide() })
+  screen.on('display-removed', (_e, d) => { if (d.id === display?.id) { display = screen.getPrimaryDisplay(); place(); hide() } })
   for (const t of ['suspend', 'lock-screen'] as const) powerMonitor.on(t as 'suspend', () => main?.webContents.send('kalam', 'sleep'))
 }
 
 /* ---------- menus ---------- */
 
 function menu() {
-  const on = !!overlay?.isVisible()
+  const on = pens && !!overlay?.isVisible()
   tray?.setContextMenu(Menu.buildFromTemplate([
     { label: on ? 'Put the pens away' : 'Write on the screen', accelerator: TOGGLE, click: toggle },
     { label: mode === 'draw' ? 'Use the app underneath' : 'Pick the pen back up', accelerator: SWITCH, enabled: on, click: swap },
+    { label: rough && overlay?.isVisible() ? 'Put the rough sheet away' : 'Rough sheet over any app', accelerator: ROUGH, click: () => roughOver() },
     { type: 'separator' },
     { label: `Open ${NAME}`, click: () => openMain() }, { label: 'New note', click: () => ask('note') }, { label: 'Today’s journal', click: () => ask('today') },
     { type: 'separator' },
@@ -284,7 +310,7 @@ function bar() {
     { label: 'File', submenu: [act('New Note', 'note', 'CommandOrControl+N'), act('New Notebook…', 'book', 'CommandOrControl+Shift+N'), act('Today’s Journal', 'today', 'CommandOrControl+J'), line, act('Open PDF…', 'open', 'CommandOrControl+O'), line, act('Close Tab', 'close', 'CommandOrControl+W'), ...(isMac ? [] : [line, { role: 'quit' } as MenuItemConstructorOptions])] },
     { role: 'editMenu' },
     { label: 'Go', submenu: [act('Library', 'library', 'CommandOrControl+1'), act('Revise', 'revise', 'CommandOrControl+2'), act('Calendar', 'calendar', 'CommandOrControl+3'), act('Journal', 'journal', 'CommandOrControl+4'), act('Tijori', 'tijori', 'CommandOrControl+5'), act('Culture', 'guide', 'CommandOrControl+6'), line, act('Lock Tijori', 'lock', 'CommandOrControl+L'), line, { label: 'Write on the Screen', accelerator: TOGGLE, registerAccelerator: false, click: toggle }] },
-    { label: 'View', submenu: [{ role: 'resetZoom' }, { role: 'zoomIn' }, { role: 'zoomOut' }, line, { role: 'togglefullscreen' }, ...(app.isPackaged ? [] : [line, { role: 'reload' }, { role: 'toggleDevTools' }] as MenuItemConstructorOptions[])] },
+    { label: 'View', submenu: [act('Rough Sheet', 'rough', 'Alt+R'), { label: 'Rough Sheet over Other Apps', accelerator: ROUGH, click: () => roughOver() }, line, { role: 'resetZoom' }, { role: 'zoomIn' }, { role: 'zoomOut' }, line, { role: 'togglefullscreen' }, ...(app.isPackaged ? [] : [line, { role: 'reload' }, { role: 'toggleDevTools' }] as MenuItemConstructorOptions[])] },
     { role: 'windowMenu' },
   ]))
 }
@@ -303,7 +329,7 @@ else {
     tray = new Tray(nativeImage.createFromPath(join(ROOT, 'icons/menuTemplate.png')))
     tray.setToolTip(NAME)
     menu()
-    const taken = ([[TOGGLE, toggle], [SWITCH, swap]] as const).filter(([k, f]) => !globalShortcut.register(k, f)).map(([k]) => k)
+    const taken = ([[TOGGLE, toggle], [SWITCH, swap], [ROUGH, () => roughOver()]] as const).filter(([k, f]) => !globalShortcut.register(k, f)).map(([k]) => k)
     if (taken.length) console.warn(`${taken.join(' and ')} belong to another app, so writing on the screen starts from the menu bar.`)
     if (!process.env.KALAM_QUIET) openMain()
   })

@@ -631,7 +631,8 @@ const env: Env = {
   },
   menu: APP ? [{ id: 'cloth', label: 'Rename' }] : [{ id: 'home', label: 'Library' }, { id: 'notebook', label: 'New notebook' }],
   run: id => { if (APP) $('title').focus(); else location.href = id === 'home' ? 'home.html' : 'sheet.html?new=ruled' },
-  ...(!APP && { rough: summon, elsewhere: () => !!(window as { __rough?: { listening: boolean } }).__rough?.listening }),
+  // In the app it floats over the whole window, so it is the window around this tab that has it.
+  rough: APP ? () => tell('rough') : summon, roughNearby: APP, elsewhere: () => !!((APP ? parent : window) as { __rough?: { listening: boolean } }).__rough?.listening,
   picture: async () => {
     const f = await pick('image/*')
     if (f) await putPicture(f)

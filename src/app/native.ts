@@ -23,6 +23,8 @@ export interface Native {
   canRead?: boolean
   readWords(pictures: Uint8Array[]): Promise<Line[][]>
   overlay(): void
+  /** A picture of this window, as PNG bytes. */
+  view(): Promise<Uint8Array>
   /** Put a full copy beside the app's own files. */
   keepCopy(bytes: Uint8Array): Promise<void>
   showCopies(): void
@@ -36,7 +38,7 @@ export interface Native {
 }
 const none: Native = {
   touchReady: async () => false, keepKey: async () => false, takeKey: async () => null, dropKey: async () => {}, shield() {},
-  pageTitle: async () => null, peek: async () => null, grab: async () => null, canPrint: false, printPdf: async () => { throw new Error('Saving as PDF works in the Mac app.') }, readWords: async () => [], overlay() {}, keepCopy: async () => {}, showCopies() {}, pick: async () => null, unsaved() {}, settled() {}, on() {},
+  pageTitle: async () => null, peek: async () => null, grab: async () => null, canPrint: false, printPdf: async () => { throw new Error('Saving as PDF works in the Mac app.') }, readWords: async () => [], overlay() {}, view: async () => { throw new Error('Pictures of the window are taken in the Mac app.') }, keepCopy: async () => {}, showCopies() {}, pick: async () => null, unsaved() {}, settled() {}, on() {},
 }
 // Pages in tabs reach the Mac through the window around them.
 export const native: Native = (globalThis as { kalam?: Native }).kalam ?? (parent as unknown as { kalam?: Native }).kalam ?? none

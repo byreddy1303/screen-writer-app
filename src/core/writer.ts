@@ -48,6 +48,8 @@ export interface Env {
   picture?(): void
   /** Bring out the rough sheet, or put it away. */
   rough?(): void
+  /** There is a button for it nearby already, so the tray, which is short of room here, goes without. */
+  roughNearby?: boolean
   /** Keys are meant for the rough sheet just now, because the pointer is on it. */
   elsewhere?(): boolean
   /** Leaves out ink that belongs to something not on show, such as a removed page. */

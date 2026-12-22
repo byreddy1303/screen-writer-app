@@ -148,6 +148,7 @@ const env: Env = {
   exports: [{ id: 'pdf', label: 'PDF' }, { id: 'html', label: 'Web page' }], export: async k => { await out(k); return 'Saved in Downloads.' }, menu: [], run: () => {},
   night: () => document.documentElement.classList.contains('night'),
   onMode: m => { if (m === 'browse' && penning()) { pen(false); e.commands.focus() } }, onClose: () => pen(false),
+  rough: () => tell('rough'), roughNearby: true, elsewhere: () => !!(parent as { __rough?: { listening: boolean } }).__rough?.listening,
 }
 
 /* ---------- the top bar ---------- */

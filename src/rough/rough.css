@@ -3,6 +3,8 @@
   --tray: #fdfefc; --well: #e3eae4; --lift: #fff; --text: #1b2142; --dim: #59617d; --rule: #cbd6ce; --key: #b0135a;
   font: 500 13px/1.35 "Avenir Next", "Segoe UI", system-ui, sans-serif; color: var(--text); -webkit-font-smoothing: antialiased; user-select: none; -webkit-user-select: none; pointer-events: auto; touch-action: none;
 }
+/* In Kalam the top of the window moves it. Not where the sheet lies over it. */
+.pad, .calc, .pill, .pop, .veil { -webkit-app-region: no-drag }
 .pad.dark, .calc.dark, .pill.dark { --tray: #252b45; --well: #171c31; --lift: #3a4266; --text: #ece9e2; --dim: #a3a9c0; --rule: #3a4266; --key: #ff7db4 }
 
 .pad { position: fixed; display: flex; flex-direction: column; border-radius: 6px 6px 14px 14px; box-shadow: 0 0 0 1px rgb(23 33 58 / .2), 0 14px 44px -10px rgb(23 33 58 / .5); transition: opacity .12s }

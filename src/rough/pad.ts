@@ -8,9 +8,9 @@ import css from '../core/style.css'
 import type { Item, Rect } from '../core/types'
 import { mergePrefs } from '../core/types'
 import { dressIn } from '../core/woven'
-import { ask, type ToPage } from '../ext/messages'
 import { kv } from '../platform/kv'
 import { loadPrefs } from '../platform/library'
+import type { Around } from './around'
 import { Board, uid, type Paper, type Style, type Tool } from './board'
 import { CalcView, type CalcPlace } from './calcview'
 import { drag, h, ICONS } from './dom'
@@ -108,11 +108,13 @@ export class Pad {
   private prefTimer = 0
   private trouble = false
 
+  constructor(private around: Around) {}
+
   /** The window it is in now: another page's when that fills the screen. */
   private get win(): Window { return this.ui.host.ownerDocument.defaultView ?? window }
 
   async start(): Promise<void> {
-    const [mine, theirs, was] = await Promise.all([kv.get<Partial<Prefs>>('rough:prefs'), loadPrefs(), ask<{ set?: string } | null>({ type: 'roughHello' }).catch(() => null)])
+    const [mine, theirs, was] = await Promise.all([kv.get<Partial<Prefs>>('rough:prefs'), loadPrefs(), this.around.was()])
     for (const [k, v] of Object.entries(mine ?? {})) {
       const base = USUAL[k as keyof Prefs]
       if (typeof base !== typeof v || Array.isArray(base) !== Array.isArray(v)) continue
@@ -125,14 +127,14 @@ export class Pad {
       Object.assign(this.prefs, { pen, size: clamp(size, 1, 12), color: luminance(color) > 0.6 ? '#14181f' : color, own: true })
       if (!this.prefs.inks.includes(this.prefs.color)) this.prefs.inks = [...this.prefs.inks.slice(0, 4), this.prefs.color]
     }
-    this.dark = feel.theme === 'dark' || (feel.theme === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches)
+    this.dark = this.around.dark?.() ?? (feel.theme === 'dark' || (feel.theme === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches))
     setPictures(picture)
     this.board = new Board(this.prefs, { pressure: feel.pressure, touch: feel.touch, smooth: feel.smooth }, {
       change: () => this.renderSoon(),
       press: () => { this.mine = this.over = true; this.shutPop(); this.hideTip(); if (!this.prefs.seen) this.keep({ seen: true }); this.hint.hidden = true },
       say: (m, undo) => this.say(m, undo ? { label: 'Undo', run: () => this.board.doc.undo() } : undefined),
       mayType: () => {
-        if (this.win.document.activeElement?.localName !== 'iframe') return true
+        if (!this.around.test || this.win.document.activeElement?.localName !== 'iframe') return true
         this.say('Typing here would take the keyboard from the test, and some tests count that as leaving. Write with the pen, or click the page outside the test first.', undefined, 7000)
         return false
       },
@@ -150,9 +152,9 @@ export class Pad {
 
   /** Take up the sheets this tab was using, or those just used on this site, or start new ones. */
   private async choose(id?: string) {
-    const site = location.host || 'this computer', now = Date.now()
+    const { site, title } = this.around.place(), now = Date.now()
     const set = id ? await loadSet(id) : (await allSets()).find(s => s.site === site && now - s.updated < 30 * 60e3)
-    this.take(set ?? { id: id ?? uid(), site, title: document.title.trim() || site, made: now, updated: now, sheets: [] })
+    this.take(set ?? { id: id ?? uid(), site, title, made: now, updated: now, sheets: [] })
     this.born = performance.now()
     const found = this.prefs.follow ? await Promise.race([this.find(), new Promise<null>(r => setTimeout(() => r(null), 400))]) : null
     if (found) { this.last = found; await this.openFor(found) } else await this.open(this.set.sheets.find(s => s.id === this.set.last) ?? inOrder(this.set.sheets).at(-1) ?? this.fresh())
@@ -163,7 +165,7 @@ export class Pad {
     this.set = set; this.ui.host.dataset.set = set.id
     this.remember()
   }
-  private remember() { this.ui.host.dataset.open = this.state === 'shut' ? '' : '1'; if (window === top) void ask({ type: 'roughAt', open: this.state !== 'shut', set: this.set.id }).catch(() => {}) }
+  private remember() { this.ui.host.dataset.open = this.state === 'shut' ? '' : '1'; if (window === top) this.around.now(this.state !== 'shut', this.set.id) }
   /** The section that the last question was in. */
   private get part() { const r = this.now?.rec; return r?.q ? r.part ?? 1 : this.lastPart }
   private lastPart = 1
@@ -211,7 +213,7 @@ export class Pad {
       await Promise.all([ink, list]); this.trouble = false
     } catch (e) {
       s.doc.retry(ids)
-      if (!chrome.runtime?.id || this.trouble) return
+      if (!this.around.alive() || this.trouble) return
       this.trouble = true; console.warn('Screen Writer:', e)
       this.say('This sheet isn’t being saved. Your ink is still here, so keep this page open.')
     }
@@ -255,14 +257,13 @@ export class Pad {
   private looking = false
   private skip = 0
   private async find(): Promise<Found | null> {
-    // The reader shows page numbers, not questions.
-    if (location.protocol === 'chrome-extension:') return null
+    if (!this.around.test) return null
     const t = performance.now(), here = lookForQuestion()
     if (performance.now() - t > 14) this.skip = 3 // a very long page: look less often
     if (here || window !== top) return here
     let far = false
     for (const f of document.querySelectorAll('iframe')) if (big(f)) { const d = innerDoc(f); if (!d) far = true; else { const q = lookForQuestion(d); if (q) return q } }
-    return far ? ask<Found | null>({ type: 'roughAsk' }).catch(() => null) : null
+    return far ? this.around.far() : null
   }
   private watch = async () => {
     if (this.looking || this.state === 'shut' || this.away || !this.prefs.follow || !this.now || this.win.document.hidden || this.skip-- > 0) return
@@ -380,7 +381,12 @@ export class Pad {
     root.addEventListener('mousedown', e => { if ((e.target as Element).localName !== 'textarea') e.preventDefault() }); root.addEventListener('contextmenu', e => e.preventDefault())
     root.addEventListener('wheel', e => { if (!(e.target as Element).closest?.('.pop')) e.preventDefault() }, { passive: false })
     for (const el of [this.pad, this.pill]) { el.addEventListener('pointerenter', () => { this.over = true }); el.addEventListener('pointerleave', () => { this.over = false }) }
-    root.addEventListener('pointerdown', e => { this.mine = true; if (this.pop && !(e.target as Element).closest('.pop, [aria-expanded]')) this.shutPop() }, true)
+    root.addEventListener('pointerdown', e => {
+      this.mine = true
+      if (this.pop && !(e.target as Element).closest('.pop, [aria-expanded]')) this.shutPop()
+      // With no test underneath, the keyboard comes along with the pen, so letters pressed next aren't typed into a note.
+      if (!this.around.test) { const a = this.win.document.activeElement; if (a && a !== host && a !== this.win.document.body) { (a as HTMLElement).blur(); this.took = true } }
+    }, true)
   }
 
   private listen() {
@@ -398,10 +404,8 @@ export class Pad {
     on(document, 'fullscreenchange', () => { this.attach(); setTimeout(() => this.attach(), 250) })
     const every = (ms: number, f: () => void) => { const t = setInterval(f, ms); this.stops.push(() => clearInterval(t)) }
     every(1000, this.tick); every(450, () => void this.watch())
-    every(700, () => { if (!chrome.runtime?.id) return this.orphaned(); if (this.state !== 'shut' && !this.board.busy) this.onTop() })
-    const heard = (m: ToPage, _s: unknown, reply: (r: boolean) => void) => { if (m.type !== 'rough') return; if (window === top || !this.away) this.flip(); reply(true) }
-    chrome.runtime.onMessage.addListener(heard)
-    this.stops.push(() => { try { chrome.runtime.onMessage.removeListener(heard) } catch { /* an update cut us off */ } })
+    every(700, () => { if (!this.around.alive()) return this.orphaned(); if (this.state !== 'shut' && !this.board.busy) this.onTop() })
+    this.stops.push(this.around.onCall(() => { if (window === top || !this.away) this.flip() }))
   }
   /** Chrome cut this copy off, because of an update. The new one takes its place; if none comes, it goes. */
   private orphaned() {
@@ -442,7 +446,7 @@ export class Pad {
     }
     if (!!other !== this.away) {
       this.away = !!other
-      if (other && this.state !== 'shut') void this.flush().then(() => ask({ type: 'roughFull' })).catch(() => {})
+      if (other && this.state !== 'shut') void this.flush().then(() => this.around.filled())
       if (!other) void loadSet(this.set.id).then(s => { if (s && this.alive) { this.set.sheets = s.sheets.map(o => Object.assign(this.set.sheets.find(x => x.id === o.id) ?? {}, o) as SheetRec); const l = s.sheets.find(x => x.id === s.last); if (l && l.id !== this.now?.rec.id) void this.open(this.set.sheets.find(x => x.id === l.id)!) } })
     }
     this.onTop(); this.layout()
@@ -531,6 +535,17 @@ export class Pad {
   }
   /** The key that brings it out puts it away again. */
   flip() { if (this.state === 'open') this.hide(); else this.show() }
+  /** A key pressed in another of our windows, such as a document in a tab. It is meant for the sheet if the pointer is there. */
+  hear(e: KeyboardEvent) { if (e.type === 'keyup') this.keyUp(e); else this.key(e) }
+  /** Something underneath was pressed, in a window whose presses can't be heard here. */
+  left() { this.mine = false; this.shutPop() }
+  private took = false
+  /** The pointer is back on what is underneath. Whether the keyboard was taken from there and may go back. */
+  release(): boolean {
+    if (!this.took || this.ui.root.activeElement) return false
+    this.took = false
+    return true
+  }
   private glass() {
     this.toast.classList.remove('on')
     if (this.prefs.clear > 0.04) this.keep({ clear: 0 })
@@ -566,6 +581,7 @@ export class Pad {
     cancelAnimationFrame(this.rendering); this.rendering = 0
     if (!this.set) return // still starting
     const p = this.prefs, rec = this.now?.rec, l = inOrder(this.set.sheets), i = l.findIndex(s => s === rec), { doc } = this.board
+    this.dark = this.around.dark?.() ?? this.dark
     for (const el of [this.pad, this.pill, this.calc.el, this.tip, this.toast, this.acts, this.pop]) el?.classList.toggle('dark', this.dark)
     this.pad.classList.toggle('night', p.dark); this.pad.classList.toggle('glass', p.clear > 0.04)
     for (const t of ['pen', 'marker', 'eraser', 'text', 'select', 'hand']) { const b = this.btn.get(t)!, on = p.tool === t; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)) }
@@ -683,11 +699,11 @@ export class Pad {
           slide('See-through', 0, 100, 5, Math.round(p.clear * 100), v => this.keep({ clear: v / 100, ...(v > 4 && { glass: v / 100 }) }), v => `${v}%`),
           choice('Where it stands', [['free', 'Float'], ['left', 'Left'], ['right', 'Right'], ['bottom', 'Bottom'], ['full', 'Full']] as [Place, string][], p.place, place => this.stand(place)),
           h('hr'),
-          flip('A sheet for each question', p.follow, follow => { this.keep({ follow }); this.last = null }, this.last ? `The page is on question ${this.last.n}` : 'Turns to the right sheet when the question changes'),
-          flip('Time on each question', p.times, times => this.keep({ times })),
+          ...(this.around.test ? [flip('A sheet for each question', p.follow, follow => { this.keep({ follow }); this.last = null }, this.last ? `The page is on question ${this.last.n}` : 'Turns to the right sheet when the question changes')] : []),
+          flip(this.around.test ? 'Time on each question' : 'Time on each sheet', p.times, times => this.keep({ times })),
           flip('Tidy shapes, scribble to erase', p.shapes && p.scribble, v => this.keep({ shapes: v, scribble: v }), 'Hold still at the end of a stroke'),
           h('hr'),
-          item('Save every sheet as a PDF', 'With the time you spent on each question', () => void this.savePdf()),
+          item('Save every sheet as a PDF', this.around.test ? 'With the time you spent on each question' : 'In Downloads', () => void this.savePdf()),
           item('Copy this sheet as a picture', undefined, () => void this.copyPhoto()),
           item('Earlier rough work', undefined, () => { this.popKind = 'sets'; this.fill() }),
           item('Start fresh sheets', 'These are kept under earlier rough work', () => void this.startFresh()),
@@ -698,7 +714,7 @@ export class Pad {
       case 'sets': void this.fillSets(pop); break
       case 'keys':
         kids.push(h('h2', {}, 'While the pointer is on the sheet'), h('dl', {}, ...([['P', 'Pen'], ['H', 'Highlighter'], ['E', 'Eraser'], ['T', 'Type'], ['S', 'Select'], ['Space', 'Move the paper'], ['1 – 5', 'Colours'], ['[  ]', 'Thinner, thicker'], ['⌘Z', 'Undo'], ['⇧⌘Z', 'Redo'], ['N', 'Another sheet'], ['←  →', 'Turn sheets'], ['C', 'Calculator'], ['K', 'K-maps, tables'], ['F', 'Copy a figure'], ['⌘C  ⌘V', 'Copy, paste'], ['R', 'Put it away']] as const).flatMap(([k, v]) => [h('dt', {}, h('kbd', {}, k)), h('dd', {}, v)])),
-          h('p', {}, '⌥R opens and closes it from anywhere on a page.'))
+          h('p', {}, this.around.how))
     }
     pop.dataset.kind = this.popKind!
     if (kids.length) pop.replaceChildren(...kids)
@@ -747,7 +763,7 @@ export class Pad {
   private async startFresh() {
     this.shutPop(); await this.flush()
     const now = Date.now()
-    this.take({ id: uid(), site: location.host || 'this computer', title: document.title.trim() || location.host, made: now, updated: now, sheets: [] })
+    this.take({ id: uid(), ...this.around.place(), made: now, updated: now, sheets: [] })
     const f = this.prefs.follow ? await this.find() : null
     if (f) { this.last = f; await this.openFor(f) } else await this.open(this.fresh())
     this.say('Fresh sheets. The others are under earlier rough work.')
@@ -760,12 +776,12 @@ export class Pad {
     await this.flush()
     if (![...this.sheets.values()].some(s => s.doc.size) && !this.set.sheets.some(s => s.n)) return this.say('Nothing is written yet.')
     this.say('Saving…', undefined, 60000)
-    try { const n = await ask<number>({ type: 'roughPdf', set: this.set.id, times: this.prefs.times }); this.say(`Saved ${n} sheet${n === 1 ? '' : 's'} in Downloads.`) } catch (e) { this.say((e as Error).message || 'That could not be saved.') }
+    try { const n = await this.around.pdf(this.set.id, this.prefs.times); this.say(`Saved ${n} sheet${n === 1 ? '' : 's'} in Downloads.`) } catch (e) { this.say((e as Error).message || 'That could not be saved.') }
   }
   private async copyPhoto() {
     this.shutPop(); this.board.settle()
     if (!this.board.doc.size) return this.say('Nothing is written yet.')
-    try { if (!navigator.clipboard?.write) throw 0; await navigator.clipboard.write([new ClipboardItem({ 'image/png': this.board.photo() })]); this.say('Copied. Paste it anywhere.') } catch { this.say('Chrome wouldn’t copy it here. Save it as a PDF instead.') }
+    try { if (!navigator.clipboard?.write) throw 0; await navigator.clipboard.write([new ClipboardItem({ 'image/png': this.board.photo() })]); this.say('Copied. Paste it anywhere.') } catch { this.say('It can’t be copied here. Save it as a PDF instead.') }
   }
   /** Drag round a figure on the page, and it is on the sheet to be written on. */
   private async snip() {
@@ -793,9 +809,9 @@ export class Pad {
     hidden.forEach(e => e.style.setProperty('visibility', 'hidden', 'important'))
     try {
       await new Promise<void>(f => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(f, 60))))
-      const url = await ask<string>({ type: 'view' }), raw = atob(url.slice(url.indexOf(',') + 1))
+      const seen = await this.around.view()
       back()
-      const img = await createImageBitmap(new Blob([Uint8Array.from(raw, c => c.charCodeAt(0))], { type: 'image/png' })), k = img.width / this.win.innerWidth
+      const img = await createImageBitmap(seen), k = img.width / this.win.innerWidth
       const c = new OffscreenCanvas(Math.max(1, Math.round(r.w * k)), Math.max(1, Math.round(r.h * k)))
       c.getContext('2d')!.drawImage(img, -Math.round(r.x * k), -Math.round(r.y * k)); img.close()
       const blob = await c.convertToBlob({ type: 'image/webp', quality: 0.95 }), id = uid()
@@ -803,7 +819,7 @@ export class Pad {
       await kv.set({ [pictureKey(id)]: text })
       this.board.lay([{ type: 'image', at: { x: 0, y: 0 }, w: r.w, h: r.h, src: id, color: '#000000' }])
       if (this.prefs.tool === 'hand') this.setTool('pen')
-    } catch (e) { back(); this.say((e as Error).message || 'Chrome couldn’t take the picture. Try again.') }
+    } catch (e) { back(); this.say((e as Error).message || 'The picture couldn’t be taken. Try again.') }
   }
 
   /* ---------- keys ---------- */
@@ -812,6 +828,7 @@ export class Pad {
   private get typing(): boolean {
     let a: Element | null = this.win.document.activeElement
     while (a?.shadowRoot?.activeElement) a = a.shadowRoot.activeElement
+    if (!this.around.test && a?.localName === 'iframe') a = innerDoc(a)?.activeElement ?? a
     if (!a || a === this.ui.host) return false
     return (a as HTMLElement).isContentEditable || a.localName === 'textarea' || a.localName === 'select' || (a.localName === 'input' && TEXTY.test((a as HTMLInputElement).type))
   }

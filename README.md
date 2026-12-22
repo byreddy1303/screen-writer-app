@@ -19,6 +19,7 @@ It comes with **Screen Writer**, a Chrome extension that writes on any web page.
 | **Tijori** తిజోరీ | Private notes, encrypted, opened with a password or Touch ID |
 | **Culture** సంస్కృతి | 44 arts of the two Telugu states: how each is made, how to recognise it, and where it comes from |
 | **Write on screen** | The same pens over any other app |
+| **Rough sheet** | Squared paper for sums that floats over whatever is open, with a calculator like the one in GATE |
 
 ### Notes
 
@@ -126,6 +127,18 @@ The save button then offers the PDF with your ink, only the slides you wrote on,
 - **Scribble** over ink and hold still to rub it out.
 - Highlighter of one colour joins into one piece however much you scribble, on screen and in everything you save.
 
+## The rough sheet
+
+Press ⌥R in Kalam or on any page in Chrome, or ⌃⌥R over any other app, and a sheet for sums floats over whatever is there. It keeps out of the page's way, so it can stay open through a whole test.
+
+- **In a test in Chrome** it has a sheet for each question, turns to the right one by itself, and notes the time you spent on each. The page never loses the keyboard, because some tests count that as leaving.
+- **The calculator** works like GATE's: the number first, then the function.
+- **Ready-made drawings**: K-maps, truth tables, trees, timelines, axes and matrices, to write on.
+- **Copy a figure** from the page onto the sheet, and look past the sheet with the eye.
+- Sheets are kept, and save as one PDF that begins with the time each question took.
+
+In an online test use the one in Chrome. A test can notice when you click on another app, and Kalam is one. Some tests don't allow extensions at all, so check the rules first.
+
 ## Keys
 
 | In Kalam | | With a pen in hand | |
@@ -141,6 +154,7 @@ The save button then offers the PDF with your ink, only the slides you wrote on,
 | ⌘E | Pen in a note | ← → and X | Turn slides, leave one out |
 | ⌘\\ | Hide the side | M | Smaller tray |
 | ⌃⌥W | Write over any app | Esc | Put the pen down |
+| ⌥R, ⌃⌥R | Rough sheet, here or over any app | R | Rough sheet |
 
 | Notes beside a slide, with the pen down | |
 |---|---|

@@ -36,7 +36,7 @@ async function times(pdf: PDFDocument, title: string, when: string, list: SheetR
 }
 
 /** Every sheet that was written on, a page for each, with where the time went in front. */
-export async function roughPdf(id: string, withTimes: boolean): Promise<{ url: string; file: string; pages: number }> {
+export async function roughPdf(id: string, withTimes: boolean): Promise<{ pdf: Blob; file: string; pages: number }> {
   const set = await loadSet(id)
   if (!set) throw new Error('Nothing is written yet.')
   setPictures(picture)
@@ -54,5 +54,5 @@ export async function roughPdf(id: string, withTimes: boolean): Promise<{ url: s
     pages++
   }
   if (!pages) throw new Error('Nothing is written yet.')
-  return { url: URL.createObjectURL(new Blob([(await pdf.save()) as BlobPart], { type: 'application/pdf' })), file: fileName(dated(`Rough work ${set.title}`.slice(0, 58), new Date(set.updated)), 'pdf'), pages }
+  return { pdf: new Blob([(await pdf.save()) as BlobPart], { type: 'application/pdf' }), file: fileName(dated(`Rough work ${set.title}`.slice(0, 58), new Date(set.updated)), 'pdf'), pages }
 }
