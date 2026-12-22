@@ -276,7 +276,7 @@ function hide(p: Page) { if (p.about) return desk?.unmount(p.key); turns.set(p.k
 const side = () => (panel?.open && !full() ? SIDE : 0)
 /** The zoom at which a page fills the room there is. In slide view that includes its height. */
 function fitted(p: Page) {
-  const room = Math.max(120, document.documentElement.clientWidth - side() - (paired() ? wide() + (full() ? 20 : 84) : full() ? 24 : 108)), tall = innerHeight - (full() ? 0 : HEAD) - (full() ? 90 : paired() ? 96 : 108)
+  const room = Math.max(120, document.documentElement.clientWidth - side() - (paired() ? wide() + (full() ? 20 : 84) : full() ? 24 : 108)), tall = innerHeight - (full() ? 0 : HEAD) - (full() ? 90 : paired() ? 186 : 108)
   // A note slide that has grown is shown whole as long as it can still be read; past that it scrolls.
   const { w: pw, h: ph } = p.about ? { w: Math.min(p.w, p.own.w * 1.7), h: Math.min(p.h, p.own.h * 1.7) } : p
   if (!slides()) return Math.min(room, 980) / pw
@@ -812,6 +812,7 @@ async function main() {
     if (panel.has(t)) return
     const c = e.key.toLowerCase()
     if (w.mode === 'browse' && c === 'b') return void pair(!paired())
+    if (w.mode === 'browse' && c === 'n' && paired()) { e.preventDefault(); desk!.add('free', desk!.target(), null); return }
     if (w.mode === 'browse' && c === 's') return void notes().then(() => bar!.snip())
     if (c === 'x' && !desk?.has(t)) return pages.remove([doc.order[now]])
     const by = { ArrowRight: 1, PageDown: 1, ArrowLeft: -1, PageUp: -1, ...(slides() && { ArrowDown: 1, ArrowUp: -1, ' ': e.shiftKey ? -1 : 1 }) }[e.key]

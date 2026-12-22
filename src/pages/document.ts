@@ -43,8 +43,8 @@ export interface Page {
   /** Where the corner it began with lies, on a note slide that has grown to the left or upwards. */
   shift?: { x: number; y: number }
 }
-/** Lays out what is on note slides, which takes a page to do. Set by whoever has one. */
-export interface Artist { face(key: string, scale: number): Promise<CanvasImageSource | null>; print(keys: string[]): Promise<Uint8Array | null> }
+/** Lays out what is on note slides, which takes a page to do. */
+export interface Artist { face(key: string, scale: number): Promise<CanvasImageSource | null>; print(keys: string[], scale: number): Promise<Uint8Array | null> }
 
 export const pathOf = (key: string) => `[data-sheet="${key}"]`
 export const keyOf = (i: Item) => i.anchor?.path.match(/^\[data-sheet="(.+)"\]$/)?.[1]
@@ -113,7 +113,9 @@ export class Doc {
   private original: Uint8Array | null = null
   /** What is on each note slide. */
   readonly boards = new Map<string, Board>()
-  artist: Artist | null = null
+  private artist: Artist | null = null
+  /** Lays note slides out. It needs everything a note can hold, so it is only loaded when there is one. */
+  private async press(): Promise<Artist> { return (this.artist ??= new (await import('../notes/face')).Press(this)) }
   /** This PDF, and any others pages were brought in from. */
   private pdfs = new Map<string, { bytes: Uint8Array; pdf: pdfjs.PDFDocumentProxy }>()
 
@@ -242,7 +244,7 @@ export class Doc {
       key, own, about, get w() { return rect().w * u }, get h() { return rect().h * u }, get shift() { const r = rect(); return { x: -r.x * u, y: -r.y * u } },
       async paint(c, scale) {
         c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.fillStyle = '#fff'; c.fillRect(0, 0, c.canvas.width, c.canvas.height)
-        const pic = doc.boardOf(key).cards.length ? await doc.artist?.face(key, scale) : null
+        const pic = doc.boardOf(key).cards.length ? await (await doc.press()).face(key, scale).catch(() => null) : null
         if (pic) c.drawImage(pic, 0, 0, this.w * scale, this.h * scale)
         c.restore()
       },
@@ -406,15 +408,16 @@ export class Doc {
     out.setTitle(this.meta.title); out.setCreator('Kalam')
     const copies = new Map<string, PDFPage>(), noted = keys.filter(k => isNotes(k) && this.boardOf(k).cards.length)
     // Note slides are laid out as real words where that is possible, and as pictures where it isn't.
-    const printed = noted.length ? await this.artist?.print(noted).catch(() => null) : null
+    const own = this.original ? 1 : 0.75, printed = noted.length ? await (await this.press()).print(noted, own).catch(() => null) : null
     if (printed) { const pdf = await PDFDocument.load(printed); if (pdf.getPageCount() === noted.length) (await out.copyPages(pdf, noted.map((_, i) => i))).forEach((p, i) => copies.set(noted[i], p)) }
     for (const [file, pdf] of from) { const mine = keys.filter(k => this.page(k).from?.file === file); (await out.copyPages(pdf, mine.map(k => this.page(k).from!.page - 1))).forEach((p, i) => copies.set(mine[i], p)) }
     for (const k of keys) {
       const p = this.page(k), copy = copies.get(k), a = this.meta.added?.[k]
       if (copy && !p.about) { await finish(out, out.addPage(copy), k); continue }
       if (p.about) {
-        const page = out.addPage(copy ?? [p.w, p.h]), view: Matrix = [1, 0, 0, -1, 0, page.getHeight()]
-        if (!copy && noted.includes(k)) { const png = await out.embedPng(await (await blobOf(await this.picture([], k, Math.min(4, 2600 / p.w), false))).arrayBuffer()); page.drawImage(png, { x: 0, y: 0, width: p.w, height: p.h }) }
+        // The printer may round a page up a hair, so ink is measured from its top edge.
+        const page = out.addPage(copy ?? [p.w * own, p.h * own]), view: Matrix = [own, 0, 0, -own, 0, page.getHeight()]
+        if (!copy && noted.includes(k)) { const png = await out.embedPng(await (await blobOf(await this.picture([], k, Math.min(4, 2600 / p.w), false))).arrayBuffer()); page.drawImage(png, { x: 0, y: 0, width: p.w * own, height: p.h * own }) }
         await inkOnPage(out, page, view, await this.settled(items, k)); continue
       }
       const scale = this.original ? 1 : 0.75, { page, view } = paperPage(out, p.paper ?? 'plain', p.own, scale)

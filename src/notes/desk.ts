@@ -12,7 +12,7 @@ import { isNotes, pathOf, type Doc } from '../pages/document'
 import { files, kv } from '../platform/kv'
 import { wordsKey, type Meta } from '../platform/library'
 import { draw } from './diagram'
-import { ACROSS, addCard, amend, amendLink, APART, arrange, branch, CARD, cardOf, copyIn, copyOut, EDGE, EMPTY, freshSize, hang, HUES, MARKS, newId, pinsOf, placeFor, remove, sheetFor, SLIDE, stretch, tie, treeOf, untie, type Board, type Card, type Link, type Look, type MarkKind, type More, type Spot, type Way } from './graph'
+import { ACROSS, addCard, amend, amendLink, APART, arrange, branch, CARD, cardOf, copyIn, copyOut, EDGE, EMPTY, freshSize, hang, HUES, MARKS, newId, pinsOf, placeFor, remove, sheetFor, sizeIn, SLIDE, stretch, tie, treeOf, untie, type Board, type Card, type Link, type Look, type MarkKind, type More, type Spot, type Way } from './graph'
 import { blank, titleOf, wordsOf } from './keep'
 import { read, sectionCount, sections, type Section } from './paste'
 import { hueOf, NoteSlide, type Hand } from './slide'
@@ -478,7 +478,13 @@ export class Desk implements Hand {
   shrink(on: boolean, ids?: Iterable<string>, key = this.target()) {
     const b = this.boardOf(key), pick = new Set(ids ?? b.cards.map(c => c.id))
     if (!pick.size) return
-    this.glide(key, () => this.change(key, { ...b, cards: b.cards.map(c => (pick.has(c.id) && !!c.min !== on ? { ...c, min: on || undefined } : c)) }))
+    let next: Board = { ...b, cards: b.cards.map(c => (pick.has(c.id) && !!c.min !== on ? { ...c, min: on || undefined, ...(on ? { h: 40 } : {}) } : c)) }
+    if (!ids && b.cards.length > 1) {
+      // The whole graph is packed together while it is shrunk, and put back as it was when it is opened.
+      if (on) next = { ...arrange(next, sizeIn(next), this.base(key), 'right'), more: b.more }; else next = { ...next, cards: next.cards.map(c => (c.was ? { ...c, ...c.was } : c)) }
+      next = { ...next, cards: next.cards.map((c, i) => ({ ...c, was: on ? { x: b.cards[i].x, y: b.cards[i].y } : undefined })) }
+    }
+    this.glide(key, () => this.change(key, next, this.carry(key, b, next)))
   }
   foldUp(id: string, key = this.target()) { const b = this.boardOf(key), c = cardOf(b, id); if (c && treeOf(b).kids.get(id)?.length) this.change(key, amend(b, id, { fold: c.fold ? undefined : true })) }
   /** Set something on every picked card. */

@@ -14,7 +14,9 @@ export interface Native {
   /** What a web address leads to, and a picture from one. */
   peek(url: string): Promise<(Omit<Peek, 'picture'> & { picture?: Pic }) | null>
   grab(url: string): Promise<Pic | null>
-  /** Lay a page out on A4 and return it as a PDF. */
+  /** Whether pages can be printed to a PDF here. */
+  canPrint: boolean
+  /** Lay a page out on A4, or at the size it asks for, and return it as a PDF. */
   printPdf(html: string): Promise<Uint8Array>
   overlay(): void
   /** Put a full copy beside the app's own files. */
@@ -30,7 +32,7 @@ export interface Native {
 }
 const none: Native = {
   touchReady: async () => false, keepKey: async () => false, takeKey: async () => null, dropKey: async () => {}, shield() {},
-  pageTitle: async () => null, peek: async () => null, grab: async () => null, printPdf: async () => { throw new Error('Saving as PDF works in the Mac app.') }, overlay() {}, keepCopy: async () => {}, showCopies() {}, pick: async () => null, unsaved() {}, settled() {}, on() {},
+  pageTitle: async () => null, peek: async () => null, grab: async () => null, canPrint: false, printPdf: async () => { throw new Error('Saving as PDF works in the Mac app.') }, overlay() {}, keepCopy: async () => {}, showCopies() {}, pick: async () => null, unsaved() {}, settled() {}, on() {},
 }
 // Pages in tabs reach the Mac through the window around them.
 export const native: Native = (globalThis as { kalam?: Native }).kalam ?? (parent as unknown as { kalam?: Native }).kalam ?? none

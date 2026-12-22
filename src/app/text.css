@@ -1,4 +1,6 @@
 /* Text being written, wherever that is: a note, or a card on a note slide. */
+/* What the editor needs to behave. It adds these itself, but a copy of what it holds has to look the same without it. */
+.ProseMirror { position: relative; overflow-wrap: break-word; white-space: break-spaces; -webkit-font-variant-ligatures: none; font-variant-ligatures: none; font-feature-settings: "liga" 0 } .ProseMirror pre { white-space: pre-wrap } .ProseMirror li { position: relative } img.ProseMirror-separator { display: inline !important; border: 0 !important; margin: 0 !important; width: 0 !important; height: 0 !important } .ProseMirror :is(.picture, .diagram, .webcard, .border, .hand, .tiptap-mathematics-render) { white-space: normal }
 .tiptap { padding-top: 22px; outline: 0; font-size: 17px; line-height: 1.62; overflow-wrap: anywhere }
 .tiptap :where(p) { margin: 0 } .tiptap > * + *, .tiptap li > * + *, .tiptap blockquote > * + * { margin-top: .75em } .tiptap > p + p { margin-top: .5em } .tiptap > :is(pre, .tableWrapper, .picture, .hand, [data-type=details], [data-type=block-math]) + * { margin-top: 1.1em } .tiptap > :is(h1, h2, h3) + * { margin-top: .4em }
 .tiptap :is(h1, h2, h3) { margin: 1.5em 0 0; scroll-margin-top: 60px } .tiptap > :first-child { margin-top: 0 } .tiptap h1 { font-size: 27px } .tiptap h2 { font-size: 21.5px } .tiptap h3 { font-size: 18px }

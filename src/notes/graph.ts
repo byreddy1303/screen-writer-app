@@ -38,6 +38,8 @@ export interface Card {
   min?: boolean
   /** A doubt that has been cleared up. */
   done?: boolean
+  /** Where it was before the whole graph was shrunk and packed together. */
+  was?: { x: number; y: number }
   at: number
 }
 export type Look = 'line' | 'arrow' | 'both' | 'dash'
@@ -219,6 +221,8 @@ export function arrange(b: Board, size: (id: string) => Size, base: Size, way: W
   const t = treeOf(b), gone = folded(b, t), to = new Map<string, { x: number; y: number }>(), kids = (id: string) => (t.kids.get(id) ?? []).filter(k => !gone.has(k))
   const first = [...kids(SLIDE), ...t.loose], total = (l: number[], gap: number) => l.reduce((a, v) => a + v, 0) + Math.max(0, l.length - 1) * gap
   if (way === 'auto') way = first.every(id => !kids(id).length) ? 'columns' : first.length === 1 && kids(first[0]).length > 2 ? 'middle' : 'right'
+  // A line with words on it needs room for them.
+  const said = new Map(b.links.filter(l => l.text).map(l => [`${l.a} ${l.b}`, l.text!.length])), gap = (k: string) => OUT + Math.min(130, Math.max(0, ...kids(k).map(c => said.get(`${k} ${c}`) ?? said.get(`${c} ${k}`) ?? 0)) * 6.6)
   const block = (id: string, dir: Way): Block => {
     const at: Block['at'] = new Map()
     if (dir === 'down') {
@@ -231,7 +235,7 @@ export function arrange(b: Board, size: (id: string) => Size, base: Size, way: W
         const s = size(k), h = tall(k), row = kids(k)
         at.set(k, { x: right ? x : x - s.w, y: y + h / 2 - s.h / 2 })
         let go = y + h / 2 - total(row.map(tall), APART) / 2
-        for (const r of row) { put(r, right ? x + s.w + OUT : x - s.w - OUT, go, right); go += tall(r) + APART }
+        for (const r of row) { put(r, right ? x + s.w + gap(k) : x - s.w - gap(k), go, right); go += tall(r) + APART }
       }
       if (dir === 'middle' && kids(id).length > 1) {
         // The first of it to the right, the rest to the left, near enough equal in height.
@@ -239,7 +243,7 @@ export function arrange(b: Board, size: (id: string) => Size, base: Size, way: W
         let sum = 0
         for (const r of row) { (sum < half - tall(r) / 3 ? right : left).push(r); sum += tall(r) + APART }
         at.set(id, { x: 0, y: -s.h / 2 })
-        for (const [side, out] of [[right, true], [left, false]] as const) { let go = -total(side.map(tall), APART) / 2; for (const r of side) { put(r, out ? s.w + OUT : -OUT, go, out); go += tall(r) + APART } }
+        for (const [side, out] of [[right, true], [left, false]] as const) { let go = -total(side.map(tall), APART) / 2; for (const r of side) { put(r, out ? s.w + gap(id) : -gap(id), go, out); go += tall(r) + APART } }
       } else put(id, 0, 0, true)
     }
     const a = around([...at].map(([k, p]) => ({ ...p, ...size(k) })))
