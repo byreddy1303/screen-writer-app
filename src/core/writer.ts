@@ -905,7 +905,7 @@ export class Writer {
   /** Where the browser expects the pen to be by the time this is on the glass. Drawn, but never kept. */
   private foresee(l: Live, e: PointerEvent) {
     const o = l.layer.origin()
-    l.ahead = l.ruled || l.area ? [] : (e.getPredictedEvents?.() ?? []).slice(0, 3).map(p => ({ x: p.clientX - o.x, y: p.clientY - o.y, p: this.pressure(p), t: p.timeStamp }))
+    l.ahead = l.ruled || l.area || l.pen !== 'marker' ? [] : (e.getPredictedEvents?.() ?? []).slice(0, 3).map(p => ({ x: p.clientX - o.x, y: p.clientY - o.y, p: this.pressure(p), t: p.timeStamp }))
   }
 
   /** The pen has come to rest. Was it scribbling something out, or drawing a shape? */
@@ -991,26 +991,21 @@ export class Writer {
     this.drawLiveSoon()
   }
 
-  /** How fast this hand usually writes, in pixels a millisecond. Learnt as it goes, so quick and careful writers both get lively lines. */
-  private pace = 0.5
+  /**
+   * Handwriting is kept as the hand made it: the pen's own trail and pressure,
+   * drawn with a light steadying. From 2.0.0 to 2.1.0 it was reshaped first
+   * (hand.ts), and Kalyan found that it no longer looked like his writing. Ink
+   * from then, and the highlighter, are still drawn that way.
+   */
   private liveStroke(l: Live, done = false): Stroke {
-    if (l.area) return { id: '', z: 0, layer: l.layer.key, type: 'stroke', pen: 'marker', ...l.style, pts: l.pts, sim: false, smooth: 0.45, area: true }
+    const base = { id: '', z: 0, layer: l.layer.key, type: 'stroke' as const, pen: l.pen, ...l.style }
+    if (l.area) return { ...base, pen: 'marker', pts: l.pts, sim: false, smooth: 0.45, area: true }
     // A pad whose driver sends no pressure reports one constant value.
-    const sim = l.pen !== 'marker' && l.flat
-    let pts: number[]
-    if (l.ruled) pts = l.pts.map((v, i) => (i % 3 === 2 ? 0.5 : v))
-    else {
-      const raw: Sample[] = l.at.map((t, i) => ({ x: l.pts[i * 3], y: l.pts[i * 3 + 1], p: l.pts[i * 3 + 2], t }))
-      if (!done) raw.push(...l.ahead)
-      pts = shape(raw, { pen: l.pen, size: l.style.size, smooth: this.prefs.smooth, sim, pace: this.pace }, !done)
-      if (done && raw.length > 8) {
-        let far = 0
-        for (let i = 1; i < raw.length; i++) far += Math.hypot(raw[i].x - raw[i - 1].x, raw[i].y - raw[i - 1].y)
-        const took = raw[raw.length - 1].t - raw[0].t
-        if (far > 24 && took > 30) this.pace = clamp(this.pace * 0.92 + (far / took) * 0.08, 0.12, 2.5)
-      }
-    }
-    return { id: '', z: 0, layer: l.layer.key, type: 'stroke', pen: l.pen, ...l.style, pts, sim: false, smooth: 0, made: 1 }
+    if (l.pen !== 'marker') return { ...base, pts: l.pts, sim: l.flat && !l.ruled, smooth: this.prefs.smooth }
+    if (l.ruled) return { ...base, pts: l.pts, sim: false, smooth: 0, made: 1 }
+    const raw: Sample[] = l.at.map((t, i) => ({ x: l.pts[i * 3], y: l.pts[i * 3 + 1], p: 0.5, t }))
+    if (!done) raw.push(...l.ahead)
+    return { ...base, pts: shape(raw, { pen: 'marker', size: l.style.size, smooth: this.prefs.smooth, sim: false, pace: 0.5 }, !done), sim: false, smooth: 0, made: 1 }
   }
 
   /** Keep a finished stroke. False if it turned out to be only a click. */

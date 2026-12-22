@@ -26,39 +26,39 @@ const paths = new WeakMap<Item, string>()
 const path2ds = new WeakMap<Item, Path2D>()
 
 type Line = Pick<Stroke, 'pen' | 'pts' | 'size' | 'sim' | 'smooth' | 'cut' | 'made' | 'kind' | 'area'>
-/** Straight to the screen, without writing the curve out as text first. */
-export function strokeShape(s: Line): Path2D {
-  if (!s.made || s.pen === 'nib' || s.kind || s.area) return new Path2D(strokePath(s, true))
+/** Straight to the screen. `live`: the pen is still down, so the line has no end yet. */
+export function strokeShape(s: Line, live = true): Path2D {
+  if (!s.made || s.pen !== 'marker' || s.kind || s.area) return new Path2D(strokePath(s, live))
   const p = new Path2D()
-  inkEdge(s.pts, s.size, p, s.pen === 'marker')
+  inkEdge(s.pts, s.size, p, true)
   return p
 }
 export function strokePath(s: Line, live = false): string {
   if (s.area) return regionPath(s)
   if (s.kind) return s.pen === 'nib' ? nibPath(s.pts, s.size, 0) : ribbon(s)
-  if (s.made) {
-    if (s.pen === 'nib') return nibPath(trace(s.pts), s.size, 0)
+  if (s.pen === 'nib') return nibPath(s.made ? trace(s.pts) : s.pts, s.size, s.made ? 0 : s.smooth)
+  if (s.made && s.pen === 'marker') {
     let d = ''
     const pen: Pencil = {
       moveTo: (x, y) => { d += `M${n(x)} ${n(y)}` }, lineTo: (x, y) => { d += `L${n(x)} ${n(y)}` },
       quadraticCurveTo: (a, b, x, y) => { d += `Q${n(a)} ${n(b)} ${n(x)} ${n(y)}` }, closePath: () => { d += 'Z' },
     }
-    inkEdge(s.pts, s.size, pen, s.pen === 'marker')
+    inkEdge(s.pts, s.size, pen, true)
     return d
   }
-  if (s.pen === 'nib') return nibPath(s.pts, s.size, s.smooth)
-  const f = FEEL[s.pen]
+  const f = FEEL[s.pen], from = s.made ? trace(s.pts) : s.pts
   const pts: [number, number, number][] = []
-  for (let i = 0; i < s.pts.length; i += 3) pts.push([s.pts[i], s.pts[i + 1], s.pts[i + 2]])
-  const outline = getStroke(pts, {
+  for (let i = 0; i < from.length; i += 3) pts.push([from[i], from[i + 1], from[i + 2]])
+  // Ink from 2.0.0 to 2.1.0 was shaped before it was kept: its points are the finished line, and the third number is half its width.
+  const outline = getStroke(pts, s.made ? { size: s.size, thinning: 1, smoothing: 0.5, streamline: 0, simulatePressure: false, last: true, start: { taper: 0, cap: true }, end: { taper: 0, cap: true } } : {
     size: s.size, thinning: f.thin, smoothing: 0.5, streamline: 0.1 + s.smooth * 0.65,
     simulatePressure: s.sim, last: !live,
     start: { taper: s.cut ? 0 : f.start * s.size, cap: f.cap ?? true },
     end: { taper: s.cut || live ? 0 : f.end * s.size, cap: f.cap ?? true },
   })
   if (outline.length < 3) return ''
-  // Round the same way as strokes made now. Joined into one shape, two that wound against each other would leave a hole where they cross.
-  outline.reverse()
+  // Highlighter goes round the same way as strokes made now. Joined into one shape, two that wound against each other would leave a hole where they cross.
+  if (s.pen === 'marker') outline.reverse()
   let d = `M${n(outline[0][0])} ${n(outline[0][1])}Q`
   for (let i = 0; i < outline.length; i++) {
     const [x0, y0] = outline[i], [x1, y1] = outline[(i + 1) % outline.length]
@@ -132,7 +132,7 @@ export function pathOf(item: Stroke | Shape): string {
 }
 export function path2d(item: Stroke | Shape) {
   let p = path2ds.get(item)
-  if (!p) path2ds.set(item, (p = item.type === 'stroke' ? strokeShape(item) : new Path2D(pathOf(item))))
+  if (!p) path2ds.set(item, (p = item.type === 'stroke' ? strokeShape(item, false) : new Path2D(pathOf(item))))
   return p
 }
 

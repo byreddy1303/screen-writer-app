@@ -91,7 +91,6 @@ export class Board {
   private liveQueued = 0
   private marked = false
   private work: Rect | null | undefined
-  private pace = 0.5
   private latest: Rect | null = null
   /** The space bar is down, so dragging moves the paper. */
   space = false
@@ -368,7 +367,7 @@ export class Board {
     const g = this.g
     if (!g) { this.area = this.el.getBoundingClientRect(); this.pointer = this.at(e); this.hint(this.pointer); return this.drawSoon() }
     const p = (this.pointer = this.at(e)), steps = e.getCoalescedEvents?.() ?? [], all = steps.length ? steps : [e]
-    if (g.kind === 'pen') { this.extend(g.live, all, e.shiftKey); g.live.ahead = g.live.ruled ? [] : (e.getPredictedEvents?.() ?? []).slice(0, 3).map(q => ({ ...this.at(q), p: this.press(q), t: q.timeStamp })) }
+    if (g.kind === 'pen') { this.extend(g.live, all, e.shiftKey); g.live.ahead = g.live.ruled || !g.live.marker ? [] : (e.getPredictedEvents?.() ?? []).slice(0, 3).map(q => ({ ...this.at(q), p: this.press(q), t: q.timeStamp })) }
     else if (g.kind === 'erase') for (const s of all) {
       // A quick sweep leaves gaps between points. Nothing in them is missed.
       const q = this.at(s), n = Math.max(1, Math.ceil(dist(q.x, q.y, g.last.x, g.last.y) / Math.max(3, this.reach * 0.7)))
@@ -456,8 +455,11 @@ export class Board {
     }
     const found = this.style.shapes ? (l.marker ? perfect(p, false) : wavy(p) ?? arrow(p) ?? perfect(p, false)) : null
     if (!found || (l.marker && found.kind !== 'line')) return
+    // Hands stop to think in the middle of a sum. Figures, letters and signs stay as they were written; only what is too big to be one becomes a shape.
+    const b = edges(p)
+    if (!l.marker && (found.kind === 'line' ? gap(p[0], p[p.length - 1]) < 90 : Math.max(b.w, b.h) < 56)) return
     // It was judged as it looked on the glass. On the sheet it may be another size.
-    const s = 1 / this.k, on = ([x, y]: readonly number[]): XY => [this.x + x * s, this.y + y * s], b = edges(p), base = { ...this.blank(l.marker), sim: false, smooth: 0 }
+    const s = 1 / this.k, on = ([x, y]: readonly number[]): XY => [this.x + x * s, this.y + y * s], base = { ...this.blank(l.marker), sim: false, smooth: 0 }
     l.loose = found.kind === 'line' || gap(p[0], p[p.length - 1]) > 0.35 * Math.max(b.w, b.h)
     if (l.marker) l.formed = { ...base, pts: flat3(found.pts.map(on)), made: 1 }
     else if (found.from && found.kind !== 'poly') {
@@ -481,25 +483,14 @@ export class Board {
     const s = this.style
     return { id: '', z: 0, layer: 'page', type: 'stroke', pen: marker ? 'marker' : s.pen, color: marker ? s.marker.color : s.color, size: marker ? s.marker.size : s.size, alpha: marker ? 0.75 : s.pen === 'pencil' ? 0.92 : 1, pts: [], sim: false, smooth: 0 }
   }
+  /** Handwriting is kept as the hand made it, just as on the page: see `liveStroke` in the Writer. */
   private stroke(l: Live, done = false): Stroke {
-    const base = this.blank(l.marker), n = l.at.length
-    let pts: number[]
-    if (l.ruled) pts = l.pts
-    else {
-      // It is smoothed as it was written, on the glass, whatever the zoom.
-      const raw: Sample[] = l.at.map((t, i) => ({ x: l.pts[i * 3], y: l.pts[i * 3 + 1], p: l.pts[i * 3 + 2], t }))
-      if (!done) raw.push(...l.ahead)
-      pts = shape(raw, { pen: base.pen, size: base.size * this.k, smooth: this.feel.smooth, sim: !l.marker && l.flat, pace: this.pace }, !done)
-      if (done && n > 8) {
-        let far = 0
-        for (let i = 1; i < n; i++) far += Math.hypot(raw[i].x - raw[i - 1].x, raw[i].y - raw[i - 1].y)
-        const took = raw[n - 1].t - raw[0].t
-        if (far > 24 && took > 30) this.pace = clamp(this.pace * 0.92 + (far / took) * 0.08, 0.12, 2.5)
-      }
-    }
-    const out = pts.slice(), s = 1 / this.k
-    for (let i = 0; i < out.length; i += 3) { out[i] = Math.round((this.x + out[i] * s) * 100) / 100; out[i + 1] = Math.round((this.y + out[i + 1] * s) * 100) / 100 }
-    return { ...base, pts: out, made: 1 }
+    const base = this.blank(l.marker), s = 1 / this.k, on = (pts: number[]) => pts.map((v, i) => (i % 3 === 2 ? v : Math.round(((i % 3 ? this.y : this.x) + v * s) * 100) / 100))
+    if (!l.marker) return { ...base, pts: on(l.pts), sim: l.flat && !l.ruled, smooth: this.feel.smooth }
+    if (l.ruled) return { ...base, pts: on(l.pts), made: 1 }
+    const raw: Sample[] = l.at.map((t, i) => ({ x: l.pts[i * 3], y: l.pts[i * 3 + 1], p: 0.5, t }))
+    if (!done) raw.push(...l.ahead)
+    return { ...base, pts: on(shape(raw, { pen: 'marker', size: base.size * this.k, smooth: this.feel.smooth, sim: false, pace: 0.5 }, !done)), made: 1 }
   }
   private commit(l: Live) {
     clearTimeout(l.held)

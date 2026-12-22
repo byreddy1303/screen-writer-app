@@ -37,11 +37,13 @@ interface Prefs extends Style {
   cols: number; rows: number
   /** The first words about how it works have been read. */
   seen: boolean
+  /** The pen was taken from the tray, so that writing here looks like writing there. */
+  own: boolean
 }
 const USUAL: Prefs = {
-  tool: 'pen', pen: 'ball', color: '#14181f', size: 2.6, marker: { color: '#ffe03d', size: 20 }, eraser: { precise: false, size: 26 }, paper: 'squares', dark: false, clear: 0, shapes: true, scribble: true,
+  tool: 'pen', pen: 'fountain', color: '#1d2f8f', size: 5, marker: { color: '#ffe03d', size: 20 }, eraser: { precise: false, size: 26 }, paper: 'squares', dark: false, clear: 0, shapes: true, scribble: true,
   inks: ['#14181f', '#1d2f8f', '#d3233b', '#0f8a5f', '#c25a06'],
-  box: { x: 1, y: 0.45, w: 514, h: 540 }, place: 'free', side: 0.42, foot: 0.46, pill: { x: 1, y: 1 }, glass: 0.85, follow: true, times: true, calc: { open: false, x: 0.4, y: 0.95, deg: true }, cols: 6, rows: 4, seen: false,
+  box: { x: 1, y: 0.45, w: 514, h: 540 }, place: 'free', side: 0.42, foot: 0.46, pill: { x: 1, y: 1 }, glass: 0.85, follow: true, times: true, calc: { open: false, x: 0.4, y: 0.95, deg: true }, cols: 6, rows: 4, seen: false, own: false,
 }
 const PALETTE = ['#14181f', '#59617d', '#1d2f8f', '#2f6fd6', '#0f8a5f', '#5a7d10', '#d3233b', '#b0135a', '#c25a06', '#7a4ad0', '#0d7f8c', '#7a4a1e']
 const BRIGHT = ['#ffe03d', '#8ff07c', '#ff9ccb', '#86d8ff', '#ffc265', '#c9b2ff']
@@ -117,9 +119,15 @@ export class Pad {
       Object.assign(this.prefs, { [k]: typeof base === 'object' && !Array.isArray(base) ? { ...base, ...(v as object) } : v })
     }
     const feel = mergePrefs(theirs)
+    if (!this.prefs.own) {
+      // The first time, start with the pen this person writes with, so it is the same hand on the sheet as on the page.
+      const pen = feel.pen === 'ball' || feel.pen === 'pencil' ? feel.pen : 'fountain', { color, size } = feel.pens[pen]
+      Object.assign(this.prefs, { pen, size: clamp(size, 1, 12), color: luminance(color) > 0.6 ? '#14181f' : color, own: true })
+      if (!this.prefs.inks.includes(this.prefs.color)) this.prefs.inks = [...this.prefs.inks.slice(0, 4), this.prefs.color]
+    }
     this.dark = feel.theme === 'dark' || (feel.theme === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches)
     setPictures(picture)
-    this.board = new Board(this.prefs, { pressure: feel.pressure, touch: feel.touch, smooth: Math.min(feel.smooth, 0.4) }, {
+    this.board = new Board(this.prefs, { pressure: feel.pressure, touch: feel.touch, smooth: feel.smooth }, {
       change: () => this.renderSoon(),
       press: () => { this.mine = this.over = true; this.shutPop(); this.hideTip(); if (!this.prefs.seen) this.keep({ seen: true }); this.hint.hidden = true },
       say: (m, undo) => this.say(m, undo ? { label: 'Undo', run: () => this.board.doc.undo() } : undefined),

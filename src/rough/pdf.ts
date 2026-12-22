@@ -1,5 +1,5 @@
 import { PDFDocument } from 'pdf-lib'
-import { bounds, union } from '../core/geometry'
+import { bounds, textFont, textWidth, union } from '../core/geometry'
 import { STILL } from '../core/layers'
 import { loadPictures, setPictures } from '../core/paint'
 import type { Item, Rect, Stroke, TextItem } from '../core/types'
@@ -21,12 +21,14 @@ async function page(pdf: PDFDocument, w: number, h: number, placed: Placed[]) {
 
 /** Where the time went: each question, longest bar for the longest time. */
 async function times(pdf: PDFDocument, title: string, when: string, list: SheetRec[], set: SetRec) {
-  const W = 794, top = 150, row = 28, per = Math.ceil(list.length / 2) > 30 ? Math.ceil(list.length / 2) : Math.min(30, list.length), two = list.length > per, most = Math.max(...list.map(s => s.ms)), all = list.reduce((n, s) => n + s.ms, 0), wide = two ? 190 : 480
+  const W = 794, top = 150, row = 28, per = Math.ceil(list.length / 2) > 30 ? Math.ceil(list.length / 2) : Math.min(30, list.length), two = list.length > per, most = Math.max(...list.map(s => s.ms)), all = list.reduce((n, s) => n + s.ms, 0)
+  // Room for the longest name and time, and the bars have the rest.
+  const across = (t: string, bold = false) => textWidth(t, textFont({ size: 15, font: 'sans', bold })), named = Math.max(...list.map(s => across(nameOf(s, set), true))) + 14, timed = named + Math.max(...list.map(s => across(clock(s.ms)))) + 14, wide = (two ? 326 : 682) - timed
   const items: Item[] = [words(title, 56, 44, 24, '#1b2142', true), words(`${when}. ${clock(all)} in all, over ${list.length} questions.`, 56, 84, 15, '#59617d')]
   list.forEach((s, i) => {
     const x = 56 + (i >= per ? 356 : 0), y = top + (i % per) * row, long = (s.ms / most) * wide
-    items.push(words(nameOf(s, set), x, y, 15, '#1b2142', true), words(clock(s.ms), x + 76, y, 15, '#59617d'))
-    if (long > 3) items.push(rule(x + 134, y + 10.5, long, 9, s.n ? '#b0135a' : '#d9a5bd'))
+    items.push(words(nameOf(s, set), x, y, 15, '#1b2142', true), words(clock(s.ms), x + named, y, 15, '#59617d'))
+    if (long > 3) items.push(rule(x + timed, y + 10.5, long, 9, s.n ? '#b0135a' : '#d9a5bd'))
   })
   const foot = top + per * row + 18
   if (list.some(s => !s.n)) items.push(words('Paler bars had nothing written for them.', 56, foot, 13, '#59617d'))
