@@ -128,22 +128,29 @@ export class NoteSlide {
     } else if (v.doc !== c.doc) { v.doc = c.doc; v.editor.commands.setContent(c.doc ?? '', { emitUpdate: false }) }
   }
 
+  private wires = new Map<string, { g: SVGElement; hit: SVGElement; ink: SVGElement; words: HTMLElement | null }>()
   /** The lines between cards. `moved` says how far some of them are being dragged just now. */
   drawLines(moved?: { ids: Set<string>; x: number; y: number }, t = treeOf(this.b), gone = folded(this.b, t), line = this.hand.picked(this.key).line) {
-    const { b } = this, out: Node[] = [], said: Node[] = []
+    const { b } = this, shown = new Set<string>()
     if (!this.hand.list) for (const l of b.links) {
       const a = cardOf(b, l.a), z = cardOf(b, l.b)
       if (!a || !z || gone.has(a.id) || gone.has(z.id)) continue
       const box = (c: Card): Box => { const o = boxOf(c, this.size); return moved?.ids.has(c.id) ? { ...o, x: o.x + moved.x, y: o.y + moved.y } : o }
       const p = lineOf(box(a), box(z)), look = l.look ?? 'line', c = hueOf(t, z.id), kin = t.parent.get(z.id) === a.id || t.parent.get(a.id) === z.id
-      const g = svg('g', { 'data-line': l.id, class: `${line === l.id ? 'on ' : ''}${look} ${kin ? '' : 'cross'}`, style: `--c:${c}` })
-      g.append(svg('path', { class: 'hit', d: p.d }), svg('path', { class: 'ink', d: p.d }))
-      if (look === 'arrow' || look === 'both') g.append(head(p.to, tangent(p.d, true)))
-      if (look === 'both') g.append(head(p.from, tangent(p.d, false)))
-      out.push(g)
-      if (l.text) said.push(h('span', { 'data-line': l.id, class: line === l.id ? 'on' : undefined, style: `left:${p.at.x}px;top:${p.at.y}px;--c:${c}` }, l.text))
+      // Each line keeps its place in the page while it changes, or a double press on it would go astray.
+      let w = this.wires.get(l.id)
+      if (!w) { const hit = svg('path', { class: 'hit' }), ink = svg('path', { class: 'ink' }), g = svg('g', { 'data-line': l.id }); g.append(hit, ink); this.lines.append(g); this.wires.set(l.id, (w = { g, hit, ink, words: null })) }
+      w.g.setAttribute('class', `${line === l.id ? 'on ' : ''}${look}${kin ? '' : ' cross'}`); w.g.setAttribute('style', `--c:${c}`); w.hit.setAttribute('d', p.d); w.ink.setAttribute('d', p.d)
+      while (w.g.childElementCount > 2) w.g.lastElementChild!.remove()
+      if (look === 'arrow' || look === 'both') w.g.append(head(p.to, tangent(p.d, true)))
+      if (look === 'both') w.g.append(head(p.from, tangent(p.d, false)))
+      if (l.text) {
+        if (!w.words) this.words.append((w.words = h('span', { 'data-line': l.id })))
+        w.words.className = line === l.id ? 'on' : ''; w.words.style.cssText = `left:${p.at.x}px;top:${p.at.y}px;--c:${c}`; if (w.words.textContent !== l.text) w.words.textContent = l.text
+      } else { w.words?.remove(); w.words = null }
+      shown.add(l.id)
     }
-    this.lines.replaceChildren(...out); this.words.replaceChildren(...said)
+    for (const [id, w] of this.wires) if (!shown.has(id)) { w.g.remove(); w.words?.remove(); this.wires.delete(id) }
   }
   /** A line on its way from a card to the pointer. */
   sketch(from: Box | null, to: Box, c: string) {

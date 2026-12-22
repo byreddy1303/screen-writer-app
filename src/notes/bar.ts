@@ -1,0 +1,307 @@
+import { I, type Icon } from '../app/icons'
+import { colours, faceMenu } from '../app/typing'
+import { h, iconButton, menu, type Choice } from '../app/ui'
+import { blobOf } from '../export/compose'
+import type { Desk } from './desk'
+import { addCard, cardOf, EMPTY, folded, HUES, MARKS, SLIDE, treeOf, type Board, type Look, type Spot, type Way } from './graph'
+import { sections } from './paste'
+import { hueOf } from './slide'
+import { TEMPLATES, type Seed } from './starts'
+
+const HUE_NAMES = ['Indigo', 'Rani', 'Leaf', 'Kesari', 'Teal', 'Jamun', 'Madder', 'Turmeric']
+const LOOKS: [Look, string, Icon][] = [['line', 'Plain line', 'minus'], ['arrow', 'Arrow', 'arrow'], ['both', 'Arrow both ways', 'both'], ['dash', 'Dashed', 'dash']]
+const WAYS: [Way, string, string][] = [['auto', 'However suits it', 'Looks at how the notes are joined'], ['columns', 'In columns', 'Reads from top to bottom'], ['right', 'Branching to the right', 'Like a tree on its side'], ['down', 'Branching down', 'Like a family tree'], ['middle', 'From the middle', 'A mind map']]
+
+/** What the reader can open from the bar, once it has it. */
+export interface Rooms { recall(): void; wall(): void; make(): void; alone(on: boolean): void; isAlone(): boolean; zoom(k: number | 'fit' | 'all'): void; zoomed(): string; pager(): string; close(): void }
+
+/**
+ * The bar over the notes, the small one over whatever is picked, the numbers
+ * on the slide, and the thread between a note and its place there.
+ */
+export class DeskBar {
+  readonly el = h('div', { id: 'notebar', role: 'toolbar', 'aria-label': 'Notes', hidden: true })
+  readonly card = h('div', { id: 'cardbar', class: 'float', role: 'toolbar', 'aria-label': 'This note', hidden: true })
+  private thread = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
+  private usual = h('div', { class: 'row' })
+  private writing = h('div', { class: 'row write' })
+  private small!: HTMLButtonElement; private listed!: HTMLButtonElement; private percent = h('button', { type: 'button', class: 'percent', title: 'Fit the width' })
+  /** Whether numbers are shown on the slide. */
+  numbers = true
+  private lit: string | null = null
+
+  constructor(private d: Desk, private rooms: Rooms) {
+    this.thread.id = 'thread'
+    document.body.append(this.el, this.card, this.thread)
+    this.d.ontidy = key => { const p = this.d.r.doc.page(key), pane = document.getElementById('beside')!; if (this.d.r.paired() && p.w * this.d.r.zoomOf(key) > pane.clientWidth) this.rooms.zoom('all') }
+    this.build(); this.d.onlook = () => this.look(); this.d.onnotes = () => this.pins()
+    this.d.menuFor = (key, id, line, at) => (id ? this.cardMenu(key, id) : line ? this.lineMenu() : this.boardMenu(key, at))
+    this.d.onkey = e => { if (e.key === ' ' && this.d.chosen.length === 1) { this.large(this.d.at!, this.d.chosen[0].id); return true } if (e.key.toLowerCase() === 'l' && !e.metaKey && !e.ctrlKey && !e.altKey) { this.d.tidy(); return true } return false }
+    addEventListener('scroll', () => this.place(), { capture: true, passive: true }); addEventListener('resize', () => this.place())
+    // Pointing at a note shows which part of the slide it is about, and the other way round.
+    document.addEventListener('pointerover', e => { const t = e.target as Element, id = t.closest?.<HTMLElement>('.card')?.dataset.card ?? t.closest?.<HTMLElement>('[data-pin]')?.dataset.pin?.split(' ')[0] ?? null; if (id !== this.lit) { this.lit = id; this.threads() } })
+  }
+  private get w() { return this.d.r.w }
+
+  /* ---------- the bar over the notes ---------- */
+
+  private build() {
+    const b = (i: Icon, label: string, run: (at: HTMLElement) => void, key?: string) => { const x = iconButton(i, label, () => { run(x) }, key); return x }
+    const note = h('button', { type: 'button', class: 'act', title: 'New note  N', html: I.plus, onclick: () => this.d.add('free', this.d.target(), null) }); note.append('Note')
+    this.small = b('small', 'Shrink every note to its title', () => this.shrinkAll())
+    this.listed = b('list', 'Read them as a list', () => this.d.setList(!this.d.list))
+    this.percent.onclick = () => this.rooms.zoom('fit')
+    this.usual.append(note, b('snip', 'Cut out part of the slide as a note', () => this.snip(), 'S'), b('tidy', 'Arrange the notes', at => this.arrangeMenu(at), 'L'), this.small, this.listed, b('recall', 'Recall: see the slide, say what you know, then check', () => this.rooms.recall()), b('wall', 'All notes in this document', () => this.rooms.wall()),
+      h('span', { class: 'gap' }), h('span', { class: 'well' }, b('minus', 'Smaller', () => this.rooms.zoom(1 / 1.2)), this.percent, b('plus', 'Bigger', () => this.rooms.zoom(1.2))), b('fit', 'See the whole note slide', () => this.rooms.zoom('all')), b('more', 'More', at => this.more(at)), b('close', 'Close the notes', () => this.rooms.close(), 'B'))
+    const fin = h('button', { type: 'button', class: 'act', onclick: () => { const { at } = this.d; if (this.d.editing) this.d.editing.pen = false; this.d.done(); if (at) this.d.pick(at, this.d.chosen.map(c => c.id)) } }, 'Done')
+    this.writing.append(...this.d.typing.row(), h('span', { class: 'gap' }), fin); this.writing.hidden = true
+    this.el.append(this.usual, this.writing)
+  }
+  private shrinkAll() { const key = this.d.target(), b = this.d.boardOf(key), all = b.cards.length > 0 && b.cards.every(c => c.min); this.d.shrink(!all, undefined, key) }
+  private arrangeMenu(at: HTMLElement | { x: number; y: number }) { const key = this.d.target(); menu(at, [{ title: 'Arrange the notes' }, ...WAYS.map(([w, label, hint]): Choice => ({ label, hint, run: () => this.d.tidy(w, key) })), '-', { label: 'Trim the empty space', hint: 'Back to the size the notes need', run: () => this.d.widenSlide(undefined, key) }]) }
+  private more(at: HTMLElement) {
+    const { d, rooms } = this, key = d.target(), many = d.notesOf(d.r.slide()).length > 1
+    menu(at, [
+      { label: 'Start from a layout…', hint: 'Comparison, steps, question and answer', icon: 'graph', run: () => this.startMenu(at, key) }, { label: 'Another note slide', hint: 'A second white slide for this one', icon: 'plus', run: () => { const k = d.addSlide(); setTimeout(() => d.r.el(k).scrollIntoView({ block: 'start', behavior: 'smooth' }), 80) } }, '-',
+      { label: 'Copy the notes as text', hint: 'To paste into ChatGPT, tables and formulas too', icon: 'copy', run: () => void this.copyText() }, { label: 'Copy the slide as a picture', hint: 'With your ink on it', icon: 'picture', run: () => void this.copySlide() }, { label: 'Make a PDF', hint: 'Choose the slides, and how the notes go with them', icon: 'make', run: () => rooms.make() }, '-',
+      { label: rooms.isAlone() ? 'Show the slide beside them' : 'Only the notes', icon: 'beside', run: () => rooms.alone(!rooms.isAlone()) }, { label: 'Numbers on the slide', hint: 'Where each note belongs', icon: 'pin', checked: this.numbers, run: () => { this.numbers = !this.numbers; this.pins() } },
+      ...(d.r.doc.hasNotes(key) ? ['-' as const, { label: many ? 'Take this note slide away' : 'Take the note slide away', hint: 'Undo brings it back', icon: 'trash', danger: true, run: () => d.dropSlide(key) } as Choice] : []),
+    ])
+  }
+  /** Bring the bars in line with what is picked and written in. */
+  look() {
+    const { d } = this, key = d.target(), b = d.boardOf(key), all = b.cards.length > 0 && b.cards.every(c => c.min), typing = !!d.editing
+    this.usual.hidden = typing; this.writing.hidden = !typing
+    const say = (x: HTMLButtonElement, i: Icon, label: string) => { if (x.title !== label) { x.innerHTML = I[i]; x.title = label; x.setAttribute('aria-label', label) } }
+    say(this.small, all ? 'big' : 'small', all ? 'Open every note' : 'Shrink every note to its title'); this.small.disabled = !b.cards.length
+    say(this.listed, d.list ? 'graph' : 'list', d.list ? 'See them as a map' : 'Read them as a list')
+    this.percent.textContent = this.rooms.zoomed()
+    this.cardbar(); this.place(); this.threads()
+  }
+
+  /* ---------- the bar over what is picked ---------- */
+
+  private shown = ''
+  private cardbar() {
+    const { d } = this, picked = d.chosen, line = d.chosenLine, what = d.editing ? '' : line ? `line ${line.look ?? ''}` : picked.length ? `${picked.length === 1 ? 'one' : 'many'} ${picked.every(c => c.min)} ${picked.map(c => c.mark ?? '').join()} ${picked[0].done ?? ''}` : ''
+    this.card.hidden = !what
+    if (what === this.shown) return
+    this.shown = what
+    if (!what) return
+    const b = (i: Icon, label: string, run: (at: HTMLElement) => void, key?: string, on?: boolean) => { const x = iconButton(i, label, () => run(x), key); if (on !== undefined) x.setAttribute('aria-pressed', String(on)); return x }
+    if (line) {
+      this.card.replaceChildren(b('pen', 'Write on the line', () => d.wordsOn(d.at!, line.id), '↵'), ...LOOKS.map(([l, label, i]) => b(i, label, () => d.look(l), undefined, (line.look ?? 'line') === l)), b('redo', 'Turn it round', () => d.setLine({ a: line.b, b: line.a })), b('trash', 'Take the line away', () => d.cut(), '⌫'))
+      return
+    }
+    const id = picked.at(-1)!.id, mark = picked.every(c => c.mark === picked[0].mark) ? picked[0].mark : undefined, doubt = mark === 'doubt'
+    this.card.replaceChildren(
+      ...(picked.length === 1 ? [b('pen', 'Write in it', () => d.edit(d.at!, id, 'end'), '↵')] : []),
+      b('tag', 'Mark as…', at => this.markMenu(at), '1 to 6', !!mark), b('mark', 'Colour', at => this.hueMenu(at)), b('font', 'Typeface', at => this.faceMenu(at)),
+      ...(doubt ? [b('check', picked[0].done ? 'Not cleared up after all' : 'This doubt is cleared up', () => d.set({ done: picked[0].done ? undefined : true }), undefined, !!picked[0].done)] : []),
+      ...(picked.length === 1 ? [b('child', 'Add a branch', () => d.add('under', d.at!, id), '⇥'), b('join', 'Join to something', () => d.startJoining(id), 'J')] : []),
+      b(picked.every(c => c.min) ? 'big' : 'small', picked.every(c => c.min) ? 'Open' : 'Shrink to its title', () => d.shrink(!picked.every(c => c.min), picked.map(c => c.id), d.at!), 'M'),
+      ...(picked.length === 1 ? [b('widen', 'Open it large', () => this.large(d.at!, id), 'Space')] : []),
+      b('trash', 'Delete', () => d.erase(), '⌫'), b('more', 'More', at => menu(at, this.cardMenu(d.at!, id))))
+  }
+  private markMenu(at: HTMLElement | { x: number; y: number }) { const now = this.d.chosen[0]?.mark; menu(at, [...MARKS.map((m, i): Choice => ({ label: m.name, hint: `${m.te}. ${m.hint}`, key: String(i + 1), checked: now === m.id, run: () => this.d.mark(m.id) })), ...(now ? ['-' as const, { label: 'No mark', key: '0', run: () => this.d.set({ mark: undefined, done: undefined }) } as Choice] : [])]) }
+  private hueMenu(at: HTMLElement) { colours(at, HUES.map((c, i) => [HUE_NAMES[i], c] as const), this.d.chosen[0]?.hue === undefined ? undefined : HUES[this.d.chosen[0].hue], c => this.d.set({ hue: c ? HUES.indexOf(c) : undefined }), 'The colour of its branch') }
+  private faceMenu(at: HTMLElement | { x: number; y: number }) { faceMenu(at, this.d.chosen[0]?.font, css => this.d.set({ font: css ?? undefined })) }
+
+  /** Put the small bar over what is picked, and out of the way of the edges. */
+  place() {
+    const { d, card } = this, s = d.at ? d.slides.get(d.at) : undefined
+    this.drawThread()
+    if (card.hidden || !s) return
+    let r: DOMRect | null = null
+    if (d.chosenLine) r = s.board.querySelector(`[data-line="${d.chosenLine.id}"] .ink`)?.getBoundingClientRect() ?? null
+    else for (const c of d.chosen) { const x = s.cards.get(c.id)?.el.getBoundingClientRect(); if (x?.width) r = r ? new DOMRect(Math.min(r.x, x.x), Math.min(r.y, x.y), Math.max(r.right, x.right) - Math.min(r.x, x.x), Math.max(r.bottom, x.bottom) - Math.min(r.y, x.y)) : x }
+    if (!r) return void (card.style.visibility = 'hidden')
+    const b = card.getBoundingClientRect(), pane = d.r.paired() ? document.getElementById('beside')!.getBoundingClientRect() : new DOMRect(0, 46, innerWidth, innerHeight - 46), above = r.top - b.height - 12
+    card.style.visibility = r.bottom < pane.top || r.top > pane.bottom ? 'hidden' : ''
+    card.style.left = `${Math.max(pane.left + 8, Math.min(innerWidth - b.width - 8, r.left + r.width / 2 - b.width / 2))}px`
+    card.style.top = `${above > pane.top + 4 ? above : Math.min(innerHeight - b.height - 8, r.bottom + 12)}px`
+  }
+
+  /* ---------- menus ---------- */
+
+  cardMenu(key: string, id: string): (Choice | '-' | { title: string } | Node)[] {
+    const { d } = this, b = d.boardOf(key), c = cardOf(b, id), t = treeOf(b), kids = t.kids.get(id)?.length ?? 0, spot = b.links.find(l => l.a === SLIDE && l.b === id)?.spot, n = d.chosen.length, cut = c?.doc ? sections(c.doc) : null
+    if (!c) return []
+    return [
+      ...(n === 1 ? [{ label: 'Write in it', icon: 'pen', key: '↵', run: () => d.edit(key, id, 'end') } as Choice, { label: 'Open it large', icon: 'widen', key: 'Space', run: () => this.large(key, id) } as Choice, '-' as const] : []),
+      { label: 'Mark as…', icon: 'tag', run: () => this.markMenu(this.spot(key, id)) }, { label: 'Typeface…', icon: 'font', run: () => this.faceMenu(this.spot(key, id)) }, '-',
+      ...(n === 1 ? [{ label: 'Add a branch', icon: 'child', key: '⇥', run: () => d.add('under', key, id) } as Choice, { label: 'Add one after it', icon: 'plus', key: '⇧↵', run: () => d.add('after', key, id) } as Choice, { label: 'Join to something…', icon: 'join', key: 'J', run: () => d.startJoining(id) } as Choice,
+        { label: spot ? 'Move it to another place on the slide…' : 'Attach to a place on the slide…', icon: 'pin', run: () => this.aim(s => { d.pin(key, id, s); d.pick(key, [id]) }) } as Choice, ...(spot ? [{ label: 'Take it off that place', icon: 'close', run: () => d.pin(key, id, undefined) } as Choice] : []), '-' as const] : []),
+      { label: c.min ? 'Open' : 'Shrink to its title', icon: c.min ? 'big' : 'small', key: 'M', run: () => d.shrink(!c.min, d.chosen.map(x => x.id), key) }, ...(kids ? [{ label: c.fold ? 'Open what is folded away' : 'Fold away what hangs from it', icon: 'fold', key: 'F', run: () => d.foldUp(id, key) } as Choice] : []),
+      ...(cut && n === 1 ? [{ label: 'Split it by its headings', hint: 'A note for each part', icon: 'graph', run: () => d.split(key, id) } as Choice] : []), '-',
+      { label: 'Duplicate', icon: 'copy', key: '⌘D', run: () => d.duplicate() }, { label: 'Copy as text', hint: 'For ChatGPT', icon: 'copy', run: () => void this.copyText(d.chosen.map(x => x.id)) }, { label: 'Move to another slide…', icon: 'arrow', run: () => this.sendMenu() }, '-',
+      { label: n > 1 ? `Delete ${n} notes` : 'Delete', icon: 'trash', key: '⌫', danger: true, run: () => d.erase() }, ...(kids ? [{ label: 'Delete with everything hanging from it', icon: 'trash', key: '⇧⌫', danger: true, run: () => d.erase(true) } as Choice] : []),
+    ]
+  }
+  /** Beside a card, for a menu opened from a menu. */
+  private spot(key: string, id: string) { const r = this.d.view({ key, id })?.el.getBoundingClientRect(); return { x: r ? Math.min(innerWidth - 340, r.left + 12) : innerWidth / 2, y: r ? Math.max(60, r.top + 12) : 120 } }
+  private lineMenu(): (Choice | '-')[] { const { d } = this, l = d.chosenLine; if (!l) return []; return [{ label: l.text ? 'Change the words on it' : 'Write on the line', icon: 'pen', key: '↵', run: () => d.wordsOn(d.at!, l.id) }, '-', ...LOOKS.map(([k, label, icon]): Choice => ({ label, icon, checked: (l.look ?? 'line') === k, run: () => d.look(k) })), { label: 'Turn it round', icon: 'redo', run: () => d.setLine({ a: l.b, b: l.a }) }, '-', { label: 'Take the line away', icon: 'trash', key: '⌫', danger: true, run: () => d.cut() }] }
+  private boardMenu(key: string, at: { x: number; y: number }): (Choice | '-')[] {
+    const { d } = this, b = d.boardOf(key), any = b.cards.length > 0, p = { x: Math.round(at.x), y: Math.round(at.y) }
+    return [
+      { label: 'New note here', icon: 'plus', run: () => d.add('free', key, null, p) }, { label: 'Paste here', icon: 'import', key: '⌘V', run: () => void fromClipboard().then(x => d.paste(x, key, p)).then(ok => { if (!ok) this.w.toast('There is nothing on the clipboard to paste.') }, () => this.w.toast('Press ⌘V to paste.')) },
+      { label: 'Start from a layout…', icon: 'graph', run: () => this.startMenu({ x: innerWidth / 2, y: 120 }, key) }, '-',
+      ...(any ? [{ label: 'Pick everything', icon: 'check', key: '⌘A', run: () => d.pick(key, b.cards.map(c => c.id)) } as Choice, { label: b.cards.every(c => c.min) ? 'Open every note' : 'Shrink every note to its title', icon: b.cards.every(c => c.min) ? 'big' : 'small', run: () => d.shrink(!b.cards.every(c => c.min), undefined, key) } as Choice, { label: 'Arrange the notes…', icon: 'tidy', run: () => this.arrangeMenu({ x: innerWidth / 2, y: 120 }) } as Choice, '-' as const] : []),
+      ...(([['More space on the right', 'r'], ['More space on the left', 'l'], ['More space below', 'b'], ['More space above', 't']] as const).map(([label, side]): Choice => ({ label, run: () => d.widenSlide({ [side]: (b.more?.[side] ?? 0) + 240 }, key) }))),
+    ]
+  }
+  private startMenu(at: HTMLElement | { x: number; y: number }, key: string) { menu(at, [{ title: 'Start from a layout' }, ...TEMPLATES.map((t): Choice => ({ label: t.name, hint: t.hint, icon: t.icon, run: () => this.plant(key, t.seeds, t.way) }))]) }
+  /** Put a ready-made set of notes on the slide, and open the first to be written in. */
+  plant(key: string, seeds: Seed[], way?: Way) {
+    const { d } = this, had = d.boardOf(key).cards.length > 0
+    let b: Board = d.boardOf(key), first = ''
+    const grow = (l: Seed[], on: string) => { let was = ''; for (const s of l) { const m = addCard(b, { x: 40, y: 40, w: s.w ?? 220, h: 60, doc: d.parse(s.html), mark: s.mark }, { id: s.next && was ? was : on }); b = m.board; if (s.next && was) b = { ...b, links: b.links.map(x => (x.b === m.card.id ? { ...x, look: 'arrow' as const } : x)) }; first ||= m.card.id; was = m.card.id; if (s.kids) grow(s.kids, m.card.id) } }
+    grow(seeds, SLIDE)
+    const old = d.boardOf(key); d.change(key, b)
+    requestAnimationFrame(() => requestAnimationFrame(() => { if (!had) d.tidy(way ?? 'auto', key, true); else this.settleBeside(key, old); d.edit(key, first, 'all') }))
+  }
+  /** New notes on a slide that has some already go below those. */
+  private settleBeside(key: string, old: Board) {
+    const { d } = this, b = d.boardOf(key), s = d.slides.get(key)!, was = new Set(old.cards.map(c => c.id)), foot = Math.max(0, ...old.cards.map(c => c.y + s.size(c.id).h)), fresh = b.cards.filter(c => !was.has(c.id))
+    let y = foot + 40
+    d.quiet(key, { ...b, cards: b.cards.map(c => { if (!fresh.includes(c)) return c; const at = { ...c, x: 26, y }; y += s.size(c.id).h + 20; return at }) })
+  }
+
+  /** Choose which slide the picked notes should go to. */
+  private sendMenu() {
+    const { d } = this, { doc } = d.r, here = d.r.slide(), all = doc.slides(), find = h('input', { type: 'search', placeholder: `Number of the ${d.word.toLowerCase()}`, 'aria-label': 'Find a slide', inputmode: 'numeric' }), list = h('div', { class: 'sends' })
+    const m = menu({ x: innerWidth / 2 - 130, y: 110 }, [{ title: 'Move to which one?' }, find, list])
+    const show = () => { const q = find.value.trim(), i = all.indexOf(here), near = q ? all.filter((_, n) => String(n + 1).startsWith(q)) : all.slice(Math.max(0, i - 4), i + 9); list.replaceChildren(...near.filter(k => k !== here).slice(0, 12).map(k => { const c = h('canvas', { width: 120, height: Math.round((120 * doc.page(k).h) / doc.page(k).w) }), b = h('button', { type: 'button', onclick: () => { m.close(); void d.send(k) } }, c, h('span', {}, `${d.word} ${doc.numberOf(k)}`)); void doc.picture(d.r.items(), k, 120 / doc.page(k).w, true).then(p => c.getContext('2d')!.drawImage(p, 0, 0)); return b })) }
+    find.addEventListener('input', show); find.addEventListener('keydown', e => { if (e.key === 'Enter') list.querySelector('button')?.click() }); show(); find.focus()
+  }
+
+  /* ---------- opening one large ---------- */
+
+  /** One note with the whole window to itself. */
+  large(key: string, id: string) {
+    const { d } = this, c = cardOf(d.boardOf(key), id)
+    if (!c || document.getElementById('large')) return
+    d.done()
+    const t = treeOf(d.boardOf(key)), page = h('div', { class: 'text' }), shut = () => { if (!box.isConnected) return; const doc = e.getJSON(); d.typing.e = null; d.typing.rest(); e.destroy(); box.remove(); removeEventListener('keydown', esc, true); if (JSON.stringify(doc) !== was) d.set({ doc }, key, [id]); d.pick(key, [id]) }
+    const box = h('div', { id: 'large', class: 'noted', role: 'dialog', 'aria-label': 'One note', style: `--c:${hueOf(t, id)};${c.font ? `font-family:${c.font.replaceAll('"', "'")}` : ''}`, onpointerdown: (x: Event) => { if (x.target === box) shut() } }, h('div', { class: 'sheetlike' }, h('div', { class: 'row write' }, ...d.typing.row(), h('span', { class: 'gap' }), h('button', { type: 'button', class: 'act', onclick: () => shut() }, 'Done')), page))
+    document.body.append(box)
+    const e = d.openLarge(page, c), was = JSON.stringify(e.getJSON())
+    const esc = (k: KeyboardEvent) => { if (k.key === 'Escape' && !document.querySelector('.menu, dialog[open]')) { k.preventDefault(); k.stopPropagation(); shut() } }
+    addEventListener('keydown', esc, true)
+  }
+
+  /* ---------- copying out ---------- */
+
+  /** The notes as Markdown, in reading order, with what hangs from what shown by its depth. */
+  textOf(key: string, only?: Set<string>): string {
+    const { d } = this, b = d.boardOf(key), t = treeOf(b), out: string[] = []
+    for (const { id, deep } of t.order) {
+      const c = cardOf(b, id)
+      if (!c?.doc || (only && !only.has(id))) continue
+      const md = d.markdown(c.doc).trim(), mark = MARKS.find(m => m.id === c.mark)
+      if (md) out.push((mark ? `**${mark.name}:** ` : '') + (deep && !only ? md.split('\n').map((l, i) => (i ? '  ' : '- ') + l).map(l => '  '.repeat(deep - 1) + l).join('\n') : md))
+    }
+    return out.join('\n\n')
+  }
+  async copyText(ids?: string[]) {
+    const { d } = this, { doc } = d.r, slide = d.r.slide(), keys = ids ? [d.at!] : d.notesOf(slide), says = ids ? '' : (await doc.page(slide).text?.())?.trim() ?? ''
+    const text = [ids ? '' : `# ${d.r.meta.title}, ${d.word.toLowerCase()} ${doc.numberOf(slide)}`, says && `## On the ${d.word.toLowerCase()}\n\n${says}`, ids ? '' : '## My notes', ...keys.map(k => this.textOf(k, ids && new Set(ids)))].filter(Boolean).join('\n\n')
+    await navigator.clipboard.writeText(text); this.w.toast('Copied as text.')
+  }
+  async copySlide(spot?: Spot) {
+    const { d } = this, slide = d.r.slide(), png = await blobOf(await this.piece(slide, spot))
+    await navigator.clipboard.write([new ClipboardItem({ 'image/png': png })]); this.w.toast('Copied as a picture.')
+  }
+  /** A page, or part of it, as a picture with the ink on it. */
+  async piece(slide: string, spot?: Spot): Promise<OffscreenCanvas> {
+    const { doc } = this.d.r, p = doc.page(slide), k = Math.min(4, 2400 / p.w), all = await doc.picture(this.d.r.items(), slide, spot?.w ? Math.min(6, Math.max(k, 700 / (spot.w * p.own.w))) : k, true)
+    if (!spot?.w || !spot.h) return all
+    const z = all.width / p.w, r = { x: spot.x * p.own.w * z, y: spot.y * p.own.h * z, w: Math.max(1, Math.round(spot.w * p.own.w * z)), h: Math.max(1, Math.round(spot.h * p.own.h * z)) }, c = new OffscreenCanvas(r.w, r.h)
+    c.getContext('2d')!.drawImage(all, r.x, r.y, r.w, r.h, 0, 0, r.w, r.h); return c
+  }
+
+  /* ---------- pointing at the slide ---------- */
+
+  /** Point at a place on the slide, or drag over a part of it. */
+  aim(done: (s: Spot, key: string) => void, o: { area?: boolean; say?: string } = {}) {
+    if (document.getElementById('aim')) return
+    this.d.done()
+    const box = h('i'), cover = h('div', { id: 'aim' }, box, h('p', {}, o.say ?? 'Press a place on the slide, or drag over a part of it.'))
+    const stop = () => { cover.remove(); removeEventListener('keydown', esc, true) }, esc = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); stop() } }
+    const at = (e: PointerEvent) => { cover.style.pointerEvents = 'none'; const s = this.d.spotAt(e); cover.style.pointerEvents = ''; return s }
+    cover.addEventListener('pointerdown', e => {
+      const a = at(e)
+      if (!a) return stop()
+      e.preventDefault(); cover.setPointerCapture(e.pointerId)
+      const x = e.clientX, y = e.clientY, page = this.d.r.el(a.key).getBoundingClientRect(), own = this.d.r.doc.page(a.key).own, z = this.d.r.zoomOf(a.key), hold = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v)), edge = { r: page.left + own.w * z, b: page.top + own.h * z }
+      let r = { x, y, w: 0, h: 0 }
+      const move = (m: PointerEvent) => { const p = { x: hold(m.clientX, page.left, edge.r), y: hold(m.clientY, page.top, edge.b) }; r = { x: Math.min(x, p.x), y: Math.min(y, p.y), w: Math.abs(p.x - x), h: Math.abs(p.y - y) }; box.style.cssText = `left:${r.x}px;top:${r.y}px;width:${r.w}px;height:${r.h}px` }
+      cover.addEventListener('pointermove', move)
+      cover.addEventListener('pointerup', () => {
+        stop()
+        const s: Spot = r.w > 8 && r.h > 8 ? { x: (r.x - page.left) / (own.w * z), y: (r.y - page.top) / (own.h * z), w: r.w / (own.w * z), h: r.h / (own.h * z) } : a.spot
+        done({ x: +s.x.toFixed(4), y: +s.y.toFixed(4), ...(s.w && { w: +s.w.toFixed(4), h: +s.h!.toFixed(4) }) }, a.key)
+      }, { once: true })
+    })
+    addEventListener('keydown', esc, true); document.body.append(cover)
+  }
+  /** Cut a part of the slide out as a note, joined to where it came from. */
+  snip() {
+    this.aim(async (spot, slide) => {
+      const { d } = this
+      if (!d.r.paired()) d.r.pair(true)
+      if (d.r.slide() !== slide) await d.r.go(slide)
+      const key = d.notesOf(slide)[0]
+      for (let i = 0; i < 40 && !d.slides.has(key); i++) await new Promise(r => setTimeout(r, 25))
+      if (!spot.w) return void d.add('free', key, null, undefined, {}, spot)
+      const src = await d.addFile(await blobOf(await this.piece(slide, spot))), wide = Math.max(180, Math.min(420, Math.round((spot.w * 800 * 0.62) / 4) * 4))
+      const [id] = await d.put_([{ type: 'doc', content: [{ type: 'picture', attrs: { src } }] }], key, { spot })
+      d.quiet(key, { ...d.boardOf(key), cards: d.boardOf(key).cards.map(c => (c.id === id ? { ...c, w: wide } : c)) })
+      this.w.toast('That part is a note now. Press ⇥ to write beside it.')
+    }, { say: 'Drag over the part of the slide you want. Or press one place to write a note about it.' })
+  }
+
+  /** Numbers on the slide where notes belong, on every page that is on show. */
+  pins() {
+    const { d } = this, { doc } = d.r
+    for (const el of document.querySelectorAll<HTMLElement>('.sheet[data-sheet]')) {
+      const key = el.dataset.sheet!, page = doc.page(key), list = this.numbers && page && doc.notesOf(key).length ? d.pins(doc.notesOf(key)[0]) : []
+      let box = el.querySelector<HTMLElement>(':scope > .pins')
+      if (!list.length || !el.querySelector('canvas')) { box?.remove(); continue }
+      if (!box) el.append((box = h('div', { class: 'pins' })))
+      box.style.width = `${(page.own.w / page.w) * 100}%`; box.style.height = `${(page.own.h / page.h) * 100}%`
+      box.replaceChildren(...list.flatMap(p => {
+        const { x, y, w = 0, h: t = 0 } = p.spot, hue = this.hueFor(key, p.cards[0]), ids = p.cards.join(' ')
+        return [...(w ? [h('i', { class: 'zone', 'data-pin': ids, style: `left:${x * 100}%;top:${y * 100}%;width:${w * 100}%;height:${t * 100}%;--c:${hue}` })] : []), h('button', { type: 'button', class: 'pin', 'data-pin': ids, title: 'Show the note about this', 'aria-label': `Note ${p.n}`, style: `left:${x * 100}%;top:${y * 100}%;--c:${hue}`, onclick: () => { const k = doc.notesOf(key).find(n => cardOf(doc.boardOf(n), p.cards[0])); if (k) void d.show(k, p.cards[0]) } }, String(p.n))]
+      }))
+    }
+  }
+  private hueFor(slide: string, id: string) { for (const k of this.d.r.doc.notesOf(slide)) { const b = this.d.boardOf(k); if (cardOf(b, id)) return hueOf(treeOf(b), id) } return HUES[0] }
+
+  /** The notes whose place on the slide should be pointed out: the one under the pointer, and those picked. */
+  private threads() {
+    const ids = new Set([...(this.lit ? [this.lit] : []), ...this.d.chosen.map(c => c.id)])
+    for (const z of document.querySelectorAll<HTMLElement>('.pins [data-pin]')) z.classList.toggle('lit', z.dataset.pin!.split(' ').some(i => ids.has(i)))
+    this.drawThread()
+  }
+  private drawThread() {
+    const { d } = this, id = this.lit ?? (d.chosen.length === 1 ? d.chosen[0].id : null), pin = id && document.querySelector<HTMLElement>(`.pins .pin[data-pin~="${id}"]`), s = id ? [...d.slides.values()].find(x => x.cards.has(id)) : undefined, card = id ? s?.cards.get(id)?.el : null
+    if (!pin || !card || !d.r.paired() || document.body.classList.contains('hauling') || d.list) { if (this.thread.firstChild) this.thread.replaceChildren(); return }
+    const zone = document.querySelector<HTMLElement>(`.pins .zone[data-pin~="${id}"]`), a = (zone ?? pin).getBoundingClientRect(), z = card.getBoundingClientRect(), pane = document.getElementById('beside')!.getBoundingClientRect(), y2 = Math.max(pane.top + 6, Math.min(pane.bottom - 6, z.top + Math.min(20, z.height / 2)))
+    if (!a.width || z.bottom < pane.top || z.top > pane.bottom || a.right < 0) return this.thread.replaceChildren()
+    const x1 = zone ? a.right : a.left + a.width / 2, y1 = zone ? Math.max(a.top + 6, Math.min(a.bottom - 6, y2)) : a.top + a.height / 2, x2 = Math.max(pane.left, z.left), k = Math.max(30, (x2 - x1) * 0.45)
+    this.thread.innerHTML = `<path d="M${x1} ${y1}C${x1 + k} ${y1} ${x2 - k} ${y2} ${x2} ${y2}" style="stroke:${getComputedStyle(card).getPropertyValue('--c')}"/>`
+  }
+  /** How many notes there are for a page, folded ones too. */
+  count(slide: string) { return this.d.r.doc.notesOf(slide).reduce((n, k) => n + this.d.boardOf(k).cards.length, 0) }
+  /** Whether anything is folded or shrunk on a note slide. */
+  tucked(key: string) { const b = this.d.boardOf(key); return folded(b).size + b.cards.filter(c => c.min).length }
+}
+
+/** What is on the clipboard, for a menu item that pastes. */
+export async function fromClipboard(): Promise<DataTransfer> {
+  const d = new DataTransfer()
+  for (const i of await navigator.clipboard.read()) for (const t of i.types) { const b = await i.getType(t); if (t.startsWith('image/')) d.items.add(new File([b], `picture.${t.split('/')[1]}`, { type: t })); else if (t.startsWith('text/')) d.setData(t, await b.text()) }
+  return d
+}
+export { EMPTY }

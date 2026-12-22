@@ -123,8 +123,8 @@ test('lines leave and arrive at the edges that face each other', () => {
   const right = lineOf(a, card(600, 100)); assert.equal(right.from.x, 500); assert.equal(right.to.x, 600); assert.equal(right.from.y, right.to.y)
   const left = lineOf(a, card(20, 300)); assert.equal(left.from.x, 300); assert.equal(left.to.x, 220)
   const down = lineOf(a, card(310, 300)); assert.equal(down.from.y, 180); assert.equal(down.to.y, 300)
-  // A wide card above a narrow one: the line drops straight from above the narrow one.
-  const straight = lineOf({ x: 0, y: 0, w: 700, h: 60 }, card(400, 200)); assert.equal(straight.from.x, 500); assert.equal(straight.to.x, 500)
+  // Every branch leaves from the same point, and one that is nearly level is drawn level.
+  assert.deepEqual(lineOf(a, card(600, 20)).from, lineOf(a, card(600, 400)).from); const near = lineOf(a, card(600, 103)); assert.equal(near.from.y, near.to.y)
 })
 
 test('spots on the slide are numbered once each, across all its note slides', () => {

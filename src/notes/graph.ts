@@ -51,7 +51,7 @@ export interface Box extends Size { x: number; y: number }
 /** Stands for the slide the notes are about, as one end of a line. Cards joined to nothing else are joined to it. */
 export const SLIDE = 'slide'
 export const EMPTY: Board = { v: 1, cards: [], links: [] }
-export const ACROSS = 800, EDGE = 26, CARD = 236, OUT = 58, APART = 20
+export const ACROSS = 800, EDGE = 26, CARD = 236, OUT = 66, APART = 20
 /** A fresh note slide: the shape of its slide. */
 export const freshSize = (slide: Size): Size => ({ w: ACROSS, h: Math.round((ACROSS * slide.h) / slide.w) })
 
@@ -299,22 +299,24 @@ export function makeWay(b: Board, size: (id: string) => Size, id: string): Board
 /* ---------- lines ---------- */
 
 export interface Path { d: string; /** The middle, for its words. */ at: { x: number; y: number }; /** Where it leaves and arrives. */ from: { x: number; y: number }; to: { x: number; y: number } }
-/** The curve joining two cards, leaving and arriving squarely. */
+/**
+ * The curve joining two cards, leaving and arriving squarely in the middle of a
+ * side. All of a card's branches leave from the same point, as they do on a tree.
+ */
 export function lineOf(a: Box, z: Box): Path {
   const ac = { x: a.x + a.w / 2, y: a.y + a.h / 2 }, zc = { x: z.x + z.w / 2, y: z.y + z.h / 2 }, r = (v: number) => Math.round(v * 10) / 10
   const across = Math.max(z.x - (a.x + a.w), a.x - (z.x + z.w)), updown = Math.max(z.y - (a.y + a.h), a.y - (z.y + z.h)), flat = across >= updown || across > 18
-  // Where the two face each other the line runs straight; otherwise it leaves from the nearest part.
-  const meet = (lo: number, size: number, lo2: number, size2: number) => { const s = Math.max(lo, lo2), e = Math.min(lo + size, lo2 + size2); return e - s > 12 ? (s + e) / 2 : null }
-  const hold = (v: number, lo: number, size: number) => Math.max(lo + Math.min(14, size / 2), Math.min(lo + size - Math.min(14, size / 2), v))
   let p, q, c1, c2
   if (flat) {
-    const right = zc.x >= ac.x, y = meet(a.y, a.h, z.y, z.h)
-    p = { x: right ? a.x + a.w : a.x, y: hold(y !== null && a.h > z.h ? zc.y : ac.y, a.y, a.h) }; q = { x: right ? z.x : z.x + z.w, y: hold(y !== null && z.h > a.h ? ac.y : zc.y, z.y, z.h) }
+    const right = zc.x >= ac.x
+    p = { x: right ? a.x + a.w : a.x, y: ac.y }; q = { x: right ? z.x : z.x + z.w, y: zc.y }
+    if (Math.abs(p.y - q.y) < 5) q.y = p.y
     const k = Math.max(20, Math.abs(q.x - p.x) * 0.5) * (right ? 1 : -1)
     c1 = { x: p.x + k, y: p.y }; c2 = { x: q.x - k, y: q.y }
   } else {
-    const down = zc.y >= ac.y, x = meet(a.x, a.w, z.x, z.w)
-    p = { x: hold(x !== null && a.w > z.w ? zc.x : ac.x, a.x, a.w), y: down ? a.y + a.h : a.y }; q = { x: hold(x !== null && z.w > a.w ? ac.x : zc.x, z.x, z.w), y: down ? z.y : z.y + z.h }
+    const down = zc.y >= ac.y
+    p = { x: ac.x, y: down ? a.y + a.h : a.y }; q = { x: zc.x, y: down ? z.y : z.y + z.h }
+    if (Math.abs(p.x - q.x) < 5) q.x = p.x
     const k = Math.max(14, Math.abs(q.y - p.y) * 0.5) * (down ? 1 : -1)
     c1 = { x: p.x, y: p.y + k }; c2 = { x: q.x, y: q.y - k }
   }

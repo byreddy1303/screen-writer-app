@@ -74,7 +74,7 @@ export class Panel {
   }
 
   /** What a button acts on: the picked pages, or the current one. */
-  private chosen() { const k = this.p.order().filter(x => this.picked.has(x)); return k.length ? k : [this.p.order()[this.p.now()]] }
+  chosen() { const k = this.p.order().filter(x => this.picked.has(x)); return k.length ? k : [this.p.order()[this.p.now()]] }
   private remove() { const k = this.chosen(); this.picked.clear(); this.p.remove(k) }
 
   render(fresh = false) {

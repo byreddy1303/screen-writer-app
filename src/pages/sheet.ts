@@ -1,20 +1,23 @@
 import { Writer, uid, type Env } from '../core/writer'
 import { luminance } from '../core/paint'
-import type { Icon } from '../app/icons'
+import { I, type Icon } from '../app/icons'
 import { dress, dressPlainly, h, iconButton, menu, tell, type Choice } from '../app/ui'
 import { drawAcross, enliven, foldPicture, petals, unroll } from '../app/flourish'
 import { coverOf } from '../app/store'
 import { keepTo } from '../core/woven'
 import { EDGE_OF, groundSvg } from '../core/cloth'
-import type { SavedInk } from '../core/types'
+import type { Item, SavedInk } from '../core/types'
 import { blobOf, html, type HtmlPage, judge } from '../export/compose'
 import { inExtension, kv } from '../platform/kv'
 import { files } from '../platform/kv'
 import { backup, dated, fileName, getMeta, inkKey, loadInk, loadPrefs, putMeta, saveInk, savePrefs, watchPrefs, type Added, type Meta, type Paper } from '../platform/library'
-import { bring, Doc, handout, isPdf, keepPdf, keyOf, type Page } from './document'
+import { bring, Doc, handout, isNotes, isPdf, keepPdf, keyOf, type Page } from './document'
 import { choosePages } from './choose'
 import { Panel } from './panel'
 import { drawPaper, isDark, PAPERS } from './paper'
+import { copyIn, copyOut, EMPTY, SLIDE, turned } from '../notes/graph'
+import type { Desk, Reader } from '../notes/desk'
+import type { DeskBar } from '../notes/bar'
 
 /** True in the Mac app, where this page sits in a tab. Set when the app is built. */
 declare const APP: boolean
@@ -27,6 +30,10 @@ const HEAD = 46, SIDE = 196
 const slides = () => meta.view === 'slides'
 const full = () => document.body.classList.contains('full')
 const items = () => w?.doc.items ?? []
+/** The page being read, by its key, since its place in the order can change. */
+let here = ''
+/** A long scroll can have pages in it shrunk to a strip with their name on. */
+const strip = (k: string) => !!meta.small?.includes(k) && (!slides() || isNotes(k))
 
 /* ---------- opening ---------- */
 
@@ -82,11 +89,119 @@ async function find(q: URLSearchParams): Promise<Meta> {
   throw new Error('Drag a PDF onto this window to open it.')
 }
 
+/* ---------- notes beside the page ---------- */
+
+const beside = $('beside'), stack = beside.firstElementChild as HTMLElement
+let desk: Desk | null = null, bar: DeskBar | null = null, opening: Promise<Desk> | null = null
+/** How much of the window the notes take, how much bigger than usual they are shown, and whether they have it to themselves. */
+let part = 0.5, mag = 1, alone = false
+const paired = () => document.body.classList.contains('pair')
+/** What lies on the desk itself. With notes open beside it, their slides are over there instead. */
+const laid = () => (paired() ? doc.slides() : doc.order)
+const wide = () => Math.round(alone ? innerWidth - side() : Math.max(320, Math.min(innerWidth - side() - 220, (innerWidth - side()) * part)))
+const zoomOf = (k: string) => (isNotes(k) && paired() ? (mag * (wide() - 44)) / doc.page(k).own.w : zoom)
+
+const reader: Reader = {
+  get doc() { return doc }, get meta() { return meta }, get w() { return w },
+  items: () => items(), slide: () => doc.slideOf(doc.order[now]), el: k => elOf(k), zoomOf, paired, pair: on => void pair(on), keep: () => keep(), stale: () => panel?.inked(),
+  go: k => goto(k), unsaved: is => { if (is) tell('unsaved', true); else if (!w.doc.unsaved) tell('unsaved', false) },
+  sized(k) {
+    // It may have grown to the left or upwards. Whatever is on it should stay where it is in the window.
+    const at = elOf(k).querySelector('.origin')?.getBoundingClientRect(), box = elOf(k).parentElement === stage ? window : beside
+    size(doc.page(k))
+    const n = elOf(k).querySelector('.origin')?.getBoundingClientRect()
+    if (at && n) box.scrollBy({ left: n.left - at.left, top: n.top - at.top, behavior: 'instant' })
+    w?.relayout()
+  },
+  laid() { now = Math.max(0, doc.order.indexOf(here)); layPages(); panel.render(); w.refresh() },
+}
+/** The notes are only loaded once something needs them. */
+const notes = () => (opening ??= Promise.all([import('../notes/desk'), import('../notes/bar')]).then(([{ Desk }, { DeskBar }]) => {
+  desk = new Desk(reader)
+  bar = new DeskBar(desk, {
+    recall: () => void import('../notes/recall').then(m => m.recall(desk!, bar!)), wall: () => void import('../notes/wall').then(m => m.wall(desk!, bar!)), make: () => makePdf(),
+    alone: on => { alone = on; if (!paired()) void pair(true); else fitPair() }, isAlone: () => alone, close: () => void pair(false), pager: () => doc.nameOf(doc.order[now]),
+    zoomed: () => `${Math.round(zoomOf(desk!.target()) * (doc.page(desk!.target()).own.w / 800) * 100)}%`,
+    zoom(k) {
+      const key = desk!.target(), p = doc.page(key), was = zoomOf(key)
+      if (!paired()) { if (k === 'fit' || k === 'all') { custom = false; refit() } else { custom = true; setZoom(zoom * k) } return }
+      if (k === 'fit') mag = 1
+      else if (k === 'all') { const z = Math.min((wide() - 44) / p.w, (innerHeight - beside.getBoundingClientRect().top - 78) / p.h); mag = z / ((wide() - 44) / p.own.w) } else mag = Math.max(0.15, Math.min(6, mag * k))
+      zoomPane(was)
+      if (k === 'all' || k === 'fit') elOf(key).scrollIntoView({ block: 'start', inline: 'center', behavior: 'instant' })
+    },
+  })
+  return desk
+}))
+/** The notes are shown at another size: keep hold of the point given, or the middle. */
+function zoomPane(was: number, at?: { x: number; y: number }) {
+  const r = beside.getBoundingClientRect(), x = at ? at.x - r.left : r.width / 2, y = at ? at.y - r.top : r.height / 2, k = zoomOf(desk!.target()) / was, to = { left: (beside.scrollLeft + x) * k - x, top: (beside.scrollTop + y) * k - y }
+  for (const el of stack.querySelectorAll<HTMLElement>('.noted')) size(doc.page(el.dataset.own!))
+  beside.scrollTo({ ...to, behavior: 'instant' }); w.relayout(); bar?.look()
+}
+
+/** Open the notes beside the page, or put them away. */
+async function pair(on: boolean, quiet = false) {
+  if (on === paired()) return
+  const d = await notes()
+  d.done(); if (!slides()) now = scrolledTo()
+  now = doc.order.indexOf(doc.slideOf(doc.order[now]))
+  document.body.classList.toggle('pair', on); beside.hidden = $('split').hidden = !on
+  if (!on) { alone = false; for (const el of stack.querySelectorAll<HTMLElement>('.noted')) { hide(doc.page(el.dataset.own!)); el.remove() } stack.replaceChildren(); d.prune(doc.order[now]) }
+  $('notes').setAttribute('aria-pressed', String(on))
+  meta.beside = on || undefined
+  layPages(); fitPair()
+  if (!slides()) elOf(doc.order[now]).scrollIntoView({ block: 'start', behavior: 'instant' })
+  if (!on || quiet) return
+  // Typing and pasting should work at once, so the pen is put down.
+  if (w.mode === 'draw') w.setMode('browse')
+  d.pick(d.target())
+  $('notebar').animate([{ opacity: 0, translate: '24px 0' }, { opacity: 1, translate: '0 0' }], { duration: 240, easing: 'cubic-bezier(.2,.7,.2,1)' })
+  stack.animate([{ opacity: 0, translate: '40px 0' }, { opacity: 1, translate: '0 0' }], { duration: 280, easing: 'cubic-bezier(.2,.7,.2,1)' })
+}
+/** Share the window out again. */
+function fitPair() {
+  document.body.style.setProperty('--pane', paired() ? `${wide()}px` : '0px'); document.body.classList.toggle('alone', paired() && alone)
+  if (!custom) refit(); else setZoom(zoom)
+  sync(); w?.relayout(); $('notebar')?.toggleAttribute('hidden', !paired() && !isNotes(doc.order[now])); bar?.look()
+}
+/** Put the white slides of the page being read in the pane beside it. */
+function sync() {
+  if (!paired() || !desk) return
+  const slide = doc.slideOf(doc.order[now]), want = desk.notesOf(slide), d = desk
+  for (const leaf of [...stack.querySelectorAll<HTMLElement>('.leaf')]) if (!want.includes(leaf.dataset.key!)) { const k = leaf.dataset.key!; hide(doc.page(k)); elOf(k).remove(); leaf.remove() }
+  want.forEach((k, i) => {
+    let leaf = stack.querySelector<HTMLElement>(`.leaf[data-key="${k}"]`)
+    if (!leaf) {
+      const small = iconButton('small', 'Shrink this note slide to a strip', () => shrinkPages([k])), more = iconButton('more', 'More', e => menu(e.currentTarget as HTMLElement, noteMenu(k)))
+      leaf = h('div', { class: 'leaf', 'data-key': k }, h('div', { class: 'cap' }, h('span'), small, more), elOf(k))
+    }
+    if (stack.children[i] !== leaf) stack.insertBefore(leaf, stack.children[i] ?? null)
+    const shut = strip(k), n = doc.boardOf(k).cards.length, b = leaf.querySelector<HTMLButtonElement>('.ic')!
+    leaf.classList.toggle('shut', shut); leaf.querySelector('span')!.textContent = `Notes for ${slides() ? 'slide' : 'page'} ${doc.numberOf(k)}${want.length > 1 ? `, ${i + 1} of ${want.length}` : ''}${shut && n ? `, ${n} note${n === 1 ? '' : 's'}` : ''}`
+    b.title = shut ? 'Open this note slide' : 'Shrink this note slide to a strip'; b.setAttribute('aria-label', b.title); b.innerHTML = I[shut ? 'big' : 'small']
+    size(doc.page(k)); if (shut) hide(doc.page(k)); else void show(doc.page(k))
+  })
+  let end = stack.querySelector<HTMLElement>(':scope > .another')
+  if (!end) end = h('button', { type: 'button', class: 'another', html: I.plus, onclick: () => { const k = d.addSlide(); elOf(k).scrollIntoView({ block: 'nearest', behavior: 'smooth' }) } }, 'Another note slide')
+  stack.append(end); bar?.pins(); bar?.look()
+}
+const noteMenu = (k: string): (Choice | '-')[] => [{ label: 'A copy of this note slide', icon: 'copy', run: () => void copyPages([k]) }, { label: 'Save it as a picture', icon: 'picture', run: async () => give(await blobOf(await doc.picture(items(), k, Math.min(4, 2400 / doc.page(k).w), true)), fileName(`${meta.title} ${doc.nameOf(k)}`, 'png')) }, ...(doc.hasNotes(k) ? ['-' as const, { label: 'Take it away', hint: 'Undo brings it back', icon: 'trash', danger: true, run: () => desk?.dropSlide(k) } as Choice] : [])]
+/** Shrink pages to a strip, or open them again. */
+function shrinkPages(keys: string[], on = !keys.every(strip)) {
+  const all = new Set(meta.small)
+  for (const k of keys) if (on) all.add(k); else all.delete(k)
+  meta.small = all.size ? [...all] : undefined
+  for (const k of keys) { if (on) hide(doc.page(k)); size(doc.page(k)); if (!on && elOf(k).isConnected) void show(doc.page(k)) }
+  keep(); sync(); w.refresh(); rail()
+}
+const makePdf = () => void import('./maker').then(m => m.maker({ doc, meta, items, now: () => doc.order[now], picked: () => panel.chosen(), give, toast: (t: string, a?: { label: string; run(): void }) => w.toast(t, a), slides: slides() }))
+
 /* ---------- pages on the desk ---------- */
 
 const seen = new IntersectionObserver(es => {
   for (const e of es) {
-    const p = doc.page((e.target as HTMLElement).dataset.sheet!)
+    const { sheet, own } = (e.target as HTMLElement).dataset, p = doc.page(sheet ?? own!)
     if (e.isIntersecting) void show(p)
     else hide(p)
   }
@@ -96,30 +211,48 @@ function elOf(key: string): HTMLElement {
   let el = els.get(key)
   if (!el) {
     el = document.createElement('section')
-    el.className = 'sheet'; el.dataset.sheet = key
+    el.className = 'sheet'
+    if (isNotes(key)) { el.classList.add('noted'); el.dataset.own = key } else el.dataset.sheet = key
     els.set(key, el)
   }
   return el
 }
-const size = (p: Page) => { const s = elOf(p.key).style; s.width = `${p.w * zoom}px`; s.height = `${p.h * zoom}px` }
+const size = (p: Page) => {
+  const el = elOf(p.key), z = zoomOf(p.key), shut = strip(p.key) && !(paired() && p.about)
+  el.classList.toggle('strip', shut); el.style.setProperty('--z', String(z))
+  el.style.width = `${shut ? Math.min(p.w * z, 760) : p.w * z}px`; el.style.height = shut ? '' : `${p.h * z}px`
+  if (shut) stripe(p, el); else el.querySelector('.stripe')?.remove()
+  if (p.about) desk?.fit(p.key)
+}
+/** A shrunk page: its number, how it begins, and a way to open it. */
+function stripe(p: Page, el: HTMLElement) {
+  if (el.querySelector('.stripe')) return
+  const say = h('span'), n = doc.boardOf(p.key).cards.length, b = h('button', { type: 'button', class: 'stripe', title: 'Open it again', onclick: () => shrinkPages([p.key], false) }, h('b', {}, p.about ? `${doc.nameOf(p.key)}` : `${slides() ? 'Slide' : 'Page'} ${doc.numberOf(p.key)}`), say)
+  b.insertAdjacentHTML('beforeend', I.big); el.append(b)
+  if (p.about) say.textContent = n ? `${n} note${n === 1 ? '' : 's'}` : ''
+  else void p.text?.().then(t => { say.textContent = t.slice(0, 90) })
+}
 
 /** Put the kept pages on the desk in their order. */
 function layPages() {
-  const keep = new Set(doc.order)
-  for (const [k, el] of els) if (!keep.has(k) && el.isConnected) { seen.unobserve(el); hide(doc.page(k)); el.remove() }
-  doc.order.forEach((k, i) => {
-    const el = elOf(k)
+  const list = laid(), keep = new Set(list)
+  for (const [k, el] of els) if (!keep.has(k) && el.parentElement === stage) { seen.unobserve(el); hide(doc.page(k)); el.remove() }
+  list.forEach((k, i) => {
+    const el = elOf(k), name = doc.nameOf(k)
+    if (el.parentElement !== stage) el.closest('.leaf')?.remove()
     size(doc.page(k))
-    el.setAttribute('aria-label', `Page ${i + 1}`); el.dataset.n = String(i + 1)
+    el.setAttribute('aria-label', isNotes(k) ? `Notes for page ${doc.numberOf(k)}` : `Page ${name}`); el.dataset.n = name
     if (stage.children[i] !== el) stage.insertBefore(el, stage.children[i] ?? null)
     seen.observe(el)
   })
-  now = Math.min(now, doc.order.length - 1)
+  now = Math.max(0, Math.min(now, doc.order.length - 1))
   mark()
 }
 
 const turns = new Map<string, number>(), drawn = new Map<string, number>()
 async function show(p: Page, again = false) {
+  if (strip(p.key)) return
+  if (p.about) { if (desk) desk.mount(p.key, elOf(p.key)); return }
   const el = elOf(p.key), k = Math.min(zoom * devicePixelRatio, 5000 / Math.max(p.w, p.h))
   if (!again && drawn.get(p.key) === k) return
   const t = (turns.get(p.key) ?? 0) + 1
@@ -136,54 +269,79 @@ async function show(p: Page, again = false) {
     el.append(box)
     await p.words(box)
   }
+  bar?.pins()
 }
-function hide(p: Page) { turns.set(p.key, (turns.get(p.key) ?? 0) + 1); drawn.delete(p.key); elOf(p.key).replaceChildren() }
+function hide(p: Page) { if (p.about) return desk?.unmount(p.key); turns.set(p.key, (turns.get(p.key) ?? 0) + 1); drawn.delete(p.key); elOf(p.key).querySelectorAll(':scope > :not(.stripe)').forEach(x => x.remove()) }
 
 const side = () => (panel?.open && !full() ? SIDE : 0)
 /** The zoom at which a page fills the room there is. In slide view that includes its height. */
 function fitted(p: Page) {
-  const room = document.documentElement.clientWidth - side() - (full() ? 24 : 108)
-  if (!slides()) return Math.min(room, 980) / p.w
-  return Math.min(room / p.w, (innerHeight - (full() ? 0 : HEAD) - (full() ? 90 : 108)) / p.h)
+  const room = Math.max(120, document.documentElement.clientWidth - side() - (paired() ? wide() + (full() ? 20 : 84) : full() ? 24 : 108)), tall = innerHeight - (full() ? 0 : HEAD) - (full() ? 90 : paired() ? 96 : 108)
+  // A note slide that has grown is shown whole as long as it can still be read; past that it scrolls.
+  const { w: pw, h: ph } = p.about ? { w: Math.min(p.w, p.own.w * 1.7), h: Math.min(p.h, p.own.h * 1.7) } : p
+  if (!slides()) return Math.min(room, 980) / pw
+  return Math.min(room / pw, tall / ph)
 }
 const percent = () => { $('zoom').textContent = `${Math.round(zoom * 100)}%` }
-function setZoom(z: number) {
-  const el = elOf(doc.order[now]), r = el.getBoundingClientRect(), part = r.height ? (innerHeight / 2 - r.top) / r.height : 0
-  zoom = Math.max(0.2, Math.min(5, z))
+function setZoom(z: number, at = { x: innerWidth / 2, y: innerHeight / 2 }) {
+  if (doc.order[now] && els.get(doc.order[now])?.parentElement !== stage) { zoom = Math.max(0.1, Math.min(6, z)); percent(); return }
+  const el = elOf(doc.order[now]), r = el.getBoundingClientRect(), into = r.height ? (at.y - r.top) / r.height : 0, over = r.width ? (at.x - r.left) / r.width : 0
+  zoom = Math.max(0.1, Math.min(6, z))
   for (const k of doc.order) size(doc.page(k))
-  if (!slides()) { const n = el.getBoundingClientRect(); scrollBy(0, n.top + n.height * part - innerHeight / 2) }
-  for (const k of doc.order) if (elOf(k).firstChild) void show(doc.page(k))
+  { const n = el.getBoundingClientRect(); scrollBy({ left: n.left + n.width * over - at.x, top: slides() && z <= fitted(doc.page(doc.order[now])) ? 0 : n.top + n.height * into - at.y, behavior: 'instant' }) }
+  for (const k of laid()) if (elOf(k).firstChild) void show(doc.page(k))
   w?.refresh(); percent()
 }
-const refit = () => setZoom(fitted(slides() ? doc.page(doc.order[now]) : doc.order.map(k => doc.page(k)).reduce((a, b) => (b.w > a.w ? b : a))))
+const refit = () => setZoom(fitted(slides() ? doc.page(doc.order[now]) : doc.slides().map(k => doc.page(k)).reduce((a, b) => (b.w > a.w ? b : a))))
 
 function scrolledTo(): number {
   let best = 0, near = Infinity
   doc.order.forEach((k, i) => {
-    const r = elOf(k).getBoundingClientRect(), d = Math.abs((Math.max(r.top, 0) + Math.min(r.bottom, innerHeight)) / 2 - innerHeight / 2) + (r.bottom < 0 || r.top > innerHeight ? 1e5 : 0)
+    const el = elOf(k)
+    if (el.parentElement !== stage) return
+    const r = el.getBoundingClientRect(), d = Math.abs((Math.max(r.top, 0) + Math.min(r.bottom, innerHeight)) / 2 - innerHeight / 2) + (r.bottom < 0 || r.top > innerHeight ? 1e5 : 0)
     if (d < near) { near = d; best = i }
   })
   return best
 }
 
 /** Show which page is current everywhere that says so. */
+let syncing = 0
 function mark() {
-  const { order } = doc
-  order.forEach((k, i) => elOf(k).classList.toggle('now', i === now))
-  const n = $<HTMLInputElement>('page')
-  if (document.activeElement !== n) n.value = String(now + 1)
-  $('total').textContent = `/ ${order.length}`
-  $<HTMLButtonElement>('prev').disabled = now === 0; $<HTMLButtonElement>('next').disabled = now === order.length - 1
+  const { order } = doc, k = order[now], was = here, list = laid(), at = list.indexOf(k), n = doc.numberOf(k), total = doc.slides().length
+  here = k
+  order.forEach((x, i) => elOf(x).classList.toggle('now', i === now))
+  const box = $<HTMLInputElement>('page')
+  if (document.activeElement !== box) box.value = String(n)
+  $('total').textContent = `/ ${total}${isNotes(k) ? ', notes' : ''}`
+  $<HTMLButtonElement>('prev').disabled = at <= 0; $<HTMLButtonElement>('next').disabled = at === list.length - 1
   rail()
   // With the bar hidden, the tray takes over the slide buttons.
-  w?.setPager(full() ? { n: now + 1, total: order.length } : null)
+  w?.setPager(full() ? { n, total } : null)
   panel?.mark()
+  if (was !== k && desk) {
+    if (was && doc.slideOf(was) !== doc.slideOf(k)) { desk.done(); const old = doc.slideOf(was); setTimeout(() => { if (doc.slideOf(here) !== old && doc.page(old)) desk!.prune(old) }, 400) }
+    // While scrolling past many pages, wait for it to stop before changing the notes beside them.
+    clearTimeout(syncing); if (slides()) sync(); else syncing = window.setTimeout(sync, 130)
+    if (!paired()) { $('notebar').toggleAttribute('hidden', !isNotes(k)); bar?.look() }
+  }
+}
+/** The page so many places along, among those on the desk. */
+const along = (d: number) => { const l = laid(), i = l.indexOf(doc.order[now]); return doc.order.indexOf(l[Math.max(0, Math.min(l.length - 1, i + d))]) }
+const step = (d: number) => go(along(d))
+/** Go to a page by its key. With notes open beside the pages, a note slide is found there. */
+async function goto(k: string) {
+  if (!doc.page(k)) return
+  const i = doc.order.indexOf(paired() ? doc.slideOf(k) : k)
+  if (i >= 0) await go(i)
+  if (paired() && isNotes(k)) elOf(k).scrollIntoView({ block: 'nearest', behavior: 'smooth' })
 }
 
 async function go(i: number) {
   i = Math.max(0, Math.min(doc.order.length - 1, i))
   const key = doc.order[i], p = doc.page(key), from = now
   now = i
+  if (paired() && isNotes(key)) return goto(key)
   if (!slides()) { mark(); elOf(key).scrollIntoView({ block: 'start', behavior: 'instant' }); return }
   const z = custom ? zoom : fitted(p)
   if (z !== zoom) { zoom = z; percent() }
@@ -193,12 +351,12 @@ async function go(i: number) {
   if (doc.order[now] !== key) return
   mark(); scrollTo(0, 0); w?.refresh()
   if (from !== i) drawAcross(elOf(key), i > from ? 1 : -1)
-  for (const near of [now + 1, now - 1]) { const k = doc.order[near]; if (k) { size(doc.page(k)); void show(doc.page(k)) } }
+  for (const near of [along(1), along(-1)]) { const k = doc.order[near]; if (k && near !== now) { size(doc.page(k)); void show(doc.page(k)) } }
 }
 
 function setView(v: 'scroll' | 'slides') {
   if (!slides()) now = scrolledTo()
-  meta.view = v; custom = false
+  meta.view = v; custom = false; stage.querySelectorAll('.stripe').forEach(x => x.remove())
   sayView(); refit(); void go(now); keep()
 }
 function sayView() {
@@ -212,7 +370,7 @@ const keep = () => { meta.updated = Date.now(); void putMeta({ ...meta, count: w
 function reorder(next: string[], land?: string) {
   const stay = doc.order[now]
   doc.arrange(next)
-  now = Math.max(0, next.indexOf(land ?? stay))
+  now = Math.max(0, doc.order.indexOf(land ?? stay))
   layPages(); keep(); panel.render(); w.refresh()
   return slides() || land ? go(now) : Promise.resolve()
 }
@@ -223,18 +381,30 @@ export const pages = {
   inkFor: (k: string) => doc.inkFor(items(), k),
   gone: () => doc.removed(),
   remove(keys: string[]) {
-    const out = new Set(keys), was = [...doc.order], left = was.filter(k => !out.has(k)), here = was[now], el = elOf(here)
+    // A note slide goes with its page. Taken away by itself, it is something done to the notes.
+    const pagesOut = keys.filter(k => !isNotes(k)), alone = keys.filter(k => isNotes(k) && !pagesOut.includes(doc.slideOf(k)))
+    for (const k of alone) desk?.dropSlide(k)
+    if (!pagesOut.length) return
+    const out = new Set(pagesOut), was = doc.slides(), left = was.filter(k => !out.has(k)), at = doc.slideOf(doc.order[now]), el = elOf(at)
     if (!left.length) return w.toast('Keep at least one. A PDF can’t be empty.')
-    if (out.has(here)) foldPicture(el)
-    void reorder(left, out.has(here) ? (was.slice(now).find(k => !out.has(k)) ?? left[left.length - 1]) : here)
-    w.toast(`Removed ${many(was.length - left.length)}.`, { label: 'Undo', run: () => void reorder(was, here) }, 8000)
+    if (out.has(at)) foldPicture(el)
+    void reorder(left, out.has(at) ? (was.slice(was.indexOf(at)).find(k => !out.has(k)) ?? left[left.length - 1]) : at)
+    w.toast(`Removed ${many(was.length - left.length)}.`, { label: 'Undo', run: () => void reorder(was, at) }, 8000)
   },
   restore() {
     const back = doc.removed()
     doc.putBack(back); void reorder(doc.order, back[0]); w.toast(`Put back ${many(back.length)}.`)
   },
   move(keys: string[], before: number) {
-    const { order } = doc, not = (k: string) => !keys.includes(k)
+    const { order } = doc
+    // Note slides dragged by themselves go to the page they are dropped behind.
+    if (keys.every(isNotes)) {
+      const to = doc.slideOf(order[Math.max(0, before - 1)]), was = structuredClone(meta.notes)
+      for (const k of keys) { const from = doc.slideOf(k); if (from === to) continue; doc.setNotes(from, doc.notesOf(from).filter(x => x !== k)); doc.belong(k, to); doc.setNotes(to, [...doc.notesOf(to), k]) }
+      const set = (n: typeof was) => { meta.notes = structuredClone(n); for (const [s2, l] of Object.entries(n ?? {})) for (const k of l) doc.belong(k, s2); doc.arrange(doc.order); keep(); reader.laid(); sync() }, now2 = structuredClone(meta.notes)
+      w.doc.alongside({ undo: () => set(was), redo: () => set(now2), here: () => true }); return set(now2)
+    }
+    const not = (k: string) => !keys.includes(k)
     void reorder([...order.slice(0, before).filter(not), ...order.filter(k => keys.includes(k)), ...order.slice(before).filter(not)])
   },
   insert(after: string, at?: HTMLElement) { addMenu(at ?? $('rail'), after) },
@@ -246,7 +416,8 @@ export const pages = {
     keep(); panel.render(); rail()
     if (!all) { const b = $('rail').querySelector('[aria-label^="Take the star"]')?.getBoundingClientRect(); if (b) petals(b.left + b.width / 2, b.top + b.height / 2, 8, ['#f2c230', '#e9a21b', '#ffd76a']) }
   },
-  menu: (k: string, at: HTMLElement | { x: number; y: number }, picked: string[]) => menu(at, pageMenu(k, picked)),
+  menu: (k: string, at: HTMLElement | { x: number; y: number }, picked: string[]) => menu(at, isNotes(k) && !(picked.includes(k) && picked.length > 1) ? noteMenu(k) : pageMenu(k, picked)),
+  name: (k: string) => doc.nameOf(k), notes: isNotes, knows: (k: string) => meta.knows?.[k]?.how,
 }
 
 /* ---------- adding to the document ---------- */
@@ -254,11 +425,11 @@ export const pages = {
 /** Slip pages in after this one, and go to the first of them. */
 function slip(keys: string[], after: string) {
   if (!keys.length) return
-  const i = doc.order.indexOf(after) + 1
+  const i = doc.order.indexOf(doc.slideOf(after)) + 1
   void reorder([...doc.order.slice(0, i), ...keys, ...doc.order.slice(i)], keys[0]).then(() => unroll(elOf(keys[0]), 460))
 }
 async function addPaper(paper: Paper, after: string, a4: boolean) {
-  const p = doc.page(after), s = a4 ? { w: 794, h: 1123 } : p.own
+  const p = doc.page(doc.slideOf(after)), s = a4 ? { w: 794, h: 1123 } : p.own
   // In a slide deck, A4 is laid on its side to match.
   const size = a4 && meta.kind === 'pdf' ? { w: 595, h: 842 } : s, key = `+${paper}-${Math.round(size.w)}x${Math.round(size.h)}-${uid().slice(0, 6)}`
   await doc.extraPage(key); slip([key], after)
@@ -278,6 +449,13 @@ async function addFrom(after: string) {
 async function copyPages(keys: string[]) {
   const after = keys[keys.length - 1], made: string[] = []
   for (const k of keys) {
+    // A copy of a note slide goes to the same page. One whose page is being copied goes along with it below.
+    if (isNotes(k)) {
+      if (keys.includes(doc.slideOf(k))) continue
+      const d = await notes(), key = d.addSlide(doc.slideOf(k)), b = doc.boardOf(k)
+      d.change(key, copyIn(EMPTY, copyOut(b, b.cards.map(c => c.id)), { x: 0, y: 0 }, SLIDE), { del: [], add: items().filter(i => keyOf(i) === k).map(i => ({ ...i, id: uid(), anchor: { ...i.anchor!, path: `[data-sheet="${key}"]` } }) as Item) })
+      sync(); w.toast('Copied.'); continue
+    }
     const from = doc.origin(k), p = doc.page(k)
     let key: string | undefined
     if (from) [key] = await doc.bringPages([from as Added]); else { key = `+${p.paper ?? 'plain'}-${Math.round(p.own.w)}x${Math.round(p.own.h)}-${uid().slice(0, 6)}`; await doc.extraPage(key) }
@@ -285,10 +463,12 @@ async function copyPages(keys: string[]) {
     if (meta.turned?.[k]) meta.turned = { ...meta.turned, [key]: meta.turned[k] }
     if (meta.room?.[k]) doc.setRoom(key, { ...meta.room[k] })
     // The copy starts with the same ink, free to go its own way.
-    const ink = items().filter(i => keyOf(i) === k).map(i => ({ ...i, id: uid(), anchor: { ...i.anchor!, path: `[data-sheet="${key}"]` } }))
+    const ink = items().filter(i => keyOf(i) === k).map(i => ({ ...i, id: uid(), anchor: { ...i.anchor!, path: `[data-sheet="${key}"]` } }) as Item)
+    if (doc.notesOf(k).length) ink.push(...doc.copyNotes(doc, k, key, items())), await doc.saveBoards(doc.notesOf(key))
     if (ink.length) w.doc.change([], ink)
     made.push(key)
   }
+  if (!made.length) return
   slip(made, after); w.toast(made.length > 1 ? `Copied ${many(made.length)}.` : 'Copied.')
 }
 function room(key: string, side: 'right' | 'below' | null, paper?: Paper) {
@@ -297,7 +477,7 @@ function room(key: string, side: 'right' | 'below' | null, paper?: Paper) {
   w.doc.amend(doc.rescale(items(), key, was))
   redo([key])
 }
-function turn(keys: string[]) { for (const k of keys) if (doc.page(k).from) w.doc.amend(doc.turn(items(), k)); redo(keys) }
+function turn(keys: string[]) { for (const k of keys) if (doc.page(k).from) { w.doc.amend(doc.turn(items(), k)); for (const n of doc.notesOf(k)) desk?.quiet(n, turned(doc.boardOf(n))) } redo(keys) }
 /** Pages have changed shape: draw them again. */
 function redo(keys: string[]) {
   for (const k of keys) { size(doc.page(k)); elOf(k).querySelector('.textLayer')?.remove(); if (elOf(k).firstChild) void show(doc.page(k), true) }
@@ -318,6 +498,7 @@ function papersFor(size: { w: number; h: number }, now: Paper | undefined, done:
 }
 let a4 = false
 function addMenu(at: HTMLElement | { x: number; y: number }, after: string) {
+  after = doc.slideOf(after)
   const own = doc.page(after).own, wide = own.w > own.h, size = a4 ? { w: 595, h: 842 } : own
   const m = menu(at, [
     { title: `New ${slides() ? 'slide' : 'page'} after this one` },
@@ -331,14 +512,16 @@ function roomMenu(at: HTMLElement, key: string) {
   menu(at, [{ title: 'Room for your own notes' },
     { label: 'Beside this page', icon: 'widen', checked: !!r?.right, run: () => room(key, 'right') }, { label: 'Below this page', icon: 'widen', checked: !!r?.below, run: () => room(key, 'below') },
     ...(r ? ['-' as const, ...(['ruled', 'grid', 'dots', 'plain'] as const).map((p): Choice => ({ label: `${PAPERS.find(x => x.id === p)!.label} lines`.replace('Plain lines', 'No lines'), checked: r.paper === p, run: () => room(key, r.right ? 'right' : 'below', p) })), '-' as const, { label: 'Take the room away', hint: 'Ink written there is hidden, not lost', icon: 'close', run: () => room(key, null) } as Choice] : []),
-    '-', { label: 'Beside every page', icon: 'widen', run: () => { for (const k of doc.order) if (!meta.room?.[k]) { const was = doc.page(k).w; doc.setRoom(k, { paper: 'ruled', right: Math.round(doc.page(k).own.w * 0.62) }); w.doc.amend(doc.rescale(items(), k, was)) } redo(doc.order) } }, ...(meta.room ? [{ label: 'Take away all added room', icon: 'close', run: () => { for (const k of Object.keys(meta.room!)) { const p = doc.page(k); if (!p) continue; const was = p.w; doc.setRoom(k, undefined); w.doc.amend(doc.rescale(items(), k, was)) } redo(doc.order) } } as Choice] : [])])
+    '-', { label: 'Beside every page', icon: 'widen', run: () => { for (const k of doc.slides()) if (!meta.room?.[k]) { const was = doc.page(k).w; doc.setRoom(k, { paper: 'ruled', right: Math.round(doc.page(k).own.w * 0.62) }); w.doc.amend(doc.rescale(items(), k, was)) } redo(doc.slides()) } }, ...(meta.room ? [{ label: 'Take away all added room', icon: 'close', run: () => { for (const k of Object.keys(meta.room!)) { const p = doc.page(k); if (!p) continue; const was = p.w; doc.setRoom(k, undefined); w.doc.amend(doc.rescale(items(), k, was)) } redo(doc.slides()) } } as Choice] : [])])
 }
 function pageMenu(k: string, picked: string[]): (Choice | '-')[] {
-  const all = picked.includes(k) && picked.length > 1 ? doc.order.filter(x => picked.includes(x)) : [k], n = all.length, some = n > 1 ? ` ${n} pages` : ''
+  const all = picked.includes(k) && picked.length > 1 ? doc.order.filter(x => picked.includes(x) && !isNotes(x)) : [k], n = all.length, some = n > 1 ? ` ${n} pages` : ''
   return [
     { label: 'Add a page after this', icon: 'plus', run: () => addMenu($('rail'), all[n - 1]) }, { label: n > 1 ? `Copy${some}` : 'Make a copy', icon: 'copy', run: () => void copyPages(all) },
+    ...(slides() ? [] : [{ label: all.every(strip) ? 'Open again' : 'Shrink to a strip', icon: all.every(strip) ? 'big' : 'small', run: () => shrinkPages(all) } as Choice]),
     ...(all.some(x => doc.page(x).from) ? [{ label: 'Turn to the right', icon: 'rotate', run: () => turn(all) } as Choice] : []), { label: all.every(pages.starred) ? 'Take the star off' : 'Star', hint: 'Find it again quickly', icon: 'star', run: () => pages.star(all) }, '-',
-    { label: n > 1 ? `Save${some} as a PDF` : 'Save this page as a PDF', icon: 'save', run: async () => { try { give(await doc.toPdf(items(), all), fileName(`${meta.title} ${n > 1 ? 'pages' : `page ${doc.order.indexOf(k) + 1}`}`, 'pdf')); w.toast('Saved in Downloads.') } catch (e) { w.toast((e as Error).message) } } },
+    { label: 'Make a PDF…', hint: 'Choose slides, and how their notes go with them', icon: 'make', run: () => makePdf() },
+    { label: n > 1 ? `Save${some} as a PDF` : 'Save this page as a PDF', icon: 'save', run: async () => { try { give(await doc.toPdf(items(), all), fileName(`${meta.title} ${n > 1 ? 'pages' : `page ${doc.nameOf(k)}`}`, 'pdf')); w.toast('Saved in Downloads.') } catch (e) { w.toast((e as Error).message) } } },
     { label: n > 1 ? `Remove${some}` : 'Remove', hint: 'You can put it back', icon: 'trash', danger: true, run: () => pages.remove(all) },
   ]
 }
@@ -346,12 +529,15 @@ function pageMenu(k: string, picked: string[]): (Choice | '-')[] {
 /** What can be done to the page on show, always within reach at the side. */
 let railFor = ''
 function rail() {
-  const k = doc.order[now], el = $('rail'), star = pages.starred(k), key = `${k}|${star}|${!!meta.room?.[k]}|${doc.order.length}`
+  const k = doc.order[now], el = $('rail'), star = pages.starred(k), key = `${k}|${star}|${!!meta.room?.[k]}|${doc.order.length}|${paired()}|${slides()}|${strip(k)}|${doc.notesOf(k).length}`
   if (!w || key === railFor) return
   railFor = key
-  const b = (i: Icon, label: string, run: (at: HTMLElement) => void, on = false) => { const x = iconButton(i, label, () => run(x)); if (on) x.setAttribute('aria-pressed', 'true'); return x }
-  const what = slides() ? 'slide' : 'page'
-  el.replaceChildren(b('plus', `Add a page after this ${what}`, at => addMenu(at, k)), b('widen', 'Make room for notes', at => roomMenu(at, k), !!meta.room?.[k]), b('star', star ? 'Take the star off' : `Star this ${what}`, () => pages.star([k]), star), b('copy', 'Make a copy', () => void copyPages([k])), ...(doc.page(k).from ? [b('rotate', 'Turn to the right', () => turn([k]))] : []), b('trash', `Remove this ${what}`, () => pages.remove([k])))
+  const b = (i: Icon, label: string, run: (at: HTMLElement) => void, on = false, tip?: string) => { const x = iconButton(i, label, () => run(x), tip); if (on) x.setAttribute('aria-pressed', 'true'); return x }
+  const what = slides() ? 'slide' : 'page', open = b('beside', paired() ? 'Close the notes' : `Notes for this ${what}`, () => void pair(!paired()), paired(), 'B')
+  if (!paired() && doc.notesOf(doc.slideOf(k)).length) open.dataset.n = String(doc.notesOf(doc.slideOf(k)).reduce((n, x) => n + doc.boardOf(x).cards.length, 0) || '')
+  if (isNotes(k)) { el.replaceChildren(open, b('copy', 'Copy this note slide', () => void copyPages([k])), ...(slides() ? [] : [b('small', 'Shrink it to a strip', () => shrinkPages([k]))]), b('trash', 'Take this note slide away', () => desk?.dropSlide(k))); return }
+  el.replaceChildren(open, b('plus', `Add a page after this ${what}`, at => addMenu(at, k)), b('widen', 'Make room for notes', at => roomMenu(at, k), !!meta.room?.[k]), b('star', star ? 'Take the star off' : `Star this ${what}`, () => pages.star([k]), star), b('copy', 'Make a copy', () => void copyPages([k])), ...(doc.page(k).from ? [b('rotate', 'Turn to the right', () => turn([k]))] : []),
+    ...(slides() ? [] : [b(strip(k) ? 'big' : 'small', 'Shrink pages to strips', at => menu(at, [{ label: strip(k) ? 'Open this page' : 'Shrink this page', run: () => shrinkPages([k]) }, { label: 'Shrink every page', run: () => shrinkPages(doc.order, true) }, { label: 'Open every page', run: () => shrinkPages(doc.order, false) }]))]), b('trash', `Remove this ${what}`, () => pages.remove([k])))
 }
 
 /* ---------- saving ---------- */
@@ -362,8 +548,8 @@ function give(b: Blob | Uint8Array, name: string) {
   a.click()
   setTimeout(() => URL.revokeObjectURL(a.href), 20000)
 }
-/** The blank page waiting at the end of a notebook isn't worth printing. */
-const worth = () => { const o = doc.order; return meta.kind === 'book' && o.length > 1 && !pages.inkFor(o[o.length - 1]).length ? o.slice(0, -1) : o }
+/** The blank page waiting at the end of a notebook isn't worth printing, and neither is a note slide with nothing on it. */
+const worth = () => { const o = doc.order.filter(k => !isNotes(k) || doc.boardOf(k).cards.length || pages.inkFor(k).length); return meta.kind === 'book' && o.length > 1 && !pages.inkFor(o[o.length - 1]).length ? o.slice(0, -1) : o }
 
 const env: Env = {
   kind: 'sheet',
@@ -371,15 +557,25 @@ const env: Env = {
   async saveInk(list) {
     Object.assign(meta, { count: list.length, updated: Date.now() })
     await saveInk(meta, list)
-    if (!w.doc.unsaved) tell('unsaved', false)
+    if (!w.doc.unsaved && !desk?.waitingToSave) tell('unsaved', false)
   },
   watchInk: cb => kv.watch<SavedInk>(inkKey(meta.id), cb),
   loadPrefs, savePrefs, watchPrefs,
-  shows(i) { const k = keyOf(i); return !k || (slides() ? k === doc.order[now] : doc.order.includes(k)) },
-  step: d => void go(now + d),
-  skip: () => pages.remove([doc.order[now]]),
+  shows(i) {
+    const k = keyOf(i)
+    if (!k) return true
+    if (strip(k)) return false
+    if (isNotes(k)) return !desk?.list && (paired() ? !!desk?.slides.has(k) : slides() ? k === doc.order[now] : doc.order.includes(k))
+    return !(paired() && alone) && (slides() ? k === doc.order[now] : doc.order.includes(k))
+  },
+  // Ink on a note slide is drawn wherever the note slide is just now: in the pane, or among the pages.
+  home: i => { const k = keyOf(i); return k && isNotes(k) ? (paired() ? 'in:#beside' : 'page') : undefined },
+  homeAt: (x, y) => (paired() && document.elementFromPoint(x, y)?.closest('#beside') ? beside : null),
+  step: d => void step(d),
+  skip: () => pages.remove([doc.slideOf(doc.order[now])]),
   exports: [
     { id: 'pdf', label: 'PDF with your ink', hint: 'Only the pages you kept. Text stays selectable' },
+    { id: 'make', label: 'Make a PDF…', hint: 'Choose slides, notes and layout' },
     { id: 'inked', label: 'PDF of written pages only', hint: 'Leaves out pages without ink' },
     { id: 'handout', label: 'Handout to print', hint: 'Several to a sheet. Dark slides turn white' },
     { id: 'png', label: 'Picture of this page', hint: 'PNG' },
@@ -387,6 +583,7 @@ const env: Env = {
     { id: 'backup', label: 'Editable copy of the ink', hint: 'Bring it back from the library' },
   ],
   async export(what) {
+    if (what === 'make') { makePdf(); return '' }
     if (what === 'pdf') give(await doc.toPdf(items(), worth()), fileName(meta.title, 'pdf'))
     else if (what === 'inked') {
       const keys = doc.written(items())
@@ -395,7 +592,7 @@ const env: Env = {
     } else if (what === 'handout') give(await handout(doc, items(), worth()), fileName(`${meta.title} handout`, 'pdf'))
     else if (what === 'png') {
       const i = slides() ? now : scrolledTo(), k = doc.order[i]
-      give(await blobOf(await doc.picture(items(), k, Math.min(4, 2400 / doc.page(k).w), true)), fileName(`${meta.title} page ${i + 1}`, 'png'))
+      give(await blobOf(await doc.picture(items(), k, Math.min(4, 2400 / doc.page(k).w), true)), fileName(`${meta.title} page ${doc.nameOf(k)}`, 'png'))
     } else if (what === 'html') {
       const out: HtmlPage[] = []
       for (const k of worth()) { const p = doc.page(k), scale = Math.min(2, 2000 / p.w); const base = await doc.picture([], k, scale, false); out.push({ base, placed: judge(pages.inkFor(k), base, scale), scale, width: Math.min(1100, p.w * 1.3) }) }
@@ -463,11 +660,38 @@ const reason = (e: Error) => /Password/i.test(e.name) ? 'This PDF needs a passwo
   : /InvalidPDF|FormatError/i.test(e.name) ? 'That file is damaged or isn’t really a PDF.' : e.message
 addEventListener('dragover', e => { if (e.dataTransfer?.types.includes('Files')) e.preventDefault() })
 addEventListener('drop', e => {
-  const f = e.dataTransfer?.files[0]
+  const f = e.dataTransfer?.files[0], on = desk && !e.defaultPrevented && e.dataTransfer ? desk.over(e) : null
+  if (on && !typingIn(e.composedPath()[0])) { e.preventDefault(); return void desk!.paste(hold(e.dataTransfer!), on.key, { x: Math.round(on.at.x), y: Math.round(on.at.y) }) }
   if (!f) return
   if (f.type.startsWith('image/') && w) { e.preventDefault(); void putPicture(f, { x: e.clientX, y: e.clientY }) } else if (!APP) { e.preventDefault(); void useFile(f) }
 })
-addEventListener('paste', e => { const f = [...(e.clipboardData?.files ?? [])].find(x => x.type.startsWith('image/')); if (f && w) { e.preventDefault(); void putPicture(f) } })
+/** What was dropped or pasted, kept past the moment the browser lets go of it. */
+function hold(d: DataTransfer): DataTransfer {
+  const c = new DataTransfer()
+  for (const t of d.types) if (t !== 'Files') c.setData(t, d.getData(t))
+  for (const f of d.files) c.items.add(f)
+  return c
+}
+const typingIn = (t: EventTarget | undefined) => t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))
+// Anything pasted while reading becomes a note about the page on show. With the notes put away, a picture goes on the page itself.
+addEventListener('paste', e => {
+  const d = e.clipboardData
+  if (!d || !w || e.defaultPrevented || typingIn(e.composedPath()[0]) || document.querySelector('dialog[open], #large')) return
+  const f = [...d.files].find(x => x.type.startsWith('image/')), open = paired() || isNotes(doc.order[now])
+  if (!open && f && !d.getData('text/plain').trim()) { e.preventDefault(); return void putPicture(f) }
+  if (!d.types.length) return
+  e.preventDefault()
+  const kept = hold(d)
+  void (async () => { const k = await notes(); if (!open) await pair(true); const at = k.under(); await k.paste(kept, at?.key, at && !k.chosen.length ? { x: Math.round(at.at.x), y: Math.round(at.at.y) } : undefined) })()
+})
+for (const what of ['copy', 'cut'] as const) addEventListener(what, e => {
+  if (!desk || desk.editing || typingIn(e.composedPath()[0]) || !getSelection()?.isCollapsed) return
+  const c = desk.copied()
+  if (!c || !e.clipboardData) return
+  e.preventDefault()
+  e.clipboardData.setData('application/x-kalam-notes', JSON.stringify(c)); e.clipboardData.setData('text/plain', bar!.textOf(desk.at!, new Set(c.board.cards.map(x => x.id)))); e.clipboardData.setData('text/html', desk.htmlOf(c.board))
+  if (what === 'cut') desk.erase(true)
+})
 
 async function main() {
   const q = new URLSearchParams(location.search), from = q.get('from')
@@ -491,7 +715,9 @@ async function main() {
   zoom = fitted(doc.page(doc.order[0]))
   w = new Writer(env)
   panel = new Panel(pages, $('panel'))
-  const room = () => { document.body.classList.toggle('paneled', side() > 0); w.inset(full() ? 0 : HEAD, side()) }
+  const room = () => { document.body.classList.toggle('paneled', side() > 0); w.inset(full() ? 0 : HEAD, side()); document.body.style.setProperty('--pane', paired() ? `${wide()}px` : '0px') }
+  { const saved = await kv.get<{ part?: number }>('beside'); if (saved?.part) part = saved.part }
+  if (meta.notes || meta.beside) await notes()
   layPages()
   await w.start()
   room(); percent(); $('controls').hidden = $('tools').hidden = false
@@ -499,25 +725,27 @@ async function main() {
   if (slides()) await go(0)
   rail()
   // A link to one page, by its number in the PDF as it came.
-  const goto = (n: string) => { const i = doc.order.indexOf(n); void go(i >= 0 ? i : +n - 1) }
+  const goTo = (n: string) => { const k = doc.page(n) ? n : doc.slides()[+n - 1]; if (k) void goto(k) }
   w.onChange(() => { if (w.doc.unsaved) tell('unsaved', true) })
-  Object.assign(window, { goto, flush: () => w.flush(), absorb: async (c: Partial<Meta>) => {
+  Object.assign(window, { goto: goTo, flush: async () => { await desk?.flush(); await w.flush() }, reader: { get doc() { return doc }, get w() { return w }, get desk() { return desk }, get bar() { return bar } }, absorb: async (c: Partial<Meta>) => {
     Object.assign(meta, c)
     if (c.cover) { keepTo(EDGE_OF[c.cover.cloth], c.cover.way); tell('cloth', c.cover) }
     if (c.title) { $<HTMLInputElement>('title').value = document.title = c.title; tell('title', { id: meta.id, title: c.title }) }
     await putMeta({ ...meta, count: w.doc.size })
   } })
-  if (page) goto(page)
+  if (meta.beside) await pair(true, true)
+  if (page) goTo(page)
   const lighten = () => { if (isDark(meta.paper) && luminance(w.color ?? '#ffffff') < 0.35) w.setColor('#ffffff') }
   lighten()
   if (from && meta.kind === 'pdf') await bringOver(from)
 
   w.onChange(() => {
     // Writing on the last page of a notebook brings out a fresh one.
-    if (meta.kind === 'book' && pages.inkFor(doc.order[doc.order.length - 1]).length) {
+    desk?.inked()
+    if (meta.kind === 'book' && pages.inkFor(doc.slides().at(-1)!).length) {
       const n = doc.originals().length + 1
       doc.bookPage(n)
-      void reorder([...doc.order, String(n)])
+      void reorder([...doc.slides(), String(n)])
     }
     panel.inked()
   })
@@ -536,30 +764,58 @@ async function main() {
   const zoomBy = (k: number) => { custom = true; setZoom(zoom * k) }
   $('in').onclick = () => zoomBy(1.2); $('out').onclick = () => zoomBy(1 / 1.2)
   $('zoom').onclick = () => { custom = false; refit() }
-  $('prev').onclick = () => void go(now - 1); $('next').onclick = () => void go(now + 1)
+  $('prev').onclick = () => void step(-1); $('next').onclick = () => void step(1)
+  $('notes').onclick = () => void pair(!paired())
   $('view').onclick = () => setView(slides() ? 'scroll' : 'slides')
   $('present').onclick = () => { if (!slides()) setView('slides'); void document.documentElement.requestFullscreen() }
   $('add').onclick = () => addMenu($('add'), doc.order[now])
-  $('pages').onclick = () => { panel.toggle(); $('pages').setAttribute('aria-expanded', String(panel.open)); room(); if (!custom) refit(); w.relayout() }
+  $('pages').onclick = () => { panel.toggle(); $('pages').setAttribute('aria-expanded', String(panel.open)); room(); if (paired()) fitPair(); else if (!custom) refit(); w.relayout() }
   const num = $<HTMLInputElement>('page')
-  num.onchange = () => { const n = parseInt(num.value); if (n) void go(n - 1); num.blur(); mark() }
+  num.onchange = () => { const n = parseInt(num.value), all = doc.slides(); if (n) void goto(all[Math.max(0, Math.min(all.length - 1, n - 1))]); num.blur(); mark() }
   num.onkeydown = e => { if (e.key === 'Enter') num.blur() }
   document.addEventListener('fullscreenchange', () => {
     document.body.classList.toggle('full', !!document.fullscreenElement)
-    room(); mark(); custom = false; refit()
+    room(); mark(); custom = false; if (paired()) fitPair(); else refit()
   })
+  // Pinching on the trackpad, or ⌃ with the wheel, makes whatever is under the pointer bigger or smaller.
+  addEventListener('wheel', e => {
+    if (!e.ctrlKey) return
+    e.preventDefault()
+    const k = Math.exp(-Math.max(-60, Math.min(60, e.deltaY)) * 0.01), t = document.elementsFromPoint(e.clientX, e.clientY)
+    if (paired() && t.some(x => x === beside)) { const was = zoomOf(desk!.target()); mag = Math.max(0.15, Math.min(6, mag * k)); zoomPane(was, { x: e.clientX, y: e.clientY }) } else if (t.some(x => x === stage || x.classList.contains('sheet'))) { custom = true; setZoom(zoom * k, { x: e.clientX, y: e.clientY }) }
+  }, { passive: false })
+  // The edge between the page and its notes can be dragged, and a double press puts it back in the middle.
+  const split = $('split')
+  split.addEventListener('pointerdown', e => {
+    if ((e.target as HTMLElement).closest('button')) return
+    e.preventDefault(); split.setPointerCapture(e.pointerId); document.body.classList.add('splitting')
+    let queued = 0
+    const move = (m: PointerEvent) => { alone = false; part = Math.max(0.18, Math.min(0.85, (innerWidth - m.clientX) / (innerWidth - side()))); cancelAnimationFrame(queued); queued = requestAnimationFrame(() => { document.body.style.setProperty('--pane', `${wide()}px`); for (const el of stack.querySelectorAll<HTMLElement>('.noted')) size(doc.page(el.dataset.own!)); if (!custom) { zoom = fitted(doc.page(doc.order[now])); for (const k of laid()) size(doc.page(k)) } w.relayout() }) }
+    split.addEventListener('pointermove', move)
+    split.addEventListener('pointerup', () => { split.removeEventListener('pointermove', move); cancelAnimationFrame(queued); document.body.classList.remove('splitting'); void kv.set({ beside: { part } }); fitPair() }, { once: true })
+  })
+  const share = (p: number) => { alone = false; part = p; void kv.set({ beside: { part } }); fitPair() }
+  split.addEventListener('dblclick', () => share(0.5))
+  $('tuck-page').onclick = () => share(part > 0.7 ? 0.5 : 0.8); $('tuck-notes').onclick = () => { if (part < 0.35) void pair(false); else share(part > 0.7 ? 0.5 : 0.26) }
   let sizing = 0
-  addEventListener('resize', () => { clearTimeout(sizing); sizing = window.setTimeout(() => { if (slides() && !custom) refit() }, 120) })
+  addEventListener('resize', () => { clearTimeout(sizing); sizing = window.setTimeout(() => { room(); if (paired()) fitPair(); else if (slides() && !custom) refit() }, 120) })
 
   addEventListener('keydown', e => {
     const t = e.composedPath()[0]
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'f') { e.preventDefault(); if (!panel.open) $('pages').click(); return panel.find() }
-    if (e.metaKey || e.ctrlKey || e.altKey || t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement || t instanceof HTMLSelectElement) return
+    if ((e.metaKey || e.ctrlKey) && e.key === '\\') { e.preventDefault(); return void pair(!paired()) }
+    const typing = t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement || t instanceof HTMLSelectElement || (t instanceof HTMLElement && t.isContentEditable)
+    // The pen answers to these itself; while it is put down they still have to work.
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z' && !typing && w.mode === 'browse') { e.preventDefault(); if (e.shiftKey) w.redo(); else w.undo(); return }
+    if (e.metaKey || e.ctrlKey || e.altKey || typing || document.querySelector('#aim, #large, #wall, #maker, .menu')) return
     if (w.mode === 'browse' && e.key.toLowerCase() === 'p') return w.setMode('draw')
     if (panel.has(t)) return
-    if (e.key.toLowerCase() === 'x') return pages.remove([doc.order[now]])
-    const step = { ArrowRight: 1, PageDown: 1, ArrowLeft: -1, PageUp: -1, ...(slides() && { ArrowDown: 1, ArrowUp: -1, ' ': e.shiftKey ? -1 : 1 }) }[e.key]
-    if (step && !(e.key === ' ' && t instanceof HTMLButtonElement)) { e.preventDefault(); void go(now + step) }
+    const c = e.key.toLowerCase()
+    if (w.mode === 'browse' && c === 'b') return void pair(!paired())
+    if (w.mode === 'browse' && c === 's') return void notes().then(() => bar!.snip())
+    if (c === 'x' && !desk?.has(t)) return pages.remove([doc.order[now]])
+    const by = { ArrowRight: 1, PageDown: 1, ArrowLeft: -1, PageUp: -1, ...(slides() && { ArrowDown: 1, ArrowUp: -1, ' ': e.shiftKey ? -1 : 1 }) }[e.key]
+    if (by && !(e.key === ' ' && t instanceof HTMLButtonElement)) { e.preventDefault(); void step(by) }
     else if (e.key === 'Home') { e.preventDefault(); void go(0) } else if (e.key === 'End') { e.preventDefault(); void go(doc.order.length - 1) }
   })
 }

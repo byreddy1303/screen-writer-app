@@ -199,6 +199,8 @@ export class Doc {
   addNotes(slide: string, board: Board = EMPTY): string { const key = this.blankNotes(slide); this.boards.set(key, board); this.keepNotes(key); return key }
   /** A white slide ready to be written on. It isn't part of the document until something is on it. */
   blankNotes(slide: string): string { const { w, h } = this.page(slide).own, key = `+notes-${Math.round(w)}x${Math.round(h)}-${newId().slice(0, 8)}`; this.notePage(key, slide); return key }
+  /** A note slide that was moved to another page. */
+  belong(key: string, slide: string) { const p = this.page(key); if (p) p.about = slide }
   hasNotes(key: string) { return !!this.meta.notes?.[this.slideOf(key)]?.includes(key) }
   keepNotes(key: string) {
     const slide = this.slideOf(key)

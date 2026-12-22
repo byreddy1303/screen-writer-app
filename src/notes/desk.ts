@@ -448,7 +448,10 @@ export class Desk implements Hand {
     if (!s || !b.cards.length) return
     const next = stretch(arrange(b, s.size, this.base(key), way))
     this.glide(key, () => (quietly ? this.quiet(key, next) : this.change(key, next, this.carry(key, b, next))))
+    this.ontidy(key)
   }
+  /** Once arranged, the notes should all be in sight if they can be read that way. */
+  ontidy: (key: string) => void = () => {}
   /** Let cards slide to where they are going rather than jump. */
   private glide(key: string, f: () => void) {
     const s = this.slides.get(key), was = new Map([...(s?.cards ?? [])].map(([id, v]) => [id, { x: parseFloat(v.el.style.left), y: parseFloat(v.el.style.top) }]))
@@ -696,7 +699,8 @@ export class Desk implements Hand {
   }
 
   private double = (e: MouseEvent) => {
-    const s = this.slideAt(e.target), t = e.target as HTMLElement
+    // The first press may have drawn things afresh, so look at what is there now.
+    const t = (document.elementFromPoint(e.clientX, e.clientY) ?? e.target) as HTMLElement, s = this.slideAt(t)
     if (!s || this.r.w.mode === 'draw') return
     const id = t.closest<HTMLElement>('.card')?.dataset.card, line = t.closest<HTMLElement>('[data-line]')?.dataset.line
     if (id && t.closest('.edge')) { const c = cardOf(this.boardOf(s.key), id); if (c?.doc) void widthFor(c.doc, this.picture).then(w => this.set({ w: w === c.w ? CARD : w }, s.key, [id])); return }
@@ -775,6 +779,8 @@ export class Desk implements Hand {
     if (id && !(this.at === s.key && this.sel.has(id))) this.pick(s.key, [id]); else if (line) this.pick(s.key, [], line); else if (!id) this.pick(s.key)
     menu({ x: e.clientX, y: e.clientY }, this.menuFor(s.key, id, line, s.at(e)))
   }
+  /** Which note slide something was dropped on, and where. */
+  over(e: { clientX: number; clientY: number }): { key: string; at: { x: number; y: number } } | null { const s = this.slideAt(document.elementFromPoint(e.clientX, e.clientY)); return s ? { key: s.key, at: s.at(e) } : null }
   /** Where the pointer is on a note slide, if it is on one. */
   under(): { key: string; at: { x: number; y: number } } | null { const s = this.slideAt(document.elementFromPoint(this.pointer.clientX, this.pointer.clientY)); return s ? { key: s.key, at: s.at(this.pointer) } : null }
 
@@ -795,6 +801,19 @@ export class Desk implements Hand {
       for (const k of Object.keys(more) as (keyof More)[]) more[k] = Math.ceil(more[k]! / 20) * 20
       if (Object.keys(more).length) this.quiet(s.key, stretch(this.boardOf(s.key), more))
     }
+  }
+  /** Cards as they would be in a document, for pasting into another app. */
+  htmlOf(b: Board): string { const e = this.scribe, t = treeOf(b); return t.order.map(({ id }) => { e.commands.setContent(cardOf(b, id)?.doc ?? '', { emitUpdate: false }); return e.getHTML() }).join('\n') }
+  /** What a card says, as Markdown. */
+  markdown(doc: JSONContent): string { const e = this.scribe; e.commands.setContent(doc, { emitUpdate: false }); return e.getMarkdown() }
+  /** An editor for one card, opened large. */
+  openLarge(box: HTMLElement, c: Card): Editor {
+    const e = new EditorClass({
+      element: box, content: c.doc ?? '', autofocus: 'end', extensions: [...blocks(this.host, () => 'Write, or press / to insert'), suggest('insert', '/', this.typing.findInsert), suggest('docs', '[[', this.typing.findDocs, { spaces: true, empty: 'No note or PDF by that name.' })],
+      editorProps: { attributes: { 'aria-label': 'Note', spellcheck: 'true' }, handlePaste: (_v, x) => !!x.clipboardData && putIn(e, x.clipboardData, { link: url => void this.typing.putLink(url), pictures: l => void this.typing.putPictures(l) }) },
+      onTransaction: () => { if (this.typing.e === e) { this.typing.bar(); this.typing.around() } },
+    })
+    this.typing.e = e; return e
   }
   look(l: Look) { this.setLine({ look: l === 'line' ? undefined : l }) }
   hues = HUES

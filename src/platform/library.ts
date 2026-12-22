@@ -52,6 +52,8 @@ export interface Meta {
   sources?: Record<string, string[]>
   /** The white note slides belonging to each page, by the page's key. */
   notes?: Record<string, string[]>
+  /** Whether the notes were open beside the pages. */
+  beside?: boolean
   /** Pages shown only as a strip with their name. */
   small?: string[]
   /** How well each page was known when last revised. */
