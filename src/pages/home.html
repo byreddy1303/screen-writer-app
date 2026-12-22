@@ -7,8 +7,8 @@
 <link rel="stylesheet" href="home.css">
 <main>
   <header>
-    <h1>Screen Writer</h1>
-    <canvas id="flourish" width="1360" height="120" aria-hidden="true"></canvas>
+    <h1>Screen Writer <small>from Kalam</small></h1>
+    <canvas id="pens" width="1360" height="120" aria-hidden="true"></canvas>
   </header>
 
   <section id="note" hidden><p></p></section>
@@ -33,9 +33,9 @@
     <div class="tools">
       <h2>Your ink</h2>
       <input id="find" type="search" placeholder="Find by title or site" aria-label="Find by title or site">
-      <button id="import" type="button">Import</button>
-      <button id="export" type="button">Export all</button>
-      <input id="backup" type="file" accept=".json,application/json" hidden>
+      <button id="import" type="button">Bring a copy in</button>
+      <button id="export" type="button">Save a full copy</button>
+      <input id="backup" type="file" accept=".kalam,.zip,.json,application/json" hidden>
     </div>
     <div class="does">
       <div id="kinds" class="seg" role="group" aria-label="Show" hidden><button data-kind="all">All</button><button data-kind="web">Web pages</button><button data-kind="pdf">PDFs</button><button data-kind="book">Notebooks</button></div>
@@ -43,6 +43,7 @@
     </div>
     <ul id="list"></ul>
     <p id="empty" hidden></p>
+    <p class="carry">A full copy holds your PDFs, notebooks and ink in one file. To carry on in Kalam on your Mac, open its Settings, choose “Bring a copy in”, and pick that file.</p>
   </section>
 </main>
 <div id="toast" role="status"></div>

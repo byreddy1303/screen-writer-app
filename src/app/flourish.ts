@@ -81,17 +81,24 @@ export function drawAcross(el: HTMLElement, way: 1 | -1) {
   const at = (x: number) => ({ transform: `translateX(${x}px)` })
   void strip.animate(way > 0 ? [at(r.width - 10), at(0)] : [at(0), at(r.width - 10)], { ...o, fill: 'both' }).finished.then(() => strip.remove())
 }
-/** Something being taken away: it folds up like cloth. Hands back a way to unfold it, in case it returns. */
-export async function fold(el: Element): Promise<() => void> {
-  if (!lively()) return () => {}
-  const a = play(el, [{ scale: '1 1', opacity: 1 }, { scale: '1 .45', opacity: 0.9, offset: 0.45 }, { scale: '.3 .1', opacity: 0 }], 260, 'cubic-bezier(.5,0,.8,.4)')
-  await a.finished
-  return () => a.cancel()
+const FOLD: Keyframe[] = [{ scale: '1 1', opacity: 1 }, { scale: '1 .45', opacity: 0.9, offset: 0.45 }, { scale: '.3 .1', opacity: 0 }]
+/** Something being taken away: it folds up like cloth. */
+export async function fold(el: Element) { if (lively()) await play(el, FOLD, 260, 'cubic-bezier(.5,0,.8,.4)').finished }
+/** The same for a page that has already gone. Only its picture folds, so the next key can follow at once. */
+export function foldPicture(sheet: HTMLElement) {
+  const c = sheet.querySelector('canvas'), r = sheet.getBoundingClientRect()
+  if (!lively() || !c || !r.width) return
+  const g = document.createElement('canvas'), k = Math.min(1, 1000 / r.width)
+  g.width = r.width * k; g.height = r.height * k
+  g.getContext('2d')!.drawImage(c, 0, 0, g.width, g.height)
+  g.style.cssText = `position:fixed;left:${r.left}px;top:${r.top}px;width:${r.width}px;height:${r.height}px;box-shadow:0 18px 40px -20px var(--shade)`
+  layer().append(g)
+  void play(g, FOLD, 280, 'cubic-bezier(.5,0,.8,.4)').finished.then(() => g.remove())
 }
 /** Something new: it unrolls from its top edge. */
 export const unroll = (el: Element, ms = 260) => { if (lively()) el.animate([{ clipPath: 'inset(-60px -20px 100% -20px)', opacity: 0.4 }, { clipPath: 'inset(-60px -20px -60px -20px)', opacity: 1 }], { duration: ms, easing: 'cubic-bezier(.2,.7,.2,1)' }) }
 
-const WIDE = '.act, .plain, .go, .menu button, .kinds button, .start, .tab, .chip, .hit, .entry, .item, .seg button, .does button', SMALL = '.ic, .day, .ways button, .dots button, .b, .ink'
+const WIDE = '.act, .plain, .go, .menu button, .kinds button, .start, .tab, .chip, .hit, .entry, .item, .seg button, .does button, .tools button, #bulk button, #drop', SMALL = '.ic, .day, .ways button, .dots button, .b, .ink'
 let room = 'library'
 export const inRoom = (r: string) => { room = r }
 /** Listen for presses anywhere on this page. */

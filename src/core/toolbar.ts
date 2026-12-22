@@ -314,7 +314,7 @@ export class Toolbar {
 
   closePopover(): boolean {
     if (!this.pop) return false
-    this.pop.remove(); this.pop = null; this.popKind = null; this.popFrom = null
+    this.pop.remove(); this.pop = null; this.popKind = null; this.popFrom = null; this.w.ui.host.toggleAttribute('data-popped', false)
     this.btn.forEach(b => b.removeAttribute('aria-expanded'))
     return true
   }
@@ -330,7 +330,7 @@ export class Toolbar {
     this.pop.addEventListener('keydown', e => { if (e.key === 'Escape') { e.stopPropagation(); this.closePopover(); from.focus() } })
     this.popKind = kind; this.popFrom = from
     from.setAttribute('aria-expanded', 'true')
-    this.w.ui.root.append(this.pop)
+    this.w.ui.root.append(this.pop); this.w.ui.host.toggleAttribute('data-popped', true)
     this.fill(); this.placePop()
   }
   private placePop() { if (this.pop && this.popFrom) this.beside(this.pop, this.popFrom.getBoundingClientRect(), 12) }

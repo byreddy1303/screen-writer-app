@@ -9,12 +9,5 @@ header { box-shadow: 0 1px 0 var(--rule) } header a[href="home.html"] { display:
 /* The bar ends in the document's own border, which meets the one at the side. */
 header::after { content: ""; position: absolute; inset: auto 0 -6px; height: 6px; background: var(--zari-dim, none) 0 0 / 8px 6px repeat-x; rotate: 180deg; pointer-events: none }
 #ground { position: fixed; right: -80px; bottom: -120px; width: 540px; height: 540px; color: var(--ink); opacity: .05; pointer-events: none; z-index: -1; -webkit-mask: radial-gradient(closest-side, #000 52%, transparent); mask: radial-gradient(closest-side, #000 52%, transparent) } .night #ground { opacity: .07 } #ground svg { display: block; width: 100% } .full #ground { display: none }
-/* Between one page and the next lies a woven border, with the next page's number on it. */
-body:not(.slides) #stage { gap: 58px } .sheet { overflow-clip-margin: 60px }
-body:not(.slides) .sheet:not(:first-child)::before { content: ""; position: absolute; inset: -37px 0 auto; height: 16px; background: var(--edge-m) 50% 0 / var(--edge-m-size) repeat-x; border-radius: 3px; box-shadow: 0 6px 14px -8px var(--shade) }
-body:not(.slides) .sheet:not(:first-child)::after { content: attr(data-n); position: absolute; left: 50%; top: -42px; translate: -50% 0; padding: 4px 14px; border-radius: 14px; background: var(--paper); box-shadow: 0 0 0 1px var(--rule); font: 600 13.5px/18px var(--ui); color: var(--dim); font-variant-numeric: tabular-nums }
-#rail { padding: 14px 4px 4px; border-radius: 4px 4px 12px 12px; background: var(--edge-s, none) 0 0 / var(--edge-s-size) repeat-x, var(--tray) }
-.does button { background: var(--zari-dim, none) 0 calc(100% + 6px) / 8px 6px repeat-x, var(--page); transition: background-position .22s } .does button:hover { background-position: 0 100%, 0 0 }
-#panel li.now button { outline: 2px solid var(--go); outline-offset: 2px }
 .sheet { box-shadow: 0 0 0 1px rgb(27 33 66 / .07), 0 18px 40px -26px var(--shade) }
 .slides .sheet { border-radius: 2px }

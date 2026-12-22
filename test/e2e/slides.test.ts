@@ -104,7 +104,7 @@ test('the downloaded PDF opens with the website’s ink on it', async () => {
   const opening = r.ctx.waitForEvent('page')
   await page.getByRole('button', { name: 'Write on it' }).click()
   reader = await opening
-  await reader.getByRole('toolbar').waitFor()
+  await reader.getByRole('toolbar', { name: 'Screen Writer tools' }).waitFor()
   await reader.getByText('Added your ink from 3 slides on the website.').waitFor()
   assert.equal(await reader.textContent('#total'), '/ 6')
   assert.equal(await reader.locator('.sheet:visible').count(), 1, 'one slide at a time')
@@ -143,7 +143,7 @@ test('slides can be removed, put back, moved and added', async () => {
   await reader.locator('#panel li').nth(5).getByRole('button').dragTo(reader.locator('#panel li').first(), { targetPosition: { x: 60, y: 4 } }); await pause(300)
   assert.deepEqual(await order(), ['6', '1', '2', '3', '4', '5'])
   await reader.locator('#panel li').nth(1).getByRole('button').click()
-  await reader.getByRole('button', { name: 'Add blank' }).click(); await pause(500)
+  await reader.locator('#panel').getByRole('button', { name: 'Add page' }).click(); await reader.locator('.papers').getByRole('button', { name: 'Plain' }).click(); await pause(500)
   const now = await order(); assert.equal(now.length, 7); assert.match(now[2]!, /^\+plain-960x540-/)
   const s = (await reader.locator('.sheet.now').boundingBox())!
   await tool(reader, 'Ballpoint'); await stroke(reader, wave(s.x + 100, s.y + 100, 300, 20)); await pause(700)
@@ -154,7 +154,7 @@ test('slides can be removed, put back, moved and added', async () => {
 
 test('the arrangement is remembered', async () => {
   const was = await order()
-  await pause(600); await reader.reload(); await reader.getByRole('toolbar').waitFor()
+  await pause(600); await reader.reload(); await reader.getByRole('toolbar', { name: 'Screen Writer tools' }).waitFor()
   await reader.getByRole('button', { name: 'Pages', exact: true }).click(); await pause(500)
   assert.deepEqual(await order(), was)
 })

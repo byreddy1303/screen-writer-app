@@ -104,6 +104,12 @@ export async function dress() {
   return l
 }
 
+/** For the pages in Chrome, which have no settings of their own: the usual cloth, by day or by night. */
+export function dressPlainly() {
+  const night = matchMedia('(prefers-color-scheme: dark)'), on = () => { document.documentElement.classList.toggle('night', night.matches); dressIn({ dark: night.matches }) }
+  on(); night.addEventListener('change', on)
+}
+
 /** Tell the outer window something: open a page, rename this tab. */
 export const tell = (what: string, arg?: unknown) => { if (parent !== window) parent.postMessage({ kalam: what, arg }, location.origin) }
 export const open = (href: string) => (parent === window ? void (location.href = href) : tell('open', href))

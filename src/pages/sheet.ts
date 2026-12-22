@@ -1,8 +1,8 @@
 import { Writer, uid, type Env } from '../core/writer'
 import { luminance } from '../core/paint'
 import type { Icon } from '../app/icons'
-import { dress, h, iconButton, menu, tell, type Choice } from '../app/ui'
-import { drawAcross, enliven, fold, petals, unroll } from '../app/flourish'
+import { dress, dressPlainly, h, iconButton, menu, tell, type Choice } from '../app/ui'
+import { drawAcross, enliven, foldPicture, petals, unroll } from '../app/flourish'
 import { coverOf } from '../app/store'
 import { keepTo } from '../core/woven'
 import { EDGE_OF, groundSvg } from '../core/cloth'
@@ -192,7 +192,7 @@ async function go(i: number) {
   await show(p)
   if (doc.order[now] !== key) return
   mark(); scrollTo(0, 0); w?.refresh()
-  if (APP && from !== i) drawAcross(elOf(key), i > from ? 1 : -1)
+  if (from !== i) drawAcross(elOf(key), i > from ? 1 : -1)
   for (const near of [now + 1, now - 1]) { const k = doc.order[near]; if (k) { size(doc.page(k)); void show(doc.page(k)) } }
 }
 
@@ -222,12 +222,11 @@ export const pages = {
   order: () => doc.order, now: () => now, page: (k: string) => doc.page(k), go,
   inkFor: (k: string) => doc.inkFor(items(), k),
   gone: () => doc.removed(),
-  async remove(keys: string[]) {
+  remove(keys: string[]) {
     const out = new Set(keys), was = [...doc.order], left = was.filter(k => !out.has(k)), here = was[now], el = elOf(here)
     if (!left.length) return w.toast('Keep at least one. A PDF can’t be empty.')
-    const unfold = APP && out.has(here) ? await fold(el) : () => {}
+    if (out.has(here)) foldPicture(el)
     void reorder(left, out.has(here) ? (was.slice(now).find(k => !out.has(k)) ?? left[left.length - 1]) : here)
-    unfold()
     w.toast(`Removed ${many(was.length - left.length)}.`, { label: 'Undo', run: () => void reorder(was, here) }, 8000)
   },
   restore() {
@@ -245,7 +244,7 @@ export const pages = {
     for (const k of keys) if (all) now.delete(k); else now.add(k)
     meta.stars = now.size ? [...now] : undefined
     keep(); panel.render(); rail()
-    if (APP && !all) { const b = $('rail').querySelector('[aria-label^="Take the star"]')?.getBoundingClientRect(); if (b) petals(b.left + b.width / 2, b.top + b.height / 2, 8, ['#f2c230', '#e9a21b', '#ffd76a']) }
+    if (!all) { const b = $('rail').querySelector('[aria-label^="Take the star"]')?.getBoundingClientRect(); if (b) petals(b.left + b.width / 2, b.top + b.height / 2, 8, ['#f2c230', '#e9a21b', '#ffd76a']) }
   },
   menu: (k: string, at: HTMLElement | { x: number; y: number }, picked: string[]) => menu(at, pageMenu(k, picked)),
 }
@@ -256,7 +255,7 @@ export const pages = {
 function slip(keys: string[], after: string) {
   if (!keys.length) return
   const i = doc.order.indexOf(after) + 1
-  void reorder([...doc.order.slice(0, i), ...keys, ...doc.order.slice(i)], keys[0]).then(() => { if (APP) unroll(elOf(keys[0]), 460) })
+  void reorder([...doc.order.slice(0, i), ...keys, ...doc.order.slice(i)], keys[0]).then(() => unroll(elOf(keys[0]), 460))
 }
 async function addPaper(paper: Paper, after: string, a4: boolean) {
   const p = doc.page(after), s = a4 ? { w: 794, h: 1123 } : p.own
@@ -479,7 +478,8 @@ async function main() {
   const page = q.get('page')
   history.replaceState(null, '', `?id=${encodeURIComponent(meta.id)}`)
   tell('title', { id: meta.id, title: meta.title })
-  if (APP) { const c = coverOf(meta); keepTo(EDGE_OF[c.cloth], c.way); document.body.prepend(h('div', { id: 'ground', 'aria-hidden': 'true', html: groundSvg('river') })) }
+  { const c = coverOf(meta); keepTo(EDGE_OF[c.cloth], c.way) }
+  if (APP) document.body.prepend(h('div', { id: 'ground', 'aria-hidden': 'true', html: groundSvg('river') }))
 
   const title = $<HTMLInputElement>('title')
   title.value = document.title = meta.title; title.hidden = false
@@ -502,7 +502,7 @@ async function main() {
   w.onChange(() => { if (w.doc.unsaved) tell('unsaved', true) })
   Object.assign(window, { goto, flush: () => w.flush(), absorb: async (c: Partial<Meta>) => {
     Object.assign(meta, c)
-    if (APP && c.cover) { keepTo(EDGE_OF[c.cover.cloth], c.cover.way); tell('cloth', c.cover) }
+    if (c.cover) { keepTo(EDGE_OF[c.cover.cloth], c.cover.way); tell('cloth', c.cover) }
     if (c.title) { $<HTMLInputElement>('title').value = document.title = c.title; tell('title', { id: meta.id, title: c.title }) }
     await putMeta({ ...meta, count: w.doc.size })
   } })
@@ -563,5 +563,6 @@ async function main() {
   })
 }
 if (!inExtension) document.documentElement.classList.add('mac')
-if (APP) { void dress(); enliven() }
+if (APP) void dress(); else dressPlainly()
+enliven()
 void main()

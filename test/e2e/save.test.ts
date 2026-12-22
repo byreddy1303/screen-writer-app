@@ -3,6 +3,7 @@ import { after, before, test } from 'node:test'
 import { readFile, writeFile } from 'node:fs/promises'
 import { PDFDocument, StandardFonts, degrees } from 'pdf-lib'
 import type { Page } from 'playwright'
+import { app, inner } from './apprig.ts'
 import { OUT, pause, probe, rig, saved, stroke, toggle, tool, wave, type Rig } from './helpers.ts'
 
 let r: Rig, page: Page
@@ -78,7 +79,7 @@ test('editable copy can be brought back', async () => {
   const home = await r.ctx.newPage()
   await home.goto(`chrome-extension://${r.id}/home.html`)
   await home.setInputFiles('#backup', { name: 'x.ink.json', mimeType: 'application/json', buffer: f })
-  await home.getByText('Imported 1 page.').waitFor()
+  await home.getByText('Brought in 1 page of ink.').waitFor()
   assert.match((await home.locator('#list').textContent())!, /Balanced search trees/)
   await home.screenshot({ path: `${OUT}/home.png` })
   await home.close(); await page.bringToFront(); await pause(400)
@@ -88,7 +89,7 @@ test('editable copy can be brought back', async () => {
 test('a PDF opens in the reader; ink scales with zoom and is saved as part of the PDF', async () => {
   const p = await r.ctx.newPage()
   await p.goto(`chrome-extension://${r.id}/sheet.html?src=${encodeURIComponent(r.base + 'lecture.pdf')}`)
-  await p.locator('[data-sheet="1"] canvas').waitFor(); await p.getByRole('toolbar').waitFor(); await pause(500)
+  await p.locator('[data-sheet="1"] canvas').waitFor(); await p.getByRole('toolbar', { name: 'Screen Writer tools' }).waitFor(); await pause(500)
   const at = async (n: number) => (await p.locator(`[data-sheet="${n}"]`).boundingBox())!
   const a = await at(1), k = a.width / 595
   await tool(p, 'Highlighter'); await stroke(p, [[a.x + 60 * k, a.y + (842 - 714) * k], [a.x + 300 * k, a.y + (842 - 714) * k]], 20)
@@ -106,7 +107,7 @@ test('a PDF opens in the reader; ink scales with zoom and is saved as part of th
   const out = await readFile((await (await wait).path())!)
   await writeFile(`${OUT}/lecture-ink.pdf`, out)
   assert.equal((await PDFDocument.load(out)).getPageCount(), 3)
-  await pause(600); await p.reload(); await p.getByRole('toolbar').waitFor()
+  await pause(600); await p.reload(); await p.getByRole('toolbar', { name: 'Screen Writer tools' }).waitFor()
   await p.locator('[data-sheet="1"] canvas').waitFor(); await pause(800)
   await p.screenshot({ path: `${OUT}/reader-again.png` })
   await p.close()
@@ -115,7 +116,7 @@ test('a PDF opens in the reader; ink scales with zoom and is saved as part of th
 test('a notebook grows a page when the last one is written on', async () => {
   const p = await r.ctx.newPage()
   await p.goto(`chrome-extension://${r.id}/sheet.html?new=ruled`)
-  await p.getByRole('toolbar').waitFor(); await pause(600)
+  await p.getByRole('toolbar', { name: 'Screen Writer tools' }).waitFor(); await pause(600)
   assert.equal(await p.locator('.sheet').count(), 1)
   const a = (await p.locator('.sheet').boundingBox())!
   await tool(p, 'Calligraphy pen'); await stroke(p, wave(a.x + 150, a.y + 130, 400, 22), 5)
@@ -130,7 +131,22 @@ test('a notebook grows a page when the last one is written on', async () => {
   await save(p, /PDF with your ink/)
   const out = await readFile((await (await wait).path())!); await writeFile(`${OUT}/book.pdf`, out)
   assert.equal((await PDFDocument.load(out)).getPageCount(), 1)
-  await pause(600); await p.reload(); await p.getByRole('toolbar').waitFor(); await pause(500)
+  await pause(600); await p.reload(); await p.getByRole('toolbar', { name: 'Screen Writer tools' }).waitFor(); await pause(500)
   assert.equal(await p.locator('.sheet').count(), 2, 'remembers its pages')
   await p.close()
+})
+
+test('a full copy saved in Chrome opens in the Mac app, PDFs and ink and all', async () => {
+  const home = await r.ctx.newPage(); await home.goto(`chrome-extension://${r.id}/home.html`); await home.locator('#list li').first().waitFor()
+  const [d] = await Promise.all([home.waitForEvent('download'), home.getByRole('button', { name: 'Save a full copy' }).click()])
+  assert.match(d.suggestedFilename(), /\.kalam$/); const copy = await readFile((await d.path())!); await home.close()
+  const a = await app(), p = a.page
+  const [c] = await Promise.all([p.waitForEvent('filechooser'), p.getByRole('button', { name: /^Open a PDF/ }).click()])
+  await c.setFiles({ name: 'Screen Writer.kalam', mimeType: 'application/zip', buffer: copy }); await p.locator('.card').first().waitFor(); await pause(600)
+  // The PDF and the notebook come over. The web page's ink stays with Chrome, where it can be seen.
+  assert.deepEqual((await p.locator('.card strong').allTextContents()).map(t => t.replace(/,.*/, '')).sort(), ['Notes', 'lecture'])
+  await p.locator('.card', { hasText: 'lecture' }).locator('.open').click(); await pause(1800)
+  const f = await inner(p); assert.equal(await f.locator('#total').textContent(), '/ 3')
+  assert.ok(await f.evaluate(() => { const c = [...document.querySelectorAll<HTMLElement>('[data-screen-writer=ink]')]; return c.length > 0 }), 'with its ink')
+  assert.deepEqual(a.errors, []); await a.close()
 })

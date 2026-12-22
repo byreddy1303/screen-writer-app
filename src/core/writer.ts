@@ -1156,7 +1156,7 @@ export class Writer {
       paint(c, { id: '', z: 0, layer: 'page', type: 'shape', ...this.prefs.shape, a: g.a, b: g.b })
     } else if (g?.kind === 'press') { into(g.layer); paint(c, this.pressed(g))
     } else if (g?.kind === 'write' && Math.abs(g.b.x - g.a.x) > 60) {
-      into(g.layer); c.strokeStyle = '#3c66d6'; c.lineWidth = 1.5; c.strokeRect(g.a.x, g.a.y - 20, g.b.x - g.a.x, 40)
+      into(g.layer); c.strokeStyle = '#b0135a'; c.lineWidth = 1.5; c.strokeRect(g.a.x, g.a.y - 20, g.b.x - g.a.x, 40)
     } else if (g?.kind === 'cover') {
       into(g.layer)
       c.fillStyle = 'rgba(110,140,185,.45)'; c.fillRect(g.a.x, g.a.y, g.b.x - g.a.x, g.b.y - g.a.y)
@@ -1164,7 +1164,7 @@ export class Writer {
       into(g.layer)
       c.beginPath(); g.loop.forEach((p, i) => (i ? c.lineTo(p.x, p.y) : c.moveTo(p.x, p.y)))
       c.fillStyle = 'rgba(60,102,214,.10)'; c.fill()
-      c.setLineDash([6, 5]); c.lineWidth = 1.5; c.strokeStyle = '#3c66d6'; c.stroke(); c.setLineDash([])
+      c.setLineDash([6, 5]); c.lineWidth = 1.5; c.strokeStyle = '#b0135a'; c.stroke(); c.setLineDash([])
     }
 
     const sel = this.selection.size ? this.selectionBox() : null, so = sel?.layer.origin()
@@ -1172,7 +1172,7 @@ export class Writer {
     if (sel) {
       into(sel.layer)
       const { x, y, w, h } = sel.box
-      c.lineWidth = 1.5; c.strokeStyle = '#3c66d6'; c.fillStyle = '#fff'
+      c.lineWidth = 1.5; c.strokeStyle = '#b0135a'; c.fillStyle = '#fff'
       c.beginPath(); c.roundRect(x - 8, y - 8, w + 16, h + 16, 6); c.stroke()
       c.beginPath(); c.arc(x + w + 8, y + h + 8, 6, 0, 7); c.fill(); c.stroke()
     }

@@ -1,7 +1,10 @@
+import { fullCopy, takeIn } from '../app/copies'
+import { enliven } from '../app/flourish'
+import { dressPlainly } from '../app/ui'
 import { paint } from '../core/paint'
 import type { PenKind } from '../core/types'
 import { files, inExtension, kv } from '../platform/kv'
-import { backup, fileName, inkKey, list, pageOf, putMeta, remove, restore, type Meta } from '../platform/library'
+import { fileName, inkKey, list, pageOf, putMeta, remove, restore, type Meta } from '../platform/library'
 import { combine, keepPdf } from './document'
 import { drawPaper, PAPERS } from './paper'
 
@@ -31,7 +34,7 @@ const when = (t: number) => {
   if (days <= 0) return new Date(t).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })
   return days === 1 ? 'Yesterday' : new Date(t).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: days > 300 ? 'numeric' : undefined })
 }
-const DOT = { book: '#e0445a', pdf: '#3c66d6', web: '#0f8a5f', note: '#b0135a' }
+const DOT = { book: '#c2580e', pdf: '#22306b', web: '#2f7d43', note: '#b0135a' }
 
 let all: Meta[] = [], kind: Meta['kind'] | 'all' = 'all', last: string | null = null
 const picked = new Set<string>()
@@ -125,15 +128,18 @@ async function keepAll(list: File[]) {
   await refresh(); toast(`Added ${count(n, 'PDF')}.${n < list.length ? ` ${list.length - n} couldn’t be read.` : ''}`)
 }
 async function bringIn(f: File) {
-  try { const n = await restore(await f.text()); await refresh(); toast(`Imported ${n} page${n === 1 ? '' : 's'}.`) }
-  catch (e) { toast((e as Error).message) }
+  try {
+    if (/\.json$/i.test(f.name)) { const n = await restore(await f.text()); await refresh(); return toast(`Brought in ${count(n, 'page')} of ink.`) }
+    toast('Bringing it in…')
+    const { docs } = await takeIn(new Uint8Array(await f.arrayBuffer())); await refresh(); toast(docs ? `Brought in ${count(docs, 'document')}.` : 'You already had everything in that copy.')
+  } catch (e) { toast((e as Error).message) }
 }
 function take(list: File[]) {
-  const pdfs = list.filter(f => /\.pdf$/i.test(f.name) || f.type === 'application/pdf'), ink = list.find(f => /\.json$/i.test(f.name))
+  const pdfs = list.filter(f => /\.pdf$/i.test(f.name) || f.type === 'application/pdf'), ink = list.find(f => /\.(json|kalam|zip)$/i.test(f.name))
   if (ink) void bringIn(ink)
   else if (pdfs.length === 1) void openPdf(pdfs[0])
   else if (pdfs.length) void keepAll(pdfs)
-  else if (list.length) toast('Drop a PDF to write on, or an ink file to import.')
+  else if (list.length) toast('Drop a PDF to write on, or a saved copy to bring in.')
 }
 
 $('drop').onclick = () => $('pdf').click()
@@ -148,9 +154,12 @@ addEventListener('dragleave', e => { if (!e.relatedTarget) document.body.classLi
 addEventListener('drop', e => { e.preventDefault(); document.body.classList.remove('over'); take([...(e.dataTransfer?.files ?? [])]) })
 $('find').oninput = render
 $('export').onclick = async () => {
-  const a = document.createElement('a')
-  a.href = URL.createObjectURL(new Blob([JSON.stringify(await backup())], { type: 'application/json' }))
-  a.download = fileName('Screen Writer backup', 'ink.json'); a.click()
+  toast('Gathering everything…')
+  try {
+    const a = document.createElement('a')
+    a.href = URL.createObjectURL(new Blob([(await fullCopy()) as BlobPart], { type: 'application/zip' }))
+    a.download = fileName('Screen Writer', 'kalam'); a.click(); toast('Saved in Downloads, with your PDFs inside.')
+  } catch (e) { toast((e as Error).message) }
 }
 
 /* ---------- decoration that is also a demonstration ---------- */
@@ -166,12 +175,12 @@ $('papers').replaceChildren(...PAPERS.map(p => {
 }))
 
 /** Every pen in the tray, one stroke each, under the title. */
-function flourish() {
-  const c = $<HTMLCanvasElement>('flourish').getContext('2d')!
-  const pens: [PenKind, string, number][] = [['fountain', '#1d2f8f', 7], ['ball', '#14181f', 3.5], ['pencil', '#4a4f58', 6], ['brush', '#d3233b', 17], ['nib', '#0f8a5f', 11], ['chalk', '#ef7d1a', 12], ['marker', '#ffe03d', 24]]
+function pens() {
+  const c = $<HTMLCanvasElement>('pens').getContext('2d')!
+  const all: [PenKind, string, number][] = [['fountain', '#1d2f8f', 7], ['ball', '#14181f', 3.5], ['pencil', '#4a4f58', 6], ['brush', '#d3233b', 17], ['nib', '#0f8a5f', 11], ['chalk', '#ef7d1a', 12], ['marker', '#ffe03d', 24]]
   const dark = matchMedia('(prefers-color-scheme: dark)').matches
   c.scale(2, 2)
-  pens.forEach(([pen, color, size], i) => {
+  all.forEach(([pen, color, size], i) => {
     const pts: number[] = [], x0 = 12 + i * 95
     for (let k = 0; k <= 44; k++) {
       const t = k / 44, wave = pen === 'marker' ? 0 : Math.sin(t * Math.PI * 3 + i) * 11 * (1 - t * 0.4)
@@ -180,7 +189,7 @@ function flourish() {
     paint(c, { id: '', z: 0, layer: 'page', type: 'stroke', pen, color: dark && (pen === 'ball' || pen === 'pencil') ? '#dde4ee' : dark && pen === 'fountain' ? '#8fb0ff' : color, size, alpha: 1, pts, sim: false, smooth: 0.4 })
   })
 }
-flourish()
+pens(); dressPlainly(); enliven()
 
 if (!inExtension) $('anypage').innerHTML = '<h2>Write over any app</h2><p>Press <kbd>⌃⌥W</kbd> anywhere, or use the pen in the menu bar. Press <kbd>Esc</kbd> to use the app underneath.</p>'
 else void chrome.commands.getAll().then(cs => {
@@ -188,7 +197,7 @@ else void chrome.commands.getAll().then(cs => {
   if (k) $('key').textContent = k; else $('key').outerHTML = 'the shortcut you set in Chrome’s extension settings'
 })
 const notes: Record<string, string> = {
-  '#blocked': 'Chrome doesn’t let any extension write on that page. That covers its own settings, new tabs and the Chrome Web Store. Use the Screen Writer Mac app there, or open another page.',
+  '#blocked': 'Chrome doesn’t let any extension write on that page. That covers its own settings, new tabs and the Chrome Web Store. Use Kalam’s “Write on screen” there, or open another page.',
   '#welcome': 'Pin the pen so it’s always in reach: click the puzzle piece beside the address bar, then the pin next to Screen Writer. Pages that were already open work too.',
 }
 if (notes[location.hash]) { $('note').hidden = false; $('note').firstElementChild!.textContent = notes[location.hash] }

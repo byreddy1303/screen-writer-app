@@ -129,17 +129,17 @@ test('dark ink on a dark slide offers white', async () => {
 
 test('the small tray keeps the essentials', async () => {
   await page.keyboard.press('m'); await pause(150)
-  const b = (await page.getByRole('toolbar').boundingBox())!
+  const b = (await page.getByRole('toolbar', { name: 'Screen Writer tools' }).boundingBox())!
   assert.ok(b.width < 470, `narrow: ${b.width}`)
   for (const n of ['Fountain pen', 'Highlighter', 'Eraser', 'Next slide']) assert.equal(await button(n).isVisible(), true, n)
   await button('Fountain pen').click(); await pause(100)
   await page.screenshot({ path: `${OUT}/c_small.png` })
   await page.keyboard.press('Escape'); await button('Full tray').click(); await pause(150)
-  assert.ok((await page.getByRole('toolbar').boundingBox())!.width > 900)
+  assert.ok((await page.getByRole('toolbar', { name: 'Screen Writer tools' }).boundingBox())!.width > 900)
 })
 
 test('the tray fades while writing beneath it, and shrinks where it would not fit', async () => {
-  const bar = page.getByRole('toolbar'), b = (await bar.boundingBox())!
+  const bar = page.getByRole('toolbar', { name: 'Screen Writer tools' }), b = (await bar.boundingBox())!
   await page.mouse.move(b.x + 300, b.y - 120); await page.mouse.down(); await page.mouse.move(b.x + 320, b.y + 20, { steps: 8 }); await pause(250)
   assert.ok(+(await bar.evaluate(e => getComputedStyle(e).opacity)) < 0.2, 'faded')
   await page.mouse.up(); await pause(250); assert.equal(await bar.evaluate(e => getComputedStyle(e).opacity), '1')
@@ -181,7 +181,7 @@ let reader: Page
 test('one click opens the lecture as a PDF, named and with its ink', async () => {
   const opening = r.ctx.waitForEvent('page')
   await button('Save a copy').click(); await page.getByRole('button', { name: /^Open as a PDF to edit/ }).click()
-  reader = await opening; await reader.getByRole('toolbar').waitFor()
+  reader = await opening; await reader.getByRole('toolbar', { name: 'Screen Writer tools' }).waitFor()
   await reader.getByText('Added your ink from 2 slides on the website.').waitFor()
   assert.equal(await reader.inputValue('#title'), 'Annotated Notes - Lecture 4 - Flipflop Conversion')
   // Erase it here, open again: it must not come back.
@@ -255,7 +255,7 @@ test('changing your mind on the website puts a slide back', async () => {
 test('after downloading, slides can still be removed, put back, and saved again', async () => {
   const opening = r.ctx.waitForEvent('page')
   await menu(/^Open as a PDF to edit/)
-  const p = await opening; await p.getByRole('toolbar').waitFor(); await pause(600)
+  const p = await opening; await p.getByRole('toolbar', { name: 'Screen Writer tools' }).waitFor(); await pause(600)
   assert.equal(await p.textContent('#total'), '/ 5')
   await p.keyboard.press('ArrowRight'); await pause(400); await p.keyboard.press('x'); await pause(300)
   assert.equal(await p.textContent('#total'), '/ 4')
@@ -269,7 +269,7 @@ test('after downloading, slides can still be removed, put back, and saved again'
   assert.equal(await count(paper), 2, 'three to a sheet')
   await p.getByRole('button', { name: 'Pages', exact: true }).click(); await p.getByRole('button', { name: 'Put back 2 removed' }).click(); await pause(400)
   assert.equal(await p.textContent('#total'), '/ 6')
-  await pause(500); await p.reload(); await p.getByRole('toolbar').waitFor(); await pause(400)
+  await pause(500); await p.reload(); await p.getByRole('toolbar', { name: 'Screen Writer tools' }).waitFor(); await pause(400)
   assert.equal(await p.textContent('#total'), '/ 6', 'a slide put back here stays back')
   await p.close()
 })

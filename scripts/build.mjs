@@ -36,8 +36,7 @@ async function statics() {
   }
   await cp('src/pages/home.html', 'dist/chrome/home.html')
   await cp('src/ext/offscreen.html', 'dist/chrome/offscreen.html')
-  await mkdir('dist/mac/app/fonts', { recursive: true })
-  for (const [name, file] of Object.entries(FONTS)) await cp(`node_modules/${file}.woff2`, `dist/mac/app/fonts/${name}.woff2`)
+  for (const out of ['dist/chrome/fonts', 'dist/mac/app/fonts']) { await mkdir(out, { recursive: true }); for (const [name, file] of Object.entries(FONTS)) await cp(`node_modules/${file}.woff2`, `${out}/${name}.woff2`) }
   await cp('node_modules/katex/dist/fonts', 'dist/mac/app/fonts', { recursive: true, filter: f => !/\.(ttf|woff)$/.test(f) })
   for (const f of ['app/app.html', 'app/note.html', 'mac/overlay.html']) await cp(`src/${f}`, `dist/mac/app/${f.split('/')[1]}`)
   const manifest = JSON.parse(await readFile('src/ext/manifest.json', 'utf8'))

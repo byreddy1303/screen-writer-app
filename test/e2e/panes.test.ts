@@ -33,9 +33,12 @@ function pixels(png: Buffer) {
 async function red(): Promise<Seen | null> {
   // The tray has red pens on it, so look at the page without the tray.
   const { w, h, ch, out } = pixels(await page.screenshot())
+  // A message still showing has a woven edge with red in it, which isn't ink either.
+  const said = await page.locator('.toast.on').first().boundingBox({ timeout: 300 }).catch(() => null)
   let x1 = w, y1 = h, x2 = -1, y2 = -1, n = 0
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
     const i = (y * w + x) * ch
+    if (said && x >= said.x - 2 && x <= said.x + said.width + 2 && y >= said.y - 2 && y <= said.y + said.height + 2) continue
     if (out[i] > 170 && out[i + 1] < 90 && out[i + 2] < 90) { n++; if (x < x1) x1 = x; if (x > x2) x2 = x; if (y < y1) y1 = y; if (y > y2) y2 = y }
   }
   return n > 3 ? { x: x1, y: y1, w: x2 - x1, h: y2 - y1, n } : null

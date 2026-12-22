@@ -121,11 +121,11 @@ export async function html(pages: HtmlPage[], title: string, source: string): Pr
   return new Blob([`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
 <title>${esc(title)}</title>
 <style>
-body{margin:0;background:#d2dbe7;color:#17213a;font:500 14px/1.4 "Avenir Next","Segoe UI",system-ui,sans-serif}
+body{margin:0;background:#e6ece7;color:#1b2142;font:500 14px/1.4 "Avenir Next","Segoe UI",system-ui,sans-serif}
 header{position:sticky;top:0;z-index:1;display:flex;gap:16px;align-items:center;justify-content:space-between;padding:10px 20px;background:#e4eaf2;box-shadow:0 1px 0 #17213a24}
 header div{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}a{color:#2c52bd}
-button{font:inherit;padding:7px 14px;border:0;border-radius:9px;background:#17213a;color:#fff;cursor:pointer;flex:none}
-button:focus-visible{outline:3px solid #3c66d6;outline-offset:2px}
+button{font:inherit;padding:7px 14px;border:0;border-radius:9px;background:#b0135a;color:#fff;cursor:pointer;flex:none}
+button:focus-visible{outline:3px solid #b0135a;outline-offset:2px}
 figure{position:relative;margin:24px auto;max-width:calc(100% - 32px);background:#fff;box-shadow:0 6px 24px -8px #17213a66}
 img{display:block;width:100%}.ink{position:absolute;inset:0}.off .ink{visibility:hidden}
 @media print{header{display:none}body{background:none}figure{margin:0;box-shadow:none;max-width:none}}

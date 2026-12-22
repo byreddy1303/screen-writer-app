@@ -1,14 +1,17 @@
+@import "../app/fonts.css";
+/* The library and the reader in Chrome, in the same colours as the app: limewash, indigo ink, rani pink. */
 :root {
-  --desk: #d2dbe7; --tray: #e4eaf2; --page: #fdfdfb; --ink: #17213a; --dim: #4d5a75; --blue: #3c66d6; --rule: #b9cfe9; --margin: #ee8f9d; --hover: #eef3fa;
+  --desk: #dde5df; --tray: #eef3ee; --page: #fdfefc; --ink: #1b2142; --dim: #59617d; --blue: #b0135a; --rule: #bcd0e6; --margin: #ee8f9d; --hover: #e6ede7;
+  --ui: "Anek Latin Variable", "Anek Telugu Variable", "Avenir Next", system-ui, sans-serif; --book: "Eczar Variable", Charter, Georgia, serif;
   color-scheme: light;
 }
 @media (prefers-color-scheme: dark) {
-  :root { --desk: #121a2c; --tray: #1f2a44; --page: #1a2439; --ink: #eef3fb; --dim: #a9b8d3; --blue: #8fb0ff; --rule: #31436a; --margin: #9a4a5b; --hover: #24314f; color-scheme: dark }
+  :root { --desk: #10142a; --tray: #1a1f35; --page: #1d2135; --ink: #ece9e2; --dim: #a3a9c0; --blue: #f0609b; --rule: #323b60; --margin: #9a4a5b; --hover: #262c46; color-scheme: dark }
 }
 * { box-sizing: border-box }
 [hidden] { display: none !important }
 /* Set on body, not :root, because Chrome shrinks the body text of extension pages to 75%. */
-body { margin: 0; background: var(--desk); min-height: 100vh; font: 500 15px/1.5 "Avenir Next", "Segoe UI", system-ui, sans-serif; color: var(--ink); -webkit-font-smoothing: antialiased }
+body { margin: 0; background: var(--desk); min-height: 100vh; font: 450 15px/1.5 var(--ui); color: var(--ink); -webkit-font-smoothing: antialiased }
 button, select, input { font: inherit; color: inherit }
 button { cursor: pointer }
-:focus-visible { outline: 3px solid var(--blue); outline-offset: 2px }
+:focus-visible { outline: 2.5px solid var(--blue); outline-offset: 2px }
