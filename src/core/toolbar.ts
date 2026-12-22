@@ -1,0 +1,374 @@
+import { ICON, penSvg, SHAPE_ICON } from './art'
+import { luminance, paint } from './paint'
+import { isPen, PENS } from './types'
+import type { FontKind, PenKind, Prefs, ShapeKind, Tool } from './types'
+import type { Writer } from './writer'
+
+const NAMES: Record<Tool, [string, string?]> = {
+  fountain: ['Fountain pen', 'P'], ball: ['Ballpoint'], pencil: ['Pencil'], brush: ['Brush'], nib: ['Calligraphy pen'], chalk: ['Chalk'],
+  marker: ['Highlighter', 'H'], eraser: ['Eraser', 'E'], select: ['Select and move', 'S'], shape: ['Shapes', 'G'], text: ['Text', 'T'],
+  note: ['Sticky note', 'N'], cover: ['Cover, tap to reveal', 'C'], laser: ['Laser pointer', 'L'], fade: ['Fading ink', 'F'], spot: ['Spotlight', 'O'],
+}
+const SHAPES: [ShapeKind, string][] = [['arrow', 'Arrow'], ['line', 'Line'], ['rect', 'Box'], ['ellipse', 'Circle'], ['triangle', 'Triangle']]
+const FONT_NAMES: [FontKind, string][] = [['sans', 'Plain'], ['hand', 'Handwritten'], ['serif', 'Book'], ['mono', 'Code']]
+
+type Pop = 'pen' | 'shape' | 'eraser' | 'text' | 'color' | 'save' | 'more' | 'keys'
+
+const h = <K extends keyof HTMLElementTagNameMap>(tag: K, props: Record<string, unknown> = {}, ...kids: (Node | string)[]) => {
+  const el = document.createElement(tag)
+  for (const [k, v] of Object.entries(props)) {
+    if (k === 'html') el.innerHTML = v as string
+    else if (k.startsWith('on')) el.addEventListener(k.slice(2), v as EventListener)
+    else if (typeof v === 'boolean' && !k.startsWith('aria')) el.toggleAttribute(k, v)
+    else el.setAttribute(k, String(v))
+  }
+  el.append(...kids)
+  return el
+}
+
+export class Toolbar {
+  readonly el = h('div', { class: 'bar', role: 'toolbar', 'aria-label': 'Screen Writer tools' })
+  private tip = h('div', { class: 'tip', 'aria-hidden': 'true' })
+  private toastEl = h('div', { class: 'toast', role: 'status' })
+  private pop: HTMLElement | null = null
+  private popKind: Pop | null = null
+  private popFrom: HTMLElement | null = null
+  private btn = new Map<string, HTMLButtonElement>()
+  private inks = h('div', { class: 'inks' })
+  private toastTimer = 0
+  private tipTimer = 0
+  private shown = false
+
+  constructor(private w: Writer) {
+    this.build()
+    this.el.hidden = true
+    w.ui.root.append(this.el, this.tip, this.toastEl)
+    w.onChange(() => this.render())
+    // Keys pressed on the toolbar are not meant for the page.
+    for (const t of ['keyup', 'keypress'] as const) this.el.addEventListener(t, e => e.stopPropagation())
+  }
+
+  show(show: boolean) {
+    this.shown = show; this.el.hidden = !show
+    if (!show) { this.closePopover(); this.hideTip() } else this.layout()
+  }
+
+  /* ---------- building ---------- */
+
+  private button(id: string, label: string, key: string | undefined, html: string, run: () => void, cls = 'b') {
+    const b = h('button', { class: cls, type: 'button', 'aria-label': label, html, onclick: run })
+    b.addEventListener('pointerenter', () => this.showTip(b, label, key))
+    b.addEventListener('pointerleave', () => this.hideTip())
+    b.addEventListener('focus', () => { if (b.matches(':focus-visible')) this.showTip(b, label, key) })
+    b.addEventListener('blur', () => this.hideTip())
+    b.addEventListener('mousedown', e => e.preventDefault())
+    this.btn.set(id, b)
+    return b
+  }
+
+  private toolButton(t: Tool, html: string, cls?: string, pop?: Pop) {
+    const [label, key] = NAMES[t]
+    return this.button(t, label, key, html, () => {
+      const same = this.w.prefs.tool === t && this.w.mode === 'draw'
+      this.w.setTool(t)
+      // Pressing the tool already in hand opens its settings.
+      if (pop) { if (same) this.toggle(pop, this.btn.get(t)!); else if (this.popKind !== pop || pop === 'pen') this.closePopover() }
+    }, cls)
+  }
+
+  private build() {
+    const w = this.w
+    const grip = h('div', { class: 'grip', title: 'Drag to another edge' })
+    grip.addEventListener('pointerdown', this.drag)
+    const tray = h('div', { class: 'tray' },
+      ...PENS.map(p => this.toolButton(p, penSvg(p), 'penb', 'pen')),
+      this.toolButton('eraser', penSvg('eraser'), 'penb', 'eraser'))
+    const group = (...b: HTMLElement[]) => h('div', { class: 'group' }, ...b)
+    this.el.append(
+      grip,
+      group(this.button('browse', 'Use the page', 'Esc', ICON.browse, () => w.setMode(w.mode === 'browse' ? 'draw' : 'browse'))),
+      tray,
+      this.inks,
+      group(
+        this.toolButton('select', ICON.select),
+        this.toolButton('shape', SHAPE_ICON.arrow, undefined, 'shape'),
+        this.toolButton('text', ICON.text, undefined, 'text'),
+        this.toolButton('note', ICON.note),
+        this.toolButton('cover', ICON.cover)),
+      group(this.toolButton('laser', ICON.laser), this.toolButton('fade', ICON.fade), this.toolButton('spot', ICON.spot)),
+      group(
+        this.button('undo', 'Undo', '⌘Z', ICON.undo, () => w.undo()),
+        this.button('redo', 'Redo', '⇧⌘Z', ICON.redo, () => w.redo())),
+      group(
+        this.button('save', 'Save a copy', undefined, ICON.save, () => this.toggle('save', this.btn.get('save')!)),
+        this.button('more', 'More', undefined, ICON.more, () => this.toggle('more', this.btn.get('more')!)),
+        this.button('close', 'Put the pens away', undefined, ICON.close, () => w.env.onClose())),
+    )
+  }
+
+  render() {
+    const { w } = this, { prefs: p } = w, drawing = w.mode === 'draw'
+    const dark = p.theme === 'dark' || (p.theme === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches)
+    for (const el of [this.el, this.tip, this.toastEl, this.pop]) el?.classList.toggle('dark', dark)
+    for (const [id, b] of this.btn) {
+      const on = id === 'browse' ? !drawing : drawing && id === p.tool
+      b.classList.toggle('on', on)
+      if (id in NAMES || id === 'browse') b.setAttribute('aria-pressed', String(on))
+      if (isPen(id as Tool)) b.style.setProperty('--c', p.pens[id as PenKind].color)
+    }
+    this.btn.get('shape')!.innerHTML = SHAPE_ICON[p.shape.kind]
+    this.btn.get('undo')!.disabled = !w.doc.canUndo
+    this.btn.get('redo')!.disabled = !w.doc.canRedo
+    this.el.classList.toggle('resting', !drawing)
+    this.renderInks()
+    this.cursor()
+    if (this.pop && this.popKind === 'pen' && !isPen(p.tool)) this.closePopover()
+    if (this.pop && ['pen', 'shape', 'eraser', 'text', 'more'].includes(this.popKind!) && !this.pop.contains(w.ui.root.activeElement)) this.fill()
+  }
+
+  private get usesMarkerInks() { return this.w.prefs.tool === 'marker' || this.w.prefs.tool === 'note' }
+
+  private renderInks() {
+    const w = this.w, list = this.usesMarkerInks ? w.prefs.markerInks : w.prefs.inks
+    const now = w.selection.size ? w.selected()[0]?.color : w.color
+    const key = list.join() + now
+    if (this.inks.dataset.key === key) return
+    this.inks.dataset.key = key
+    this.inks.replaceChildren(
+      ...list.map((c, i) => {
+        const b = h('button', { class: 'ink' + (c === now ? ' on' : ''), type: 'button', style: `--c:${c}`, 'aria-label': `Colour ${i + 1}, ${c}`, 'aria-pressed': c === now, onclick: () => w.setColor(c) })
+        b.addEventListener('mousedown', e => e.preventDefault())
+        return b
+      }),
+      (() => {
+        const other = !!now && !list.includes(now)
+        const pick = h('input', { type: 'color', value: now ?? '#1d2f8f', 'aria-label': 'Choose any colour' })
+        pick.addEventListener('input', () => { const c = pick.value; w.setColor(c) })
+        const l = h('label', { class: 'ink any' + (other ? ' on' : ''), style: other ? `--c:${now}` : '' }, pick)
+        l.addEventListener('pointerenter', () => this.showTip(l, 'Any colour'))
+        l.addEventListener('pointerleave', () => this.hideTip())
+        return l
+      })(),
+    )
+  }
+
+  private cursor() {
+    const { w } = this, t = w.prefs.tool
+    if (t === 'laser' || t === 'spot' || t === 'eraser') return w.setCursor('none')
+    if (t === 'text') return w.setCursor('text')
+    if (t === 'select') return w.setCursor('default')
+    if (isPen(t) || t === 'fade') {
+      const s = w.style!, r = Math.max(2, Math.min(30, s.size / 2)), d = Math.ceil(r * 2 + 6)
+      const ring = luminance(s.color) > 0.6 ? '#17213a' : '#fff'
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${d}" height="${d}"><circle cx="${d / 2}" cy="${d / 2}" r="${r}" fill="${s.color}" stroke="${ring}" stroke-width="1.5"/></svg>`
+      return w.setCursor(`url("data:image/svg+xml,${encodeURIComponent(svg)}") ${d / 2} ${d / 2}, crosshair`)
+    }
+    w.setCursor('crosshair')
+  }
+
+  /* ---------- place on screen ---------- */
+
+  layout() {
+    if (!this.shown) return
+    const { edge, pos } = this.w.prefs.dock, el = this.el, side = edge === 'left' || edge === 'right'
+    el.dataset.edge = edge
+    el.style.cssText = ''
+    const r = el.getBoundingClientRect(), m = 14
+    // Everything can't fit on a short edge of a small window, so let it wrap there.
+    if (side) {
+      const y = Math.max(m, Math.min(innerHeight - r.height - m, pos * innerHeight - r.height / 2))
+      Object.assign(el.style, { top: `${y}px`, [edge]: `${m}px` })
+    } else {
+      const x = Math.max(m, Math.min(innerWidth - r.width - m, pos * innerWidth - r.width / 2))
+      Object.assign(el.style, { left: `${x}px`, [edge]: `${m}px` })
+    }
+    if (this.popFrom) this.placePop()
+    this.toastEl.style.bottom = edge === 'bottom' ? `${r.height + m + 14}px` : '24px'
+  }
+
+  private drag = (e: PointerEvent) => {
+    e.preventDefault(); this.closePopover(); this.hideTip()
+    const el = this.el, r = el.getBoundingClientRect(), dx = e.clientX - r.left, dy = e.clientY - r.top
+    const grip = e.currentTarget as HTMLElement
+    grip.setPointerCapture(e.pointerId)
+    el.classList.add('dragging')
+    const nearest = (x: number, y: number): Prefs['dock'] => {
+      const d = { top: y, bottom: innerHeight - y, left: x, right: innerWidth - x }
+      const edge = (Object.keys(d) as (keyof typeof d)[]).reduce((a, b) => (d[b] < d[a] ? b : a))
+      return { edge, pos: edge === 'left' || edge === 'right' ? y / innerHeight : x / innerWidth }
+    }
+    const mv = (m: PointerEvent) => { el.style.cssText = `left:${m.clientX - dx}px;top:${m.clientY - dy}px;right:auto;bottom:auto` }
+    const up = (u: PointerEvent) => {
+      grip.removeEventListener('pointermove', mv)
+      el.classList.remove('dragging')
+      const box = el.getBoundingClientRect()
+      const dock = nearest(u.clientX, u.clientY)
+      if (dock.edge === 'top' || dock.edge === 'bottom') dock.pos = (box.left + box.width / 2) / innerWidth
+      else if (el.dataset.edge === 'left' || el.dataset.edge === 'right') dock.pos = (box.top + box.height / 2) / innerHeight
+      this.w.setPrefs({ dock }); this.layout()
+    }
+    grip.addEventListener('pointermove', mv)
+    grip.addEventListener('pointerup', up, { once: true })
+  }
+
+  private beside(el: HTMLElement, at: DOMRect, gap: number) {
+    const r = el.getBoundingClientRect(), edge = this.w.prefs.dock.edge
+    const bar = this.el.getBoundingClientRect()
+    let x = at.left + at.width / 2 - r.width / 2, y = at.top + at.height / 2 - r.height / 2
+    if (edge === 'bottom') y = bar.top - r.height - gap
+    else if (edge === 'top') y = bar.bottom + gap
+    else if (edge === 'left') x = bar.right + gap
+    else x = bar.left - r.width - gap
+    el.style.left = `${Math.max(8, Math.min(innerWidth - r.width - 8, x))}px`
+    el.style.top = `${Math.max(8, Math.min(innerHeight - r.height - 8, y))}px`
+  }
+
+  private showTip(b: HTMLElement, label: string, key?: string) {
+    if (this.pop) return
+    clearTimeout(this.tipTimer)
+    this.tipTimer = window.setTimeout(() => {
+      this.tip.replaceChildren(label, ...(key ? [h('kbd', {}, key)] : []))
+      this.tip.classList.add('on')
+      this.beside(this.tip, b.getBoundingClientRect(), 18)
+    }, this.tip.classList.contains('on') ? 0 : 350)
+  }
+  private hideTip() { clearTimeout(this.tipTimer); this.tip.classList.remove('on') }
+
+  toast(msg: string, action?: { label: string; run(): void }) {
+    clearTimeout(this.toastTimer)
+    this.toastEl.replaceChildren(h('span', {}, msg), ...(action
+      ? [h('button', { type: 'button', onclick: () => { action.run(); this.toastEl.classList.remove('on') } }, action.label)] : []))
+    this.toastEl.classList.add('on')
+    this.toastTimer = window.setTimeout(() => this.toastEl.classList.remove('on'), action ? 6000 : 3500)
+  }
+
+  /* ---------- popovers ---------- */
+
+  closePopover(): boolean {
+    if (!this.pop) return false
+    this.pop.remove(); this.pop = null; this.popKind = null; this.popFrom = null
+    this.btn.forEach(b => b.removeAttribute('aria-expanded'))
+    return true
+  }
+
+  toggle(kind: Pop, from: HTMLElement) {
+    const same = this.popKind === kind && this.popFrom === from
+    this.closePopover()
+    if (same) return
+    this.hideTip()
+    this.pop = h('div', { class: 'pop', role: 'dialog', 'aria-label': 'Options' })
+    this.pop.classList.toggle('dark', this.el.classList.contains('dark'))
+    for (const t of ['keyup', 'keypress'] as const) this.pop.addEventListener(t, e => e.stopPropagation())
+    this.pop.addEventListener('keydown', e => { if (e.key === 'Escape') { e.stopPropagation(); this.closePopover(); from.focus() } })
+    this.popKind = kind; this.popFrom = from
+    from.setAttribute('aria-expanded', 'true')
+    this.w.ui.root.append(this.pop)
+    this.fill(); this.placePop()
+  }
+  private placePop() { if (this.pop && this.popFrom) this.beside(this.pop, this.popFrom.getBoundingClientRect(), 12) }
+
+  private fill() {
+    const w = this.w, p = w.prefs, pop = this.pop!
+    const slider = (label: string, min: number, max: number, step: number, value: number, set: (v: number) => void, show: (v: number) => string) => {
+      const out = h('output', {}, show(value))
+      const input = h('input', { type: 'range', min, max, step, value, 'aria-label': label })
+      const paintTrack = () => input.style.setProperty('--at', `${((+input.value - min) / (max - min)) * 100}%`)
+      paintTrack()
+      input.addEventListener('input', () => { set(+input.value); out.textContent = show(+input.value); paintTrack(); preview?.() })
+      return h('label', { class: 'row' }, h('span', {}, label), input, out)
+    }
+    const choice = <T extends string>(label: string, options: [T, string][], now: T, set: (v: T) => void) =>
+      h('div', { class: 'seg', role: 'group', 'aria-label': label }, ...options.map(([v, text]) =>
+        h('button', { type: 'button', 'aria-pressed': v === now, onclick: () => { set(v); this.fill() } }, text)))
+    const toggle = (label: string, on: boolean, set: (v: boolean) => void, hint?: string) =>
+      h('button', { type: 'button', class: 'switch', role: 'switch', 'aria-checked': on, onclick: () => { set(!on); this.fill() } },
+        h('span', {}, label, ...(hint ? [h('small', {}, hint)] : [])), h('i'))
+    const item = (label: string, hint: string | undefined, run: () => void) =>
+      h('button', { type: 'button', class: 'item', onclick: run }, h('span', {}, label, ...(hint ? [h('small', {}, hint)] : [])))
+    const pc = (v: number) => `${Math.round(v * 100)}%`
+    let preview: (() => void) | undefined
+    const kids: Node[] = []
+
+    switch (this.popKind) {
+      case 'pen': {
+        const kind = p.tool as PenKind, s = p.pens[kind]
+        const c = h('canvas', { width: 520, height: 128, class: 'sample' })
+        preview = () => sample(c, kind, p)
+        preview()
+        kids.push(h('h2', {}, NAMES[kind][0]), c,
+          slider('Thickness', 1, kind === 'marker' ? 60 : 40, 0.5, s.size, v => w.setSize(v), v => `${v}`),
+          slider('Strength', 0.1, 1, 0.05, s.alpha, v => { s.alpha = v; w.setPrefs({}) }, pc),
+          slider('Smoothing', 0, 1, 0.05, p.smooth, v => w.setPrefs({ smooth: v }), pc),
+          ...(kind === 'marker' ? [] : [toggle('Pen pressure', p.pressure, v => w.setPrefs({ pressure: v }), 'Press harder for a wider line')]),
+          ...(kind !== 'marker' && p.pressure ? [slider('Light touch', 0, 1, 0.05, p.touch, v => w.setPrefs({ touch: v }), pc)] : []))
+        break
+      }
+      case 'shape':
+        kids.push(h('div', { class: 'shapes', role: 'group', 'aria-label': 'Shape' }, ...SHAPES.map(([k, name]) =>
+          h('button', { type: 'button', 'aria-label': name, title: name, 'aria-pressed': p.shape.kind === k, html: SHAPE_ICON[k], onclick: () => { p.shape.kind = k; w.setPrefs({}); this.fill() } }))),
+          slider('Thickness', 1, 20, 0.5, p.shape.size, v => w.setSize(v), v => `${v}`),
+          toggle('Tint the inside', p.shape.fill, v => { p.shape.fill = v; w.setPrefs({}) }),
+          h('p', {}, 'Hold Shift for squares, circles and straight angles.'))
+        break
+      case 'eraser':
+        kids.push(choice('Eraser', [['no', 'Whole stroke'], ['yes', 'Precise']], p.eraser.precise ? 'yes' : 'no', v => { p.eraser.precise = v === 'yes'; w.setPrefs({}) }),
+          ...(p.eraser.precise ? [slider('Size', 6, 120, 1, p.eraser.size, v => w.setSize(v), v => `${v}`)] : []),
+          item('Clear this page', undefined, () => { this.closePopover(); w.clear() }))
+        break
+      case 'text':
+        kids.push(choice('Lettering', FONT_NAMES, p.text.font, v => { p.text.font = v; w.setPrefs({}) }),
+          slider('Size', 10, 96, 1, p.text.size, v => w.setSize(v), v => `${v}`))
+        break
+      case 'save':
+        kids.push(...w.env.exports.map(a => item(a.label, a.hint, () => this.runExport(a.id))))
+        break
+      case 'more': {
+        const mac = w.env.kind === 'mac'
+        if (w.env.kind === 'web') kids.push(
+          h('h2', {}, 'New ink sticks to'),
+          choice('New ink sticks to', [['page', 'The page'], ['screen', 'The screen']], p.pinned ? 'screen' : 'page', v => w.setPrefs({ pinned: v === 'screen' })),
+          h('p', {}, p.pinned ? 'Ink stays on the glass while the page moves behind it.' : 'Ink stays on the words you wrote it on, and scrolls away with them.'))
+        kids.push(
+          toggle('Hide ink', w.hidden, v => w.setHidden(v)),
+          toggle('Tidy shapes', p.snapShapes, v => w.setPrefs({ snapShapes: v }), 'Hold still at the end of a stroke'),
+          choice('Tray colour', [['auto', 'Match Mac'], ['light', 'Light'], ['dark', 'Dark']], p.theme, v => w.setPrefs({ theme: v })),
+          h('hr'),
+          ...w.env.menu.map(a => item(a.label, a.hint, () => { this.closePopover(); w.env.run(a.id, w) })),
+          item('Keyboard shortcuts', undefined, () => { this.popKind = 'keys'; this.fill(); this.placePop() }),
+          item(mac ? 'Clear the screen' : 'Clear this page', undefined, () => { this.closePopover(); w.clear() }))
+        break
+      }
+      case 'keys':
+        kids.push(h('h2', {}, 'While a pen is in hand'), h('dl', {}, ...([
+          ['P', 'Last pen'], ['H', 'Highlighter'], ['E', 'Eraser'], ['S', 'Select'], ['G', 'Shapes'], ['T', 'Text'], ['N', 'Sticky note'],
+          ['C', 'Cover'], ['L', 'Laser'], ['F', 'Fading ink'], ['O', 'Spotlight'], ['1 – 6', 'Colours'], ['[  ]', 'Thinner, thicker'],
+          ['⌘Z', 'Undo'], ['⇧⌘Z', 'Redo'], ['Esc', 'Use the page'],
+        ] as const).flatMap(([k, v]) => [h('dt', {}, h('kbd', {}, k)), h('dd', {}, v)])))
+    }
+    pop.dataset.kind = this.popKind!
+    pop.replaceChildren(...kids)
+  }
+
+  private async runExport(id: string) {
+    this.closePopover()
+    this.toast('Saving…')
+    try { this.toast(await this.w.env.export(id, this.w)) } catch (e) { this.toast((e as Error).message || 'That could not be saved.') }
+  }
+}
+
+/** A looping scribble showing the pen as it is set now. */
+function sample(c: HTMLCanvasElement, pen: PenKind, p: Prefs) {
+  const ctx = c.getContext('2d')!, s = p.pens[pen], pts: number[] = []
+  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, c.width, c.height); ctx.scale(2, 2)
+  if (pen === 'marker') {
+    ctx.font = '500 17px "Avenir Next", system-ui, sans-serif'; ctx.fillStyle = '#17213a'; ctx.textBaseline = 'middle'
+    ctx.fillText('the words you want to keep', 26, 33)
+    ctx.globalCompositeOperation = 'multiply'
+    pts.push(22, 33, 0.5, 222, 33, 0.5)
+  } else for (let i = 0; i <= 90; i++) {
+    const t = i / 90, x = 22 + t * 204 + Math.sin(t * 20) * 14, y = 33 + Math.cos(t * 20) * 13 * (1 - t * 0.3)
+    pts.push(x, y, 0.25 + 0.6 * Math.abs(Math.sin(t * 9)))
+  }
+  paint(ctx, { id: '', z: 0, layer: 'page', type: 'stroke', pen, ...s, pts, sim: !p.pressure, smooth: p.smooth })
+  ctx.globalCompositeOperation = 'source-over'
+}

@@ -1,0 +1,161 @@
+import { ask, type Reply, type State, type ToBackground, type ToPage } from './messages'
+
+const OFF: State = { on: false, mode: 'browse' }
+const getState = async (): Promise<State> => ((await chrome.storage.session.get('state')).state as State) ?? OFF
+const setState = async (state: State) => {
+  await chrome.storage.session.set({ state })
+  await chrome.action.setIcon({ path: state.on ? icons('on') : icons('off') }).catch(() => {})
+}
+const icons = (k: 'on' | 'off') => Object.fromEntries([16, 32, 48].map(n => [n, `icons/${k}-${n}.png`]))
+const ours = (url?: string) => !!url?.startsWith(chrome.runtime.getURL(''))
+
+const tell = (tabId: number, state: State) =>
+  chrome.tabs.sendMessage(tabId, { type: 'state', state } satisfies ToPage).then(() => true, () => false)
+
+/** Make sure a tab is running Screen Writer. False when Chrome doesn't allow it there. */
+async function ensure(tabId: number, state: State): Promise<boolean> {
+  if (await tell(tabId, state)) return true
+  try {
+    await chrome.scripting.executeScript({ target: { tabId }, files: ['content.js'] })
+    return true // the script asks for the state itself when it starts
+  } catch { return false }
+}
+
+async function isPdf(tab: chrome.tabs.Tab) {
+  try {
+    const [r] = await chrome.scripting.executeScript({ target: { tabId: tab.id! }, func: () => document.contentType })
+    if (r) return r.result === 'application/pdf'
+  } catch { /* not allowed to look; go by the address */ }
+  return /\.pdf($|[?#])/i.test(tab.url ?? '')
+}
+
+async function toggle(tab: chrome.tabs.Tab) {
+  if (!tab.id || ours(tab.url)) return
+  const was = await getState()
+  if (!was.on && (await isPdf(tab)))
+    return void chrome.tabs.update(tab.id, { url: chrome.runtime.getURL(`sheet.html?src=${encodeURIComponent(tab.url!)}`) })
+  const state: State = was.on ? OFF : { on: true, mode: 'draw' }
+  await setState(state)
+  if (!state.on) {
+    for (const t of await chrome.tabs.query({})) if (t.id) void tell(t.id, state)
+  } else if (!(await ensure(tab.id, state))) {
+    await setState(OFF)
+    await chrome.tabs.create({ url: chrome.runtime.getURL('home.html#blocked'), index: tab.index + 1 })
+  }
+}
+
+chrome.action.onClicked.addListener(tab => void toggle(tab))
+chrome.commands.onCommand.addListener(async (cmd, tab) => {
+  if (cmd !== 'switch-mode' || !tab?.id) return
+  const s = await getState()
+  if (!s.on) return toggle(tab)
+  const next: State = { on: true, mode: s.mode === 'draw' ? 'browse' : 'draw' }
+  await setState(next); await tell(tab.id, next)
+})
+
+// The pens follow the person: whichever tab comes to the front has them too.
+chrome.tabs.onActivated.addListener(async ({ tabId }) => { const s = await getState(); if (s.on) await ensure(tabId, s) })
+chrome.tabs.onUpdated.addListener(async (tabId, info, tab) => {
+  if (info.status !== 'complete' || !tab.active) return
+  const s = await getState()
+  if (s.on) await ensure(tabId, s)
+})
+
+chrome.runtime.onInstalled.addListener(({ reason }) => {
+  if (reason === 'install') void chrome.tabs.create({ url: chrome.runtime.getURL('home.html#welcome') })
+})
+
+/* ---------- pictures and files ---------- */
+
+async function composer() {
+  const has = await chrome.runtime.getContexts({ contextTypes: ['OFFSCREEN_DOCUMENT' as chrome.runtime.ContextType] })
+  if (has.length) return
+  await chrome.offscreen.createDocument({
+    url: 'offscreen.html', reasons: ['BLOBS' as chrome.offscreen.Reason],
+    justification: 'Joins screenshots and builds the PDF or HTML file.',
+  }).catch(e => { if (!/single offscreen/i.test(String(e))) throw e })
+}
+
+let lastShot = 0
+/** Chrome allows two screenshots a second. */
+async function photograph(tab: chrome.tabs.Tab): Promise<string> {
+  const wait = lastShot + 520 - Date.now()
+  if (wait > 0) await new Promise(r => setTimeout(r, wait))
+  const front = async () => (await chrome.tabs.get(tab.id!)).active
+  if (!(await front())) throw new Error('Saving stopped because you switched tabs. Stay on the page until it finishes.')
+  lastShot = Date.now()
+  const url = await chrome.tabs.captureVisibleTab(tab.windowId, { format: 'png' })
+  if (!(await front())) throw new Error('Saving stopped because you switched tabs. Stay on the page until it finishes.')
+  return url
+}
+
+async function download(url: string, file: string) {
+  await chrome.downloads.download({ url, filename: `Screen Writer/${file}`, conflictAction: 'uniquify' })
+}
+const badge = (text: string, tabId?: number) => chrome.action.setBadgeText({ text, tabId }).catch(() => {})
+
+async function handle(m: ToBackground, sender: chrome.runtime.MessageSender): Promise<unknown> {
+  const tab = sender.tab
+  switch (m.type) {
+    case 'hello': {
+      const s = await getState()
+      return tab?.active ? s : OFF
+    }
+    case 'load':
+      return tab?.id && chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['content.js'] }).then(() => true)
+    case 'mode': {
+      const s = await getState()
+      return s.on ? setState({ on: true, mode: m.mode }) : undefined
+    }
+    case 'close':
+      await setState(OFF)
+      for (const t of await chrome.tabs.query({})) if (t.id) void tell(t.id, OFF)
+      return
+    case 'open': {
+      const page = m.what === 'notebook' ? 'sheet.html?new=ruled' : m.what === 'pdf' ? 'home.html#pdf' : 'home.html'
+      return void chrome.tabs.create({ url: chrome.runtime.getURL(page), index: (tab?.index ?? 0) + 1 })
+    }
+    case 'view': {
+      const url = await photograph(tab!)
+      if (m.file) await download(url, m.file)
+      return m.file ? undefined : url
+    }
+    case 'shot': {
+      await composer()
+      void badge(m.progress, tab?.id)
+      const url = await photograph(tab!)
+      return ask({ to: 'composer', type: 'shot', job: m.job, url, from: m.from, at: m.at, viewWidth: m.viewWidth })
+    }
+    case 'finish': {
+      void badge('…', tab?.id)
+      try {
+        const url = await ask<string>({ to: 'composer', type: 'finish', job: m.job, spec: m.spec })
+        await download(url, m.spec.file)
+        setTimeout(() => void ask({ to: 'composer', type: 'free', url }).catch(() => {}), 20000)
+      } finally { void badge('', tab?.id) }
+      return
+    }
+    case 'cancel':
+      void badge('', tab?.id)
+      return ask({ to: 'composer', type: 'cancel', job: m.job }).catch(() => {})
+    case 'text': {
+      await composer()
+      return download(await ask<string>({ to: 'composer', type: 'blob', text: m.text, mime: m.mime }), m.file)
+    }
+  }
+}
+
+chrome.runtime.onMessage.addListener((m: ToBackground & { to?: string }, sender, reply: (r: Reply) => void) => {
+  if (m.to || sender.id !== chrome.runtime.id) return
+  handle(m, sender).then(value => reply({ ok: true, value }), e => { console.error(e); reply({ ok: false, error: friendly(e) }) })
+  return true
+})
+
+function friendly(e: unknown) {
+  const msg = String((e as Error)?.message ?? e)
+  if (/MAX_CAPTURE_VISIBLE/.test(msg)) return 'Chrome is still busy with the last picture. Try again in a second.'
+  if (/image readback|Failed to capture/i.test(msg)) return 'Chrome couldn’t take the picture. Make sure the window isn’t minimised, then try again.'
+  return msg
+}
+
+void getState().then(setState)

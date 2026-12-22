@@ -1,0 +1,98 @@
+/** Small key-value store: chrome.storage inside the extension, IndexedDB in the Mac app. */
+export interface KV {
+  get<T>(key: string): Promise<T | undefined>
+  getMany<T>(keys: string[]): Promise<Record<string, T>>
+  set(entries: Record<string, unknown>): Promise<void>
+  del(keys: string[]): Promise<void>
+  keys(prefix: string): Promise<string[]>
+  /** Called when another tab or window changes the key. */
+  watch<T>(key: string, cb: (value: T | undefined) => void): () => void
+}
+
+export const inExtension = typeof chrome !== 'undefined' && !!chrome.storage?.local
+
+function chromeKV(): KV {
+  const area = chrome.storage.local
+  // This tab hears its own writes too, so remember them and skip the echo.
+  const mine = new Map<string, string>()
+  const alive = () => {
+    if (!chrome.runtime?.id) throw new Error('Screen Writer was updated. Reload this page to keep writing.')
+  }
+  return {
+    async get<T>(key: string) { alive(); return (await area.get(key))[key] as T | undefined },
+    async getMany<T>(keys: string[]) { alive(); return (await area.get(keys)) as Record<string, T> },
+    async set(entries) {
+      alive()
+      for (const [k, v] of Object.entries(entries)) mine.set(k, JSON.stringify(v))
+      await area.set(entries)
+    },
+    async del(keys) { alive(); await area.remove(keys) },
+    async keys(prefix) {
+      alive()
+      const a = area as typeof area & { getKeys?(): Promise<string[]> }
+      return (a.getKeys ? await a.getKeys() : Object.keys(await area.get(null))).filter(k => k.startsWith(prefix))
+    },
+    watch(key, cb) {
+      const f = (c: Record<string, chrome.storage.StorageChange>) => {
+        if (!(key in c)) return
+        const v = c[key].newValue
+        const own = mine.get(key)
+        // Chrome hands objects back with keys in a different order, so compare by stamp where there is one.
+        if (own !== undefined && v !== undefined && same(own, v)) return
+        cb(v as never)
+      }
+      area.onChanged.addListener(f)
+      return () => { try { area.onChanged.removeListener(f) } catch { /* extension was reloaded */ } }
+    },
+  }
+}
+
+function same(own: string, v: unknown) {
+  const o = JSON.parse(own) as { stamp?: string } | null, stamp = (v as { stamp?: string } | null)?.stamp
+  return o && stamp ? o.stamp === stamp : own === JSON.stringify(v)
+}
+
+const wait = <T>(r: IDBRequest<T>) => new Promise<T>((ok, no) => { r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error) })
+let opened: Promise<IDBDatabase> | null = null
+const db = () => (opened ??= new Promise((ok, no) => {
+  const r = indexedDB.open('screen-writer', 1)
+  r.onupgradeneeded = () => { r.result.createObjectStore('kv'); r.result.createObjectStore('files') }
+  r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error)
+}))
+const store = async (name: 'kv' | 'files', mode: IDBTransactionMode = 'readonly') => (await db()).transaction(name, mode).objectStore(name)
+
+function idbKV(): KV {
+  let chan: BroadcastChannel | undefined
+  const tell = (keys: string[]) => (chan ??= new BroadcastChannel('screen-writer')).postMessage(keys)
+  return {
+    async get<T>(k: string) { return (await wait((await store('kv')).get(k))) as T | undefined },
+    async getMany<T>(keys: string[]) {
+      const s = await store('kv'), vals = await Promise.all(keys.map(k => wait(s.get(k))))
+      return Object.fromEntries(keys.map((k, i) => [k, vals[i]]).filter(e => e[1] !== undefined)) as Record<string, T>
+    },
+    async set(entries) {
+      const s = await store('kv', 'readwrite')
+      await Promise.all(Object.entries(entries).map(([k, v]) => wait(s.put(v, k))))
+      tell(Object.keys(entries))
+    },
+    async del(keys) {
+      const s = await store('kv', 'readwrite')
+      await Promise.all(keys.map(k => wait(s.delete(k)))); tell(keys)
+    },
+    async keys(prefix) { return ((await wait((await store('kv')).getAllKeys())) as string[]).filter(k => k.startsWith(prefix)) },
+    watch(key, cb) {
+      const c = new BroadcastChannel('screen-writer')
+      c.onmessage = async e => { if ((e.data as string[]).includes(key)) cb(await this.get(key)) }
+      return () => c.close()
+    },
+  }
+}
+
+export const kv: KV = inExtension ? chromeKV() : idbKV()
+
+/** PDFs the person opened, kept so the library can reopen them. Extension and Mac app pages only. */
+export const files = {
+  async get(id: string) { return (await wait((await store('files')).get(id))) as Blob | undefined },
+  async put(id: string, b: Blob) { await wait((await store('files', 'readwrite')).put(b, id)) },
+  async del(id: string) { await wait((await store('files', 'readwrite')).delete(id)) },
+}

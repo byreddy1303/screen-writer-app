@@ -1,0 +1,18 @@
+{
+  "manifest_version": 3,
+  "name": "Screen Writer",
+  "version": "1.0.0",
+  "description": "Write on any web page or PDF with a pen. The ink stays where you put it.",
+  "minimum_chrome_version": "120",
+  "icons": { "16": "icons/off-16.png", "32": "icons/off-32.png", "48": "icons/off-48.png", "128": "icons/off-128.png" },
+  "action": { "default_title": "Screen Writer", "default_icon": { "16": "icons/off-16.png", "32": "icons/off-32.png", "48": "icons/off-48.png" } },
+  "background": { "service_worker": "background.js", "type": "module" },
+  "content_scripts": [{ "matches": ["<all_urls>"], "js": ["boot.js"], "run_at": "document_idle" }],
+  "permissions": ["storage", "unlimitedStorage", "scripting", "downloads", "offscreen", "clipboardWrite"],
+  "host_permissions": ["<all_urls>"],
+  "commands": {
+    "_execute_action": { "suggested_key": { "default": "Alt+W" }, "description": "Take out or put away the pens" },
+    "switch-mode": { "suggested_key": { "default": "Alt+Q" }, "description": "Switch between writing and using the page" }
+  },
+  "content_security_policy": { "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'" }
+}

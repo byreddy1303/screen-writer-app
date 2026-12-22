@@ -1,0 +1,14 @@
+:root {
+  --desk: #d2dbe7; --tray: #e4eaf2; --page: #fdfdfb; --ink: #17213a; --dim: #4d5a75; --blue: #3c66d6; --rule: #b9cfe9; --margin: #ee8f9d; --hover: #eef3fa;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --desk: #121a2c; --tray: #1f2a44; --page: #1a2439; --ink: #eef3fb; --dim: #a9b8d3; --blue: #8fb0ff; --rule: #31436a; --margin: #9a4a5b; --hover: #24314f; color-scheme: dark }
+}
+* { box-sizing: border-box }
+[hidden] { display: none !important }
+/* Set on body, not :root, because Chrome shrinks the body text of extension pages to 75%. */
+body { margin: 0; background: var(--desk); min-height: 100vh; font: 500 15px/1.5 "Avenir Next", "Segoe UI", system-ui, sans-serif; color: var(--ink); -webkit-font-smoothing: antialiased }
+button, select, input { font: inherit; color: inherit }
+button { cursor: pointer }
+:focus-visible { outline: 3px solid var(--blue); outline-offset: 2px }

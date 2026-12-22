@@ -1,0 +1,24 @@
+@import "./base.css";
+header { position: fixed; inset: 0 0 auto; z-index: 12; height: 46px; display: grid; grid-template-columns: 1fr minmax(120px, 420px) 1fr; align-items: center; gap: 16px; padding: 0 18px; background: var(--tray); box-shadow: 0 1px 0 rgb(23 33 58 / .16) }
+header a { color: inherit; justify-self: start; text-underline-offset: 3px }
+#title { grid-column: 2; border: 0; background: none; text-align: center; font-weight: 600; padding: 4px 8px; border-radius: 7px; width: 100%; text-overflow: ellipsis }
+#title:hover, #title:focus { background: var(--page) }
+#controls { grid-column: 3; justify-self: end; display: flex; align-items: center; gap: 16px; font-size: 14px; white-space: nowrap }
+#count { color: var(--dim); font-variant-numeric: tabular-nums }
+select { border: 0; border-radius: 7px; background: var(--page); padding: 4px 6px; margin-left: 4px }
+.zoom { display: flex; background: var(--desk); border-radius: 8px; padding: 2px }
+.zoom button { border: 0; background: none; min-width: 28px; height: 26px; border-radius: 6px; padding: 0 6px; font-variant-numeric: tabular-nums }
+.zoom button:hover { background: var(--page) }
+#stage { display: flex; flex-direction: column; align-items: center; gap: 22px; padding: 68px 32px 150px; width: fit-content; min-width: 100% }
+.sheet { position: relative; background: #fff; box-shadow: 0 0 0 1px rgb(23 33 58 / .08), 0 8px 26px -10px rgb(23 33 58 / .5); flex: none; overflow: clip }
+.sheet canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block }
+.board .sheet { background: #24332f }
+#message { position: fixed; inset: 46px 0 0; display: grid; place-content: center; text-align: center; padding: 0 max(24px, calc(50vw - 260px)); font-size: 18px; margin: 0 }
+
+.textLayer { position: absolute; inset: 0; overflow: clip; line-height: 1; text-align: initial; opacity: 1; transform-origin: 0 0; caret-color: CanvasText; z-index: 0; text-size-adjust: none; forced-color-adjust: none;
+  --min-font-size: 1; --text-scale-factor: calc(var(--total-scale-factor) * var(--min-font-size)); --min-font-size-inv: calc(1 / var(--min-font-size)) }
+.textLayer :is(span, br) { color: transparent; position: absolute; white-space: pre; cursor: text; transform-origin: 0 0 }
+.textLayer > :not(.markedContent), .textLayer .markedContent span:not(.markedContent) { z-index: 1; --font-height: 0; font-size: calc(var(--text-scale-factor) * var(--font-height)); --scale-x: 1; --rotate: 0deg; transform: rotate(var(--rotate)) scaleX(var(--scale-x)) scale(var(--min-font-size-inv)) }
+.textLayer .markedContent { display: contents }
+.textLayer ::selection { background: rgb(60 102 214 / .28) }
+@media (max-width: 720px) { #paperbox, #count { display: none } header { grid-template-columns: auto 1fr auto } }

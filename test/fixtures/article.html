@@ -1,0 +1,9 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><title>Balanced search trees</title>
+<style>body{font:18px/1.7 Georgia,serif;margin:0;color:#1c1c1c;background:#fff}main{max-width:720px;margin:0 auto;padding:60px 24px}nav{position:sticky;top:0;background:#f3f3f3;padding:12px 24px;font:14px sans-serif;border-bottom:1px solid #ddd}#late{height:0}</style>
+<nav>Lecture notes</nav><main><h1>Balanced search trees</h1><div id="late"></div>
+<p id="p1">A binary search tree keeps smaller keys on the left and larger keys on the right, so a search discards one side at every step. When the tree is balanced this takes logarithmic time, but inserting keys in sorted order produces a chain whose height equals the number of keys.</p>
+<div id="body"></div></main>
+<script>
+const s='An AVL tree restores balance after every insertion by checking the height of both subtrees and rotating where they differ by more than one. Because rotations preserve the inorder sequence, the search property survives.';
+for(let i=2;i<=40;i++){const h=document.createElement('p');h.id='p'+i;h.textContent=i+'. '+s;document.getElementById('body').append(h)}
+</script></html>

@@ -1,0 +1,75 @@
+import { BlendMode, concatTransformationMatrix, LineCapStyle, LineJoinStyle, PDFDocument, popGraphicsState, pushGraphicsState, rgb, setLineJoin, type PDFPage } from 'pdf-lib'
+import { bounds } from '../core/geometry'
+import { isMarker } from '../core/layers'
+import { DARK_MARKER, hasGrain, pathOf } from '../core/paint'
+import type { Item, Shape, Stroke } from '../core/types'
+import { backdrop, marks, PAGE } from '../pages/paper'
+import type { Paper } from '../platform/library'
+import { blobOf, drawInk, type Placed } from './compose'
+
+export type Matrix = [number, number, number, number, number, number]
+const hex = (c: string) => { const v = parseInt(c.slice(1, 7), 16); return rgb((v >> 16) / 255, ((v >> 8) & 255) / 255, (v & 255) / 255) }
+
+export function invert([a, b, c, d, e, f]: Matrix): Matrix {
+  const k = a * d - b * c
+  return [d / k, -b / k, -c / k, a / k, (c * f - d * e) / k, (b * e - a * f) / k]
+}
+
+/** Smooth pens go in as real curves. Textured pens, lettering and notes go in as sharp pictures. */
+const asCurve = (i: Item): i is Stroke | Shape => i.type === 'shape' || (i.type === 'stroke' && !hasGrain(i.pen))
+
+/**
+ * Add ink to a PDF page. `view` is the page's own view transform (PDF points to
+ * an upright page measured from the top left), so rotated and cropped pages
+ * come out right.
+ */
+export async function inkOnPage(pdf: PDFDocument, page: PDFPage, view: Matrix, placed: Placed[], dark: boolean) {
+  if (!placed.length) return
+  const [a, b, c, d, e, f] = invert(view)
+  // pdf-lib measures upwards; flipping here lets everything below use top-left coordinates.
+  page.pushOperators(pushGraphicsState(), concatTransformationMatrix(a, b, -c, -d, e, f), setLineJoin(LineJoinStyle.Round))
+  const ordered = [...placed.filter(p => isMarker(p.item)), ...placed.filter(p => !isMarker(p.item))]
+  for (let i = 0; i < ordered.length; i++) {
+    const { item, tf } = ordered[i]
+    if (asCurve(item)) {
+      const color = hex(item.color), at = { x: tf.dx, y: -tf.dy, scale: tf.s }
+      const d = pathOf(item)
+      if (!d) continue
+      if (item.type === 'stroke') {
+        page.drawSvgPath(d, { ...at, color, opacity: item.alpha * (dark && isMarker(item) ? DARK_MARKER : 1), blendMode: isMarker(item) ? (dark ? BlendMode.Screen : BlendMode.Multiply) : undefined })
+      } else {
+        const solid = item.fill && item.kind !== 'line' && item.kind !== 'arrow'
+        if (solid) page.drawSvgPath(d, { ...at, color, opacity: item.alpha * 0.22 })
+        page.drawSvgPath(d, { ...at, borderColor: color, borderWidth: item.size, borderOpacity: item.alpha, borderLineCap: LineCapStyle.Round })
+      }
+      continue
+    }
+    // Gather neighbours in the pile into one picture, keeping what is on top on top.
+    const run: Placed[] = []
+    while (i < ordered.length && !asCurve(ordered[i].item)) run.push(ordered[i++])
+    i--
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity
+    for (const p of run) {
+      const r = bounds(p.item), m = 18
+      x0 = Math.min(x0, r.x * p.tf.s + p.tf.dx - m); y0 = Math.min(y0, r.y * p.tf.s + p.tf.dy - m)
+      x1 = Math.max(x1, (r.x + r.w) * p.tf.s + p.tf.dx + m); y1 = Math.max(y1, (r.y + r.h) * p.tf.s + p.tf.dy + m)
+    }
+    const k = Math.min(4, 4000 / Math.max(x1 - x0, y1 - y0))
+    const cv = new OffscreenCanvas(Math.max(1, Math.ceil((x1 - x0) * k)), Math.max(1, Math.ceil((y1 - y0) * k)))
+    drawInk(cv.getContext('2d')!, run.map(p => ({ item: p.item, tf: { ...p.tf, dx: p.tf.dx - x0, dy: p.tf.dy - y0 } })), k, dark, false)
+    const png = await pdf.embedPng(await (await blobOf(cv)).arrayBuffer())
+    page.drawImage(png, { x: x0, y: -y1, width: cv.width / k, height: cv.height / k })
+  }
+  page.pushOperators(popGraphicsState())
+}
+
+/** A fresh PDF page with notebook paper on it, and the view transform for it. */
+export function paperPage(pdf: PDFDocument, paper: Paper): { page: PDFPage; view: Matrix } {
+  const k = 0.75, h = PAGE.h * k, page = pdf.addPage([PAGE.w * k, h])
+  page.drawRectangle({ x: 0, y: 0, width: PAGE.w * k, height: h, color: hex(backdrop(paper)) })
+  for (const m of marks(paper)) {
+    if (m.x1 === m.x2 && m.y1 === m.y2) page.drawCircle({ x: m.x1 * k, y: h - m.y1 * k, size: (m.w / 2) * k, color: hex(m.color) })
+    else page.drawLine({ start: { x: m.x1 * k, y: h - m.y1 * k }, end: { x: m.x2 * k, y: h - m.y2 * k }, thickness: m.w * k, color: hex(m.color) })
+  }
+  return { page, view: [1 / k, 0, 0, -1 / k, 0, h / k] }
+}

@@ -1,0 +1,224 @@
+import { getStroke } from 'perfect-freehand'
+import { bounds, LINE, NOTE_FONT, NOTE_PAD, noteFont, textFont, wrap } from './geometry'
+import type { Item, PenKind, Shape, Stroke } from './types'
+
+type Ctx = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D
+
+interface Feel { thin: number; start: number; end: number; grain?: 'pencil' | 'chalk' | 'brush'; cap?: false }
+/** How each pen behaves: how much pressure changes its width, and how its ends taper (in pen widths). */
+const FEEL: Record<Exclude<PenKind, 'nib'>, Feel> = {
+  fountain: { thin: 0.62, start: 0.6, end: 2.2 },
+  ball: { thin: 0.14, start: 0, end: 0 },
+  pencil: { thin: 0.34, start: 0, end: 0.8, grain: 'pencil' },
+  brush: { thin: 0.8, start: 0.8, end: 4.5, grain: 'brush' },
+  chalk: { thin: 0.18, start: 0, end: 0, grain: 'chalk' },
+  marker: { thin: 0, start: 0, end: 0, cap: false },
+}
+export const hasGrain = (pen: PenKind) => pen !== 'nib' && !!FEEL[pen].grain
+
+const n = (v: number) => Math.round(v * 100) / 100
+const paths = new WeakMap<Item, string>()
+const path2ds = new WeakMap<Item, Path2D>()
+
+export function strokePath(s: Pick<Stroke, 'pen' | 'pts' | 'size' | 'sim' | 'smooth' | 'cut'>, live = false): string {
+  if (s.pen === 'nib') return nibPath(s.pts, s.size, s.smooth)
+  const f = FEEL[s.pen]
+  const pts: [number, number, number][] = []
+  for (let i = 0; i < s.pts.length; i += 3) pts.push([s.pts[i], s.pts[i + 1], s.pts[i + 2]])
+  const outline = getStroke(pts, {
+    size: s.size, thinning: f.thin, smoothing: 0.5, streamline: 0.1 + s.smooth * 0.65,
+    simulatePressure: s.sim, last: !live,
+    start: { taper: s.cut ? 0 : f.start * s.size, cap: f.cap ?? true },
+    end: { taper: s.cut || live ? 0 : f.end * s.size, cap: f.cap ?? true },
+  })
+  if (outline.length < 3) return ''
+  let d = `M${n(outline[0][0])} ${n(outline[0][1])}Q`
+  for (let i = 0; i < outline.length; i++) {
+    const [x0, y0] = outline[i], [x1, y1] = outline[(i + 1) % outline.length]
+    d += `${n(x0)} ${n(y0)} ${n((x0 + x1) / 2)} ${n((y0 + y1) / 2)} `
+  }
+  return d + 'Z'
+}
+
+/** A flat nib held at 40 degrees: strokes across it are broad, strokes along it are hairlines. */
+function nibPath(raw: number[], size: number, smooth: number): string {
+  const k = 1 - smooth * 0.6
+  const p: number[] = raw.slice(0, 3)
+  for (let i = 3; i < raw.length; i += 3) for (let c = 0; c < 3; c++) p.push(p[i - 3 + c] + (raw[i + c] - p[i - 3 + c]) * k)
+  if (raw.length > 3) p.push(...raw.slice(-3))
+  const ang = (-40 * Math.PI) / 180
+  const half = (pr: number) => (size / 2) * (0.7 + 0.6 * pr)
+  const hx = (pr: number) => Math.cos(ang) * half(pr), hy = (pr: number) => Math.sin(ang) * half(pr)
+  const t = Math.max(0.5, size * 0.09) // the nib has some thickness, so hairlines never vanish
+  const quad = (q: number[][]) => {
+    // Every piece must wind the same way, or overlaps would punch holes.
+    let a = 0
+    for (let i = 0; i < q.length; i++) { const m = q[(i + 1) % q.length]; a += q[i][0] * m[1] - m[0] * q[i][1] }
+    if (a < 0) q.reverse()
+    return 'M' + q.map(c => `${n(c[0])} ${n(c[1])}`).join('L') + 'Z'
+  }
+  let d = ''
+  const foot = (x: number, y: number, pr: number) => {
+    const ax = hx(pr), ay = hy(pr), px = (-ay / half(pr)) * t, py = (ax / half(pr)) * t
+    return quad([[x - ax - px, y - ay - py], [x + ax - px, y + ay - py], [x + ax + px, y + ay + py], [x - ax + px, y - ay + py]])
+  }
+  d += foot(p[0], p[1], p[2])
+  for (let i = 3; i < p.length; i += 3) {
+    const [x0, y0, p0, x1, y1, p1] = p.slice(i - 3, i + 3)
+    d += quad([[x0 - hx(p0), y0 - hy(p0)], [x0 + hx(p0), y0 + hy(p0)], [x1 + hx(p1), y1 + hy(p1)], [x1 - hx(p1), y1 - hy(p1)]])
+    // A thin ribbon down the middle keeps hairlines smooth where the broad edge is side-on.
+    const len = Math.hypot(x1 - x0, y1 - y0) || 1, ux = ((x1 - x0) / len) * t, uy = ((y1 - y0) / len) * t
+    d += quad([[x0 - ux - uy, y0 - uy + ux], [x0 - ux + uy, y0 - uy - ux], [x1 + ux + uy, y1 + uy - ux], [x1 + ux - uy, y1 + uy + ux]])
+  }
+  if (p.length > 3) d += foot(p[p.length - 3], p[p.length - 2], p[p.length - 1])
+  return d
+}
+
+export function shapePath(s: Pick<Shape, 'kind' | 'a' | 'b' | 'size'>): string {
+  const { a, b } = s
+  const x0 = Math.min(a.x, b.x), x1 = Math.max(a.x, b.x), y0 = Math.min(a.y, b.y), y1 = Math.max(a.y, b.y)
+  const w = x1 - x0, h = y1 - y0
+  switch (s.kind) {
+    case 'line': return `M${n(a.x)} ${n(a.y)}L${n(b.x)} ${n(b.y)}`
+    case 'arrow': {
+      const len = Math.hypot(b.x - a.x, b.y - a.y) || 1
+      const head = Math.min(len * 0.6, 8 + s.size * 2.6), t = Math.atan2(b.y - a.y, b.x - a.x)
+      const wing = (o: number) => `${n(b.x - head * Math.cos(t + o))} ${n(b.y - head * Math.sin(t + o))}`
+      return `M${n(a.x)} ${n(a.y)}L${n(b.x)} ${n(b.y)}M${wing(0.5)}L${n(b.x)} ${n(b.y)}L${wing(-0.5)}`
+    }
+    case 'triangle': return `M${n((x0 + x1) / 2)} ${n(y0)}L${n(x1)} ${n(y1)}L${n(x0)} ${n(y1)}Z`
+    case 'ellipse': {
+      const rx = n(w / 2), ry = n(h / 2), cy = n(y0 + h / 2)
+      return `M${n(x0)} ${cy}A${rx} ${ry} 0 1 0 ${n(x1)} ${cy}A${rx} ${ry} 0 1 0 ${n(x0)} ${cy}Z`
+    }
+    case 'rect': {
+      const r = n(Math.min(6, w / 4, h / 4))
+      return `M${n(x0 + r)} ${n(y0)}L${n(x1 - r)} ${n(y0)}Q${n(x1)} ${n(y0)} ${n(x1)} ${n(y0 + r)}L${n(x1)} ${n(y1 - r)}Q${n(x1)} ${n(y1)} ${n(x1 - r)} ${n(y1)}L${n(x0 + r)} ${n(y1)}Q${n(x0)} ${n(y1)} ${n(x0)} ${n(y1 - r)}L${n(x0)} ${n(y0 + r)}Q${n(x0)} ${n(y0)} ${n(x0 + r)} ${n(y0)}Z`
+    }
+  }
+}
+
+export function pathOf(item: Stroke | Shape): string {
+  let d = paths.get(item)
+  if (d === undefined) paths.set(item, (d = item.type === 'stroke' ? strokePath(item) : shapePath(item)))
+  return d
+}
+function path2d(item: Stroke | Shape) {
+  let p = path2ds.get(item)
+  if (!p) path2ds.set(item, (p = new Path2D(pathOf(item))))
+  return p
+}
+
+/* ---------- textures ---------- */
+
+const TILE = 256
+const masks = new Map<string, OffscreenCanvas>()
+const tinted = new Map<string, CanvasPattern>()
+
+/** Repeatable noise that tiles without seams. `cell` is the size of a grain in texels. */
+function noise(cellX: number, cellY: number, seed: number) {
+  const nx = Math.round(TILE / cellX), ny = Math.round(TILE / cellY)
+  let s = seed
+  const rnd = () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296)
+  const g = Float32Array.from({ length: nx * ny }, rnd)
+  return (x: number, y: number) => {
+    const fx = (x / TILE) * nx, fy = (y / TILE) * ny
+    const ix = Math.floor(fx), iy = Math.floor(fy)
+    const u = fx - ix, v = fy - iy, a = u * u * (3 - 2 * u), b = v * v * (3 - 2 * v)
+    const at = (i: number, j: number) => g[(((j % ny) + ny) % ny) * nx + (((i % nx) + nx) % nx)]
+    const top = at(ix, iy) + (at(ix + 1, iy) - at(ix, iy)) * a
+    const bot = at(ix, iy + 1) + (at(ix + 1, iy + 1) - at(ix, iy + 1)) * a
+    return top + (bot - top) * b
+  }
+}
+
+function mask(kind: string): OffscreenCanvas {
+  const hit = masks.get(kind)
+  if (hit) return hit
+  const c = new OffscreenCanvas(TILE, TILE), ctx = c.getContext('2d')!
+  const img = ctx.createImageData(TILE, TILE)
+  const ramp = (v: number, lo: number, hi: number) => Math.max(0, Math.min(1, (v - lo) / (hi - lo)))
+  const tooth = noise(1.4, 1.4, 11), fine = noise(2, 2, 7), mid = noise(5, 5, 19), big = noise(24, 24, 31), hair = noise(3, 42, 53), hair2 = noise(2, 90, 71)
+  for (let y = 0; y < TILE; y++) for (let x = 0; x < TILE; x++) {
+    let a: number
+    if (kind === 'pencil') a = 0.38 + 0.62 * ramp(tooth(x, y) * 0.7 + mid(x, y) * 0.3, 0.25, 0.6)
+    else if (kind === 'chalk') a = ramp(fine(x, y) * 0.4 + mid(x, y) * 0.42 + big(x, y) * 0.18, 0.36, 0.52)
+    else a = 0.55 + 0.45 * ramp(hair(x, y) * 0.5 + hair2(x, y) * 0.5, 0.28, 0.5)
+    img.data[(y * TILE + x) * 4 + 3] = a * 255
+  }
+  ctx.putImageData(img, 0, 0)
+  masks.set(kind, c)
+  return c
+}
+
+function grain(ctx: Ctx, kind: string, color: string): CanvasPattern | string {
+  const key = kind + color
+  let p = tinted.get(key)
+  if (!p) {
+    const c = new OffscreenCanvas(TILE, TILE), t = c.getContext('2d')!
+    t.fillStyle = color; t.fillRect(0, 0, TILE, TILE)
+    t.globalCompositeOperation = 'destination-in'; t.drawImage(mask(kind), 0, 0)
+    const made = ctx.createPattern(c, 'repeat')
+    if (!made) return color
+    // Half size, so a grain is one device pixel on a Retina screen. Brush hairs run at a slant.
+    made.setTransform(kind === 'brush' ? new DOMMatrix().rotate(62).scale(0.5) : new DOMMatrix().scale(0.5))
+    tinted.set(key, (p = made))
+    if (tinted.size > 60) tinted.delete(tinted.keys().next().value!)
+  }
+  return p
+}
+
+/* ---------- drawing ---------- */
+
+/** On dark pages highlighter is thinned to this, so light text stays readable through it. */
+export const DARK_MARKER = 0.4
+
+export function luminance(hex: string) {
+  const v = parseInt(hex.slice(1, 7), 16)
+  return (0.2126 * (v >> 16) + 0.7152 * ((v >> 8) & 255) + 0.0722 * (v & 255)) / 255
+}
+
+export function paintStroke(ctx: Ctx, s: Stroke, p: Path2D) {
+  ctx.globalAlpha = s.alpha
+  const g = s.pen === 'nib' ? undefined : FEEL[s.pen].grain
+  ctx.fillStyle = g ? grain(ctx, g, s.color) : s.color
+  ctx.fill(p)
+  ctx.globalAlpha = 1
+}
+
+/** Draw one item. The context must already be set to the item's own coordinates. */
+export function paint(ctx: Ctx, item: Item, forExport = false) {
+  switch (item.type) {
+    case 'stroke': return paintStroke(ctx, item, path2d(item))
+    case 'shape': {
+      ctx.globalAlpha = item.alpha
+      ctx.strokeStyle = ctx.fillStyle = item.color
+      ctx.lineWidth = item.size; ctx.lineCap = ctx.lineJoin = 'round'
+      const p = path2d(item)
+      if (item.fill && item.kind !== 'line' && item.kind !== 'arrow') { ctx.globalAlpha = item.alpha * 0.22; ctx.fill(p); ctx.globalAlpha = item.alpha }
+      ctx.stroke(p)
+      ctx.globalAlpha = 1
+      return
+    }
+    case 'text': {
+      ctx.font = textFont(item); ctx.fillStyle = item.color; ctx.textBaseline = 'middle'
+      item.text.split('\n').forEach((l, i) => ctx.fillText(l, item.at.x, item.at.y + (i + 0.5) * item.size * LINE))
+      return
+    }
+    case 'note': {
+      const b = bounds(item)
+      ctx.save()
+      ctx.shadowColor = 'rgba(20,28,50,.28)'; ctx.shadowBlur = 14; ctx.shadowOffsetY = 4
+      ctx.fillStyle = item.color
+      ctx.beginPath(); ctx.roundRect(b.x, b.y, b.w, b.h, [2, 2, 14, 2]); ctx.fill()
+      ctx.restore()
+      ctx.font = noteFont; ctx.fillStyle = luminance(item.color) > 0.45 ? '#17213a' : '#ffffff'; ctx.textBaseline = 'middle'
+      wrap(item.text, noteFont, item.w - 2 * NOTE_PAD).forEach((l, i) =>
+        ctx.fillText(l, b.x + NOTE_PAD, b.y + NOTE_PAD + (i + 0.5) * NOTE_FONT * LINE))
+      return
+    }
+    case 'cover':
+      // On screen covers are real buttons, so they can be tapped open while browsing.
+      if (forExport && !item.open) { ctx.fillStyle = item.color; ctx.beginPath(); ctx.roundRect(item.at.x, item.at.y, item.w, item.h, 6); ctx.fill() }
+  }
+}

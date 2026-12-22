@@ -1,0 +1,47 @@
+import type { Placed } from '../export/compose'
+import type { Rect } from '../core/types'
+import type { Mode } from '../core/writer'
+
+export interface State { on: boolean; mode: Mode }
+export interface CaptureSpec {
+  format: 'png' | 'pdf' | 'html'
+  title: string; url: string; file: string
+  /** Size of the finished picture in CSS pixels. */
+  width: number; height: number
+  dpr: number; dark: boolean
+  placed: Placed[]
+}
+
+/** Page to background. */
+export type ToBackground =
+  | { type: 'hello' }
+  | { type: 'load' }
+  | { type: 'mode'; mode: Mode }
+  | { type: 'close' }
+  | { type: 'open'; what: 'home' | 'notebook' | 'pdf' }
+  | { type: 'view'; file?: string }
+  | { type: 'shot'; job: string; from: Rect; at: { x: number; y: number }; viewWidth: number; progress: string }
+  | { type: 'finish'; job: string; spec: CaptureSpec }
+  | { type: 'cancel'; job: string }
+  | { type: 'text'; file: string; text: string; mime: string }
+
+/** Background to page. */
+export type ToPage = { type: 'state'; state: State }
+
+/** Background to the hidden page that does the heavy picture work. */
+export type ToComposer =
+  | { to: 'composer'; type: 'shot'; job: string; url: string; from: Rect; at: { x: number; y: number }; viewWidth: number }
+  | { to: 'composer'; type: 'finish'; job: string; spec: CaptureSpec }
+  | { to: 'composer'; type: 'cancel'; job: string }
+  | { to: 'composer'; type: 'blob'; text: string; mime: string }
+  | { to: 'composer'; type: 'free'; url: string }
+
+export type Reply<T = unknown> = { ok: true; value: T } | { ok: false; error: string }
+
+export async function ask<T>(msg: ToBackground | ToComposer): Promise<T> {
+  if (!chrome.runtime?.id) throw new Error('Screen Writer was updated. Reload this page to keep writing.')
+  const r = (await chrome.runtime.sendMessage(msg)) as Reply<T> | undefined
+  if (!r) throw new Error('Screen Writer didn’t answer. Try again.')
+  if (!r.ok) throw new Error(r.error)
+  return r.value
+}

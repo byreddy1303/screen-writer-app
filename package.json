@@ -1,0 +1,71 @@
+{
+  "name": "screen-writer",
+  "productName": "Screen Writer",
+  "version": "1.0.0",
+  "description": "Write on any web page, PDF or screen with a pen. The ink stays where you put it.",
+  "author": "Kalyan",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "main": "dist/mac/main.cjs",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "watch": "node scripts/build.mjs --watch",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test --import tsx test/unit/*.test.ts",
+    "test:e2e": "npm run build && node --test --test-concurrency=1 --import tsx test/e2e/web.test.ts test/e2e/save.test.ts",
+    "check": "npm run typecheck && npm test && npm run test:e2e",
+    "mac": "npm run build && electron .",
+    "mac:package": "npm run build && electron-builder --mac --publish never",
+    "test:mac": "npm run build && node --test --import tsx test/e2e/mac.test.ts",
+    "icons": "node scripts/icons.mjs"
+  },
+  "devDependencies": {
+    "@types/chrome": "^0.3.10",
+    "@types/node": "^26.6.12",
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0",
+    "esbuild": "^0.28.2",
+    "pdf-lib": "^1.17.1",
+    "pdfjs-dist": "^6.5.438",
+    "perfect-freehand": "^1.2.3",
+    "playwright": "^1.63.0",
+    "tsx": "^4.23.16",
+    "typescript": "^7.1.2"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/byreddy1303/screen-writer-app.git"
+  },
+  "build": {
+    "appId": "com.kalyan.screenwriter",
+    "productName": "Screen Writer",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/mac/**",
+      "package.json"
+    ],
+    "mac": {
+      "category": "public.app-category.productivity",
+      "icon": "assets/icon.png",
+      "identity": "-",
+      "hardenedRuntime": false,
+      "gatekeeperAssess": false,
+      "target": [
+        "dmg"
+      ],
+      "extendInfo": {
+        "LSUIElement": true,
+        "NSScreenCaptureUsageDescription": "Screen Writer takes a picture of your screen when you choose to save one."
+      }
+    },
+    "electronLanguages": [
+      "en"
+    ]
+  }
+}

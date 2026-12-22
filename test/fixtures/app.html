@@ -1,0 +1,4 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><title>Chat app</title>
+<style>body{margin:0;height:100vh;display:flex;font:16px/1.6 sans-serif;overflow:hidden}aside{width:220px;background:#eee;padding:16px}#scroll{flex:1;overflow-y:auto;padding:24px}</style>
+<aside>Channels</aside><div id="scroll"></div>
+<script>for(let i=1;i<=80;i++){const p=document.createElement('p');p.textContent='Message '+i+': the inner box scrolls here, not the page itself.';document.getElementById('scroll').append(p)}</script></html>
