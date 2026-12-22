@@ -14,6 +14,8 @@ import { Vault } from './vault'
 import { dressIn, edge, ROOMS } from '../core/woven'
 
 export const NAME = 'Kalam'
+/** Set when the app is built. */
+declare const VERSION: string
 const vault = new Vault()
 Object.assign(window, { vault })
 const view = $('view'), stage = $('stage')
@@ -412,7 +414,11 @@ async function settings() {
       act('Safety copies', 'Kalam also keeps the last three full copies by itself.', 'Show them', () => native.showCopies()),
       act('Bring a copy in', 'From another Mac, or from Screen Writer in Chrome. Nothing you have is replaced.', 'Choose a file', () => void choosePdf())),
     group('Chrome', h('p', {}, 'Screen Writer in Chrome writes on any web page. To bring its notebooks and PDFs here, open its library, choose “Save a full copy”, then bring that file in above.')),
-    group('Keys', h('dl', { class: 'keys' }, ...([['⌘N', 'New note'], ['⇧⌘N', 'New notebook'], ['⌘O', 'Open a PDF'], ['⌘J', 'Today’s journal'], ['⌘2', 'Calendar'], ['⌘5', 'Culture'], ['⌘F', 'Search'], ['⌘L', 'Lock Tijori'], ['⌘W', 'Close this tab'], ['⌃⇥', 'Next tab'], ['⌘\\', 'Hide the side'], ['⌘E', 'Pen in a note'], ['⌃⌥W', 'Write on the screen, from any app']]).flatMap(([k, v]) => [h('dt', {}, h('kbd', {}, k)), h('dd', {}, v)]))))
+    group('Keys', h('dl', { class: 'keys' }, ...([['⌘N', 'New note'], ['⇧⌘N', 'New notebook'], ['⌘O', 'Open a PDF'], ['⌘J', 'Today’s journal'], ['⌘2', 'Calendar'], ['⌘5', 'Culture'], ['⌘F', 'Search'], ['⌘L', 'Lock Tijori'], ['⌘W', 'Close this tab'], ['⌃⇥', 'Next tab'], ['⌘\\', 'Hide the side'], ['⌘E', 'Pen in a note'], ['⌃⌥W', 'Write on the screen, from any app']]).flatMap(([k, v]) => [h('dt', {}, h('kbd', {}, k)), h('dd', {}, v)]))),
+    group('About', act(`${NAME} ${VERSION}`, 'Everything stays on this Mac. No account, no server, no tracking.', 'Show licences', async () => {
+      const text = await (await fetch('licences.txt')).text(), d = h('dialog', { class: 'licences' }, h('h2', {}, 'Built with'), h('p', {}, 'The fonts, libraries and map in this app, and the terms their makers share them on.'), h('pre', { tabindex: '0' }, text), h('div', { class: 'row' }, h('button', { type: 'button', class: 'act', onclick: () => d.close() }, 'Close')))
+      d.addEventListener('close', () => d.remove()); document.body.append(d); d.showModal()
+    })))
 }
 
 /* ---------- moving about ---------- */

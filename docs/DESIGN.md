@@ -1,8 +1,10 @@
-# How Screen Writer works
+# How Kalam works
 
-## The requirement that decides everything
+Kalam is an Electron app whose pages are served from its own files. Each document sits in a tab, which is a page of its own in a frame. The Chrome extension is built from the same source and shares the pens, the PDF reader and the storage format.
 
-Ink must stay on the content when the page scrolls. A window floating above Chrome can't do that, because macOS doesn't report another app's scroll position. Code inside the page can. So Chrome gets an extension, and the Mac app covers everything else with ink fixed to the screen.
+## The requirement that decided everything
+
+Ink must stay on the content when a page scrolls. A window floating above Chrome can't do that, because macOS doesn't report another app's scroll position. Code inside the page can. So Chrome gets an extension, and over other apps the ink is fixed to the screen.
 
 ## Keeping ink still
 
@@ -10,7 +12,7 @@ There are three separate problems, each with its own answer.
 
 **Scrolling without lag.** Listening for scroll events and redrawing would leave ink a frame behind, which shows as wobble. Instead the canvas is positioned *inside* the document, so the browser moves page and ink together. A canvas as tall as a long page would use too much memory, so it covers the window plus 90% of its height above and below, and is repainted further along when scrolling nears its edge.
 
-**Boxes that scroll inside a page.** In chat apps and many docs sites the page never scrolls; a box inside it does. Each such box gets its own layer, tied to the box with a `ScrollTimeline`, which the browser can also run without waiting for script. Small boxes, such as a code sample, count as part of the page, because writing usually runs past their edges.
+**Boxes that scroll inside a page.** In chat apps and many docs sites the page never scrolls; a box inside it does, and boxes hold other boxes. Every home for ink is found by walking up from where it was written: scrolling boxes, bars that stick, web components, the page. Ink belongs to the innermost home that holds nearly all of it, so a ring drawn across a small box belongs to what is around the box. Each home has a layer, nested as the homes are nested, and tied to its box with a `ScrollTimeline`, which the browser can run without waiting for script. Nothing is specific to any site.
 
 **Layout changes.** Text re-wraps when the window narrows, and late images push content down. Each piece of ink remembers the exact character it was written on, or failing that the element, and where that was. If the character has moved, the ink moves by the same amount. Strokes written close together in time and place share one anchor, so the letters of a word never drift apart.
 
@@ -32,7 +34,11 @@ Ink on a website's slide is stored as a position on that slide, so it can be pla
 
 ## Handwriting
 
-`perfect-freehand` turns points and pressure into an outline. Pens differ in how much pressure changes the width, how the ends taper, and what fills the outline: pencil, chalk and brush use tileable noise fixed to the paper, so the grain doesn't crawl. The calligraphy pen is separate: it sweeps a flat nib held at 40 degrees. If a pad reports the same pressure for a whole stroke, the width follows speed instead.
+A pad reports where the pen is, not what the hand meant: positions are rounded to whole pixels, shake a little, and stumble as the tip lands. `src/core/hand.ts` resamples the trail evenly, finds the corners that were meant and keeps them sharp, and smooths the rest with a Whittaker smoother, which looks both ways along the line and so adds no lag and doesn't shrink loops. The line then gets its width from pressure, speed and direction. If a pad reports the same pressure for a whole stroke, speed decides instead.
+
+Pencil, chalk and brush are filled with tileable noise fixed to the paper, so the grain doesn't crawl. The calligraphy pen sweeps a flat nib held at an angle.
+
+**Neaten** (`src/core/tidy.ts`) does what a careful writer would have done anyway: words sit on the line, lean the same way, and are about the same size. Every letter keeps its own shape, and it can be undone.
 
 Every point the pad reports is used, including those the browser bundles between frames (`getCoalescedEvents`). Highlighter has its own layers blended with the page, so it tints text instead of covering it. Darkening does nothing on a black slide, so the brightness under each stroke is checked first, and on dark ones it lightens instead.
 
@@ -40,15 +46,42 @@ Every point the pad reports is used, including those the browser bundles between
 
 Chrome only photographs what is visible, at most twice a second. For a whole page the extension scrolls, photographs without ink, hides fixed bars after the first strip, and joins the strips in a hidden page. Ink is then drawn on top at full quality. PDFs are different: ink is added to the original file as curves, using the page's own transform, so rotated pages come out right. When pages have been removed or moved, the kept ones are copied into a new file, so nothing of the removed ones is left inside it.
 
+## Pages in a typed note
+
+The text is one piece, but it is shown as sheets (`src/app/seams.ts`). A page ends at the last whole block that fits. Where to break is worked out from each block's own height, never from where it happens to be, so putting a border in can't change the answer and set the pages shuffling. The PDF uses the same breaks.
+
+## One writer for each document
+
+An open document and the library both need to change its details. If both saved the whole record, each would undo the other. So while a document is open only its own page saves it, and the window outside asks that page to take a change in (`change` in `src/app/app.ts`, `absorb` in the pages).
+
+## Tijori
+
+Private notes are encrypted with a random key (AES-GCM) that is only in memory while the safe is open. The key itself is stored locked by the password (PBKDF2) and, if wanted, in the Mac's keychain, handed over only after Touch ID. Private notes never reach the search index, a pasted link in one is never looked up, and the window is kept out of screen sharing while one is showing.
+
+## The Telugu calendar
+
+`src/calendar/sky.ts` finds the Sun and Moon with Astronomy Engine and turns them into dates. A tithi is each 12° the Moon gains on the Sun. A star is each 13°20′ of the Moon's own path, measured from a fixed star (Lahiri ayanamsa). A month is named by where the Sun is at the new moon that begins it, and repeats if the Sun doesn't change rasi during it.
+
+A festival (`festivals.ts`) is a tithi together with a part of the day: Deepavali needs amavasya at dusk, Maha Sivaratri needs chaturdasi at midnight. When two days qualify, the one with more of the tithi in that part of the day wins. `test/unit/calendar.test.ts` holds the published dates this is checked against.
+
+## Dressed like a sari
+
+The body is plain, so writing stands out. Every edge carries a woven border, and the rich end piece, the pallu, is kept for covers and empty rooms. `src/core/cloth.ts` draws the weaves, `woven.ts` turns them into pictures that the stylesheets use as variables (`--edge-s`, `--zari`), so any new part of the app is dressed by using them. The pen tray inherits the same variables through its shadow root.
+
+`src/app/flourish.ts` holds the small movements: a block print where you press, a page folding away. None of them holds anything up, and all of them stop if the Mac is set to reduce motion or they are switched off in Settings.
+
 ## Layout of the code
 
 | Path | What it holds |
 |---|---|
-| `src/core` | The ink engine: pens, anchoring, layers, tools, tray. Knows nothing about Chrome or Electron |
+| `src/core` | The ink engine: pens, anchoring, layers, tools, tray, and the weaves. Knows nothing about Chrome or Electron |
+| `src/app` | Kalam's own pages: library, notes, journal, Tijori, settings |
+| `src/calendar` | The Telugu calendar and its lessons |
+| `src/guide` | The guide to the arts, its drawings and its map |
 | `src/ext` | The extension: background worker, page script, full-page capture |
-| `src/pages` | Library, PDF reader and notebooks, used by both the extension and the Mac app |
+| `src/pages` | The PDF reader and notebooks, used by both, and the extension's library |
 | `src/export` | PNG, PDF and HTML output |
 | `src/platform` | Storage |
-| `src/mac` | The Mac app |
+| `src/mac` | The windows, menus, Touch ID and printing that only the Mac can do |
 
 `Env` in `src/core/writer.ts` is the whole contract between the engine and its surroundings.

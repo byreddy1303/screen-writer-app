@@ -8,6 +8,7 @@ button { border: 0; background: none; padding: 0; cursor: pointer }
 ::selection { background: rgb(240 160 32 / .36) } .night ::selection { background: rgb(240 160 32 / .42) }
 :focus-visible { outline: 2.5px solid var(--go); outline-offset: 2px }
 :is(input, textarea, select):not([type=checkbox], [type=radio], [type=range], .bare):focus-visible { outline: 0; box-shadow: inset 0 0 0 2px var(--go); background-image: var(--zari-go, none); background-repeat: repeat-x; background-size: 8px 6px; background-position: 0 100% }
+input[type=search]::-webkit-search-cancel-button { appearance: none; width: 16px; height: 16px; margin-left: 6px; cursor: pointer; background: var(--dim); -webkit-mask: url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8" stroke="black" stroke-width="1.8" stroke-linecap="round"/></svg>') center / contain no-repeat } input[type=search]::-webkit-search-cancel-button:hover { background: var(--go) }
 h1, h2, h3 { font-family: var(--book); font-weight: 600; line-height: 1.2; text-wrap: balance; margin: 0 }
 [hidden] { display: none !important }
 [lang=te] { font-family: "Anek Telugu Variable", var(--ui); line-height: 1.5 }

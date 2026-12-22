@@ -17,7 +17,9 @@ let app: ElectronApplication, page: Page, over: Page, home: string
 const said: string[] = []
 const items = () => over.evaluate(() => window.writer.doc.items.length)
 const start = async () => {
-  app = await _electron.launch({ args: ['.', `--user-data-dir=${home}`, ...(process.platform === 'linux' ? ['--no-sandbox'] : [])] })
+  // KALAM_APP runs the same tests on a packaged copy instead of the working one.
+  const packed = process.env.KALAM_APP
+  app = await _electron.launch({ ...(packed && { executablePath: packed }), args: [...(packed ? [] : ['.']), `--user-data-dir=${home}`, ...(process.platform === 'linux' ? ['--no-sandbox'] : [])] })
   page = await app.firstWindow(); page.on('console', m => { if (m.type() === 'error') said.push(m.text()) }); page.on('pageerror', e => said.push(e.message)); await page.waitForSelector('body.ready')
   await app.evaluate(({ app: a }, dir) => a.setPath('downloads', dir), join(home, 'downloads'))
 }

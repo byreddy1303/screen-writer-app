@@ -1,15 +1,15 @@
 // Builds the Chrome extension into dist/chrome and the Mac app's files into dist/mac.
 import { build, context } from 'esbuild'
-import { cp, mkdir, rm, readFile, writeFile } from 'node:fs/promises'
+import { cp, mkdir, readdir, rm, readFile, writeFile } from 'node:fs/promises'
 
 const watch = process.argv.includes('--watch')
 const { version } = JSON.parse(await readFile('package.json', 'utf8'))
 await rm('dist', { recursive: true, force: true })
 
-const common = { bundle: true, minify: !watch, sourcemap: watch ? 'inline' : false, target: 'chrome120', logLevel: 'warning', legalComments: 'none', external: ['fonts/*'], define: { APP: 'false' } }
+const common = { bundle: true, metafile: true, minify: !watch, sourcemap: watch ? 'inline' : false, target: 'chrome120', logLevel: 'warning', legalComments: 'none', external: ['fonts/*'], define: { APP: 'false', VERSION: JSON.stringify(version) } }
 /** The ink engine carries its stylesheet inside the script, because it lives in other people's pages. */
 const cssText = { name: 'css-text', setup(b) { b.onLoad({ filter: /core[\\/]style\.css$/ }, async a => ({ contents: await readFile(a.path, 'utf8'), loader: 'text' })) } }
-const app = { ...common, define: { APP: 'true' }, plugins: [cssText] }
+const app = { ...common, define: { ...common.define, APP: 'true' }, plugins: [cssText] }
 
 const jobs = [
   { ...common, plugins: [cssText], entryPoints: ['src/ext/content.ts', 'src/ext/boot.ts', 'src/ext/frame.ts'], format: 'iife', outdir: 'dist/chrome' },
@@ -43,7 +43,20 @@ async function statics() {
   await writeFile('dist/chrome/manifest.json', JSON.stringify({ ...manifest, version }, null, 2))
 }
 
+/** The licences of everything built in, gathered from what was really used. */
+async function licences(results) {
+  const used = new Set(Object.values(FONTS).map(f => f.split('/').slice(0, 2).join('/')))
+  for (const r of results) for (const f of Object.keys(r.metafile.inputs)) { const m = f.match(/.*node_modules\/((?:@[^/]+\/)?[^/]+)/); if (m) used.add(m[1]) }
+  const parts = []
+  for (const name of [...used].sort()) {
+    const dir = `node_modules/${name}`, info = JSON.parse(await readFile(`${dir}/package.json`, 'utf8')), file = (await readdir(dir)).find(f => /^(licen[cs]e|copying)/i.test(f))
+    parts.push(`${name} ${info.version}\n${info.license ?? ''}\n\n${file ? (await readFile(`${dir}/${file}`, 'utf8')).trim() : ''}`)
+  }
+  parts.push('Map outline of Andhra Pradesh and Telangana\nCC BY 4.0\n\nFrom svg-maps by Victor Cazanave, https://github.com/VictorCazanave/svg-maps, trimmed and simplified.')
+  for (const out of ['dist/chrome', 'dist/mac/app']) await writeFile(`${out}/licences.txt`, parts.join(`\n\n${'-'.repeat(60)}\n\n`) + '\n')
+}
+
 await statics()
 if (watch) for (const j of jobs) await (await context(j)).watch()
-else await Promise.all(jobs.map(j => build(j)))
+else await licences(await Promise.all(jobs.map(j => build(j))))
 console.log(watch ? 'Watching for changes.' : 'Built dist/chrome and dist/mac.')

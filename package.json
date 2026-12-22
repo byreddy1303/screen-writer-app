@@ -1,8 +1,8 @@
 {
-  "name": "screen-writer",
-  "productName": "Screen Writer",
-  "version": "1.2.0",
-  "description": "Write on any web page, PDF or screen with a pen. The ink stays where you put it.",
+  "name": "kalam",
+  "productName": "Kalam",
+  "version": "2.0.0",
+  "description": "A writing app for the Mac: notes, notebooks, a journal, PDFs you can write on, and a Telugu calendar. Comes with a Chrome extension that writes on any web page.",
   "author": "Kalyan",
   "license": "MIT",
   "private": true,
@@ -14,63 +14,14 @@
     "typecheck": "tsc --noEmit",
     "test": "node --test --import tsx test/unit/*.test.ts",
     "test:e2e": "npm run build && node --test --test-concurrency=1 --import tsx test/e2e/web.test.ts test/e2e/panes.test.ts test/e2e/save.test.ts test/e2e/slides.test.ts test/e2e/frames.test.ts test/e2e/course.test.ts",
-    "check": "npm run typecheck && npm test && npm run test:e2e",
+    "check": "npm run typecheck && npm test && npm run test:e2e && npm run test:app",
     "mac": "npm run build && electron .",
     "mac:package": "npm run build && electron-builder --mac --publish never",
     "test:mac": "npm run build && node --test --import tsx test/e2e/mac.test.ts",
-    "icons": "node scripts/icons.mjs"
+    "icons": "node scripts/icons.mjs",
+    "test:app": "npm run build && node --test --test-concurrency=1 --import tsx test/e2e/app.test.ts test/e2e/culture.test.ts"
   },
   "devDependencies": {
-    "@types/chrome": "^0.3.10",
-    "@types/node": "^26.6.12",
-    "astronomy-engine": "^2.1.19",
-    "electron": "^45.8.2",
-    "electron-builder": "^26.18.0",
-    "esbuild": "^0.28.2",
-    "katex": "^0.18.10",
-    "pdf-lib": "^1.17.1",
-    "pdfjs-dist": "^6.5.438",
-    "perfect-freehand": "^1.2.3",
-    "playwright": "^1.63.0",
-    "tsx": "^4.23.16",
-    "typescript": "^7.1.2"
-  },
-  "engines": {
-    "node": ">=22"
-  },
-  "repository": {
-    "type": "git",
-    "url": "https://github.com/byreddy1303/screen-writer-app.git"
-  },
-  "build": {
-    "appId": "com.kalyan.screenwriter",
-    "productName": "Screen Writer",
-    "directories": {
-      "output": "release"
-    },
-    "files": [
-      "dist/mac/**",
-      "package.json"
-    ],
-    "mac": {
-      "category": "public.app-category.productivity",
-      "icon": "assets/icon.png",
-      "identity": "-",
-      "hardenedRuntime": false,
-      "gatekeeperAssess": false,
-      "target": [
-        "dmg"
-      ],
-      "extendInfo": {
-        "LSUIElement": true,
-        "NSScreenCaptureUsageDescription": "Screen Writer takes a picture of your screen when you choose to save one."
-      }
-    },
-    "electronLanguages": [
-      "en"
-    ]
-  },
-  "dependencies": {
     "@fontsource-variable/anek-latin": "^5.3.1",
     "@fontsource-variable/anek-telugu": "^5.3.1",
     "@fontsource-variable/eczar": "^5.3.1",
@@ -92,7 +43,82 @@
     "@tiptap/pm": "^3.35.3",
     "@tiptap/starter-kit": "^3.35.3",
     "@tiptap/suggestion": "^3.35.3",
+    "@types/chrome": "^0.3.10",
+    "@types/node": "^26.6.12",
+    "astronomy-engine": "^2.1.19",
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0",
+    "esbuild": "^0.28.2",
     "fflate": "^0.8.4",
-    "lowlight": "^3.3.0"
+    "katex": "^0.18.10",
+    "lowlight": "^3.3.0",
+    "pdf-lib": "^1.17.1",
+    "pdfjs-dist": "^6.5.438",
+    "perfect-freehand": "^1.2.3",
+    "playwright": "^1.63.0",
+    "tsx": "^4.23.16",
+    "typescript": "^7.1.2"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/byreddy1303/screen-writer-app.git"
+  },
+  "build": {
+    "appId": "com.kalyan.kalam",
+    "productName": "Kalam",
+    "copyright": "Made by Kalyan",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/mac/**",
+      "package.json"
+    ],
+    "electronLanguages": [
+      "en",
+      "te"
+    ],
+    "fileAssociations": [
+      {
+        "ext": "pdf",
+        "name": "PDF document",
+        "role": "Editor",
+        "rank": "Alternate"
+      },
+      {
+        "ext": "kalam",
+        "name": "Kalam copy",
+        "role": "Editor",
+        "rank": "Owner"
+      }
+    ],
+    "electronFuses": {
+      "runAsNode": false,
+      "enableNodeOptionsEnvironmentVariable": false,
+      "enableNodeCliInspectArguments": false,
+      "onlyLoadAppFromAsar": true
+    },
+    "mac": {
+      "category": "public.app-category.productivity",
+      "icon": "assets/kalam.png",
+      "identity": "-",
+      "hardenedRuntime": false,
+      "gatekeeperAssess": false,
+      "target": [
+        "dmg",
+        "zip"
+      ],
+      "extendInfo": {
+        "NSScreenCaptureUsageDescription": "Kalam takes a picture of your screen when you choose to save one.",
+        "NSAudioCaptureUsageDescription": null,
+        "NSBluetoothAlwaysUsageDescription": null,
+        "NSBluetoothPeripheralUsageDescription": null,
+        "NSCameraUsageDescription": null,
+        "NSMicrophoneUsageDescription": null
+      }
+    }
   }
 }

@@ -1,4 +1,4 @@
-// Draws every icon size from assets/icon.svg. Run after changing the artwork.
+// Draws every icon size from assets/icon.svg (the pen, for Chrome) and assets/kalam.svg (the app). Run after changing the artwork.
 import { chromium } from 'playwright'
 import { mkdir, readFile } from 'node:fs/promises'
 
@@ -17,5 +17,5 @@ const draw = async (svg, size, path, pad = 0) => {
 }
 for (const n of [16, 32, 48, 128]) { await draw(off, n, `assets/icons/off-${n}.png`); await draw(on, n, `assets/icons/on-${n}.png`) }
 await draw(menu, 18, 'assets/icons/menuTemplate.png'); await draw(menu, 36, 'assets/icons/menuTemplate@2x.png')
-await draw(off, 1024, 'assets/icon.png', 90)
+await draw(await readFile('assets/kalam.svg', 'utf8'), 1024, 'assets/kalam.png')
 await b.close()

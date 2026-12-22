@@ -27,4 +27,4 @@ jobs:
       - run: npm run mac:package
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: screen-writer-mac, path: "release/*.dmg" }
+        with: { name: kalam-mac, path: "release/*.dmg" }

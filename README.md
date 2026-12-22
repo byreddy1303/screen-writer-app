@@ -1,74 +1,85 @@
-# Screen Writer
+<p><img src="docs/icon.png" width="112" alt="Kalam"></p>
 
-Write on any web page, PDF or screen with a pen. The ink stays where you put it: scroll away and it leaves with the page, scroll back and it's there.
+# Kalam కలం
 
-![Notes, highlights and a cover on a web page](docs/web.png)
+A writing app for the Mac, dressed in the weaves of Andhra and Telangana. Type notes, write by hand, keep a journal, and open any PDF to write on it and add pages of your own. A Telugu calendar and a guide to the arts are part of it.
 
-There are two parts, and they share one ink engine, so handwriting feels the same in both.
+It comes with **Screen Writer**, a Chrome extension that writes on any web page. Everything stays on your Mac. There is no account, no server and no tracking.
 
-| | Use it for | Ink sticks to |
-|---|---|---|
-| **Chrome extension** | Web pages in any number of tabs, PDFs, notebooks | The page, down to the word you wrote on |
-| **Mac app** | Keynote, Preview, VS Code, video calls, anything else | The screen |
+![The library: notebooks bound in Gadwal, ikat and kalamkari cloth](docs/library.png)
 
-## Install the Chrome extension
+## What's in it
 
-You need [Node.js](https://nodejs.org) 22 or newer.
+| | |
+|---|---|
+| **Library** గ్రంథాలయం | Notes, notebooks and PDFs, on shelves you name. Search looks inside every PDF, page by page |
+| **Calendar** పంచాంగం | Telugu and English dates side by side, with festivals, fasts and the day's timings for 15 cities. Includes a way to learn to read it |
+| **Journal** దినచర్య | A page a day, with its Telugu date, its festival, and one of the nine rasas for how it felt |
+| **Tijori** తిజోరీ | Private notes, encrypted, opened with a password or Touch ID |
+| **Culture** సంస్కృతి | 44 arts of the two Telugu states: how each is made, how to recognise it, and where it comes from |
+| **Write on screen** | The same pens over any other app |
+
+### Notes
+
+Type **/** for anything a note can hold: headings, checklists, tables, formulas, code, pictures, fold-away answers, woven borders, and space to write by hand. Type **[[** to link to another note, or to one slide of a PDF: `[[flip 16`. Press **⌘E** to write by hand on top of the words; ink follows its paragraph when the text moves.
+
+A long note is laid out as pages, with a woven border between each and the next. The PDF breaks in the same places.
+
+![A woven border between two pages of a note](docs/note.png)
+
+To revise, select words and press the striped button to cover them, then press the eye to test yourself.
+
+### PDFs and notebooks
+
+- Add a page after any page: ruled, squared, dotted, Cornell, graph, isometric, muggu and more, a picture, a copy, or pages chosen from another PDF.
+- Make room for notes beside or below a page. Turn, copy, star, reorder or remove pages. Removed pages can be put back, and the PDF you brought in is never changed.
+- Save a PDF of everything, of the pages you wrote on, or a handout with several to a sheet. Text stays selectable, and dark slides can be printed light.
+- Pick several documents in the library to combine their written pages into one PDF.
+
+### The Telugu calendar
+
+![December 2026, in Telugu and English](docs/calendar.png)
+
+Tithi, star, yoga and karana are worked out from the positions of the Sun and Moon, using [Astronomy Engine](https://github.com/cosinekitty/astronomy) and the Lahiri ayanamsa. For 2026 and 2027 they were checked against the Swiss Ephemeris, a published Hyderabad panchangam, and the holiday lists of both states. Where published lists disagree about a festival, the calendar says so and says why. For a ritual that depends on the exact moment, ask your own priest or panchangam.
+
+**Learn it** has a dial of the sky to turn, twelve short lessons, and practice that brings back what you miss. The calendar can also be made into a twelve-page PDF with room to write on each day.
+
+### The arts
+
+![Pochampally, Telia rumal, Gadwal and Narayanpet](docs/culture.png)
+
+The borders in the app come from the same cloths the guide describes. Each part of the app wears its own, and each document wears the one on its cover.
+
+## Get the Mac app
+
+You need a Mac with macOS 13 or later, and [Node.js](https://nodejs.org) 22 or newer to build it.
 
 ```sh
 git clone https://github.com/byreddy1303/screen-writer-app.git
 cd screen-writer-app
 npm install
-npm run build
-```
-
-1. Open `chrome://extensions` and turn on **Developer mode** (top right).
-2. Click **Load unpacked** and choose the `dist/chrome` folder.
-3. Click the puzzle piece beside the address bar and pin Screen Writer.
-4. To write on PDFs stored on your Mac by opening them in Chrome, open the extension's **Details** and turn on **Allow access to file URLs**. Dragging a PDF into the library works without this.
-
-Open any page and press **⌥W**, or click the pen. Press it again to put the pens away.
-
-## Install the Mac app
-
-```sh
 npm run mac            # run it straight away
 npm run mac:package    # or build a .dmg in the release folder
 ```
 
-It lives in the menu bar. **⌃⌥W** takes the pens out over whatever you're doing. The first time you save a picture, macOS asks for Screen Recording permission; allow it and reopen the app.
+`scripts/package-mac.sh` makes a zipped app on Linux as well.
 
-The app isn't signed with a paid Apple certificate. A copy you build yourself opens normally. A copy downloaded from elsewhere has to be allowed once in System Settings, Privacy & Security.
+The app isn't signed with a paid Apple certificate. A copy you build yourself opens normally. If macOS refuses a copy you downloaded, open System Settings, Privacy & Security, scroll down and press **Open Anyway**.
 
-## Shortcuts
+The first time you save a picture of the screen, macOS asks for Screen Recording permission. Allow it and reopen the app.
 
-| Key | Does | | Key | Does |
-|---|---|---|---|---|
-| ⌥W | Pens out or away (Chrome) | | ⌃⌥W | Pens out or away (Mac app) |
-| ⌥Q | Write or use the page (Chrome) | | ⌃⌥Q | Write or use the app underneath (Mac app) |
-| P | Last pen | | H | Highlighter |
-| E | Eraser | | S | Select, move, resize |
-| G | Shapes | | T | Text |
-| N | Sticky note | | C | Cover, tap to reveal |
-| L | Laser pointer | | F | Fading ink |
-| O | Spotlight | | 1 to 6 | Colours |
-| [ and ] | Thinner, thicker | | ⌘Z, ⇧⌘Z | Undo, redo |
-| ← and → | Turn slides | | X | Leave this slide out |
-| M | Smaller tray | | ⌘D, Delete | Copy, delete the selection |
-| Esc | Use the page | | | |
+## Get the Chrome extension
 
-- Hold still at the end of a stroke and a rough line, circle, box or triangle becomes a clean one.
-- Click the pen you're already holding to change its thickness, strength, smoothing and pressure.
-- Drag the dotted grip to move the tray to any edge. It fades while you write beneath it, and **M** shrinks it to the essentials.
-- Right-click, or the second button on your pen, erases while held.
+1. Run `npm install` and `npm run build`.
+2. Open `chrome://extensions` and turn on **Developer mode** (top right).
+3. Click **Load unpacked** and choose the `dist/chrome` folder.
+4. Click the puzzle piece beside the address bar and pin Screen Writer.
 
-## Setting up a writing pad
+Open any page and press **⌥W**, or click the pen. Press it again to put the pens away.
 
-Install the maker's driver and allow it under System Settings, Privacy & Security, **Accessibility** and **Input Monitoring**. In the driver, map the pad to the whole screen. Its buttons can send any key above; **E**, **⌘Z** and **Esc** are good first choices.
+![Ink on a web page](docs/web.png)
 
-If line width doesn't change with pressure, the driver isn't sending pressure to Chrome. Screen Writer notices and varies the width by speed instead.
-
-## Lecture slides and PDFs
+**To carry everything to Kalam:** in the extension's library press **Save a full copy**. In Kalam open Settings, press **Bring a copy in**, and choose that file. Nothing you already have is replaced.
 
 ### On a course site
 
@@ -79,55 +90,57 @@ Where a page has its own slide viewer, with a page-number box and "/ 49" after i
 - adds slide buttons to the tray. **←** and **→** turn slides with the pen still in hand
 - lets you press **X** to leave a slide out of your PDF. Press it again to put it back
 
-The save button then offers:
+The save button then offers the PDF with your ink, only the slides you wrote on, or the PDF opened to edit first. These use the site's own download link. If it can't be fetched directly, press the site's download button with the pens out, then **Write on it**.
 
-| | |
-|---|---|
-| **Download PDF with my ink** | Every slide except the ones you left out |
-| **Download only slides I wrote on** | A short version for revision |
-| **Open as a PDF to edit** | Remove, restore, reorder or add slides first |
+## Keys
 
-These use the site's own download link. If it can't be fetched directly, press the site's download button with the pens out, then **Write on it**.
+| In Kalam | | With a pen in hand | |
+|---|---|---|---|
+| ⌘N, ⇧⌘N | New note, new notebook | P, H, E | Last pen, highlighter, eraser |
+| ⌘O | Open a PDF | G, T, N | Shapes, text, sticky note |
+| ⌘J | Today's journal | S | Select, move, resize |
+| ⌘1 to ⌘5 | Library, Calendar, Journal, Tijori, Culture | C | Cover, tap to reveal |
+| ⌘F | Search | L, F, O | Laser, fading ink, spotlight |
+| ⌘L | Lock Tijori | 1 to 6 | Colours |
+| ⌃⇥, ⌘W | Next tab, close tab | [ and ] | Thinner, thicker |
+| ⌘E | Pen in a note | ← → and X | Turn slides, leave one out |
+| ⌘\\ | Hide the side | M | Smaller tray |
+| ⌃⌥W | Write over any app | Esc | Put the pen down |
 
-### In the PDF reader
+In Chrome, **⌥W** takes the pens out and **⌥Q** switches between writing and using the page.
 
-- **X** or **Remove** takes out the page you're on. **Pages** opens the strip at the side: ⌘-click or Shift-click to pick several, drag to reorder, Delete to remove. **Pick pages without ink** selects everything you haven't written on.
-- Removed pages can be put back at any time. The original PDF is never changed.
-- **⌘F** shows only the pages with certain words on them.
-- **Add blank** puts an empty page after the current one, for working things out. **Present** fills the screen.
-- Saving gives a PDF of the pages you kept, a PDF of written pages only, or a **handout**: several to an A4 sheet, with dark slides turned light so they don't drink ink.
+- Hold still at the end of a stroke and a rough line, circle, box or triangle becomes a clean one.
+- Click the pen you're holding to change its thickness, smoothing, pressure, and how much to neaten your handwriting.
+- Right-click, or the second button on your pen, erases while held.
 
-### In the library
+## Setting up a writing pad
 
-Each lecture is listed under its own name. Tick several in the margin and press **Combine written pages into one PDF** to get one revision file, with a title page before each lecture.
+Install the maker's driver and allow it under System Settings, Privacy & Security, **Accessibility** and **Input Monitoring**. In the driver, map the pad to the whole screen. Its buttons can send any key above; **E**, **⌘Z** and **Esc** are good first choices.
 
-## Saving
-
-Ink saves itself as you write. The save button makes copies:
-
-- **PNG** of the screen, or of the whole page
-- **PDF** of the whole page, cut between lines of text. PDFs you wrote on keep their original selectable text, with your ink added as vector shapes
-- **HTML**, one file that opens in any browser, with a button to switch the ink off
-- **Editable copy**, which the library can import on another computer
-
-Chrome's copies go to Downloads, in the Screen Writer folder. Nothing leaves your Mac: there is no account, server or tracking.
+If line width doesn't change with pressure, the driver isn't sending pressure. The pens notice and vary the width by speed instead.
 
 ## What it can't do
 
-- Chrome lets no extension write on its own pages (`chrome://`, the Web Store). Use the Mac app there.
-- The Mac app's ink can't follow scrolling in other apps, because macOS doesn't tell one app how far another has scrolled.
+- Ink over other Mac apps can't follow their scrolling, because macOS doesn't tell one app how far another has scrolled. In Chrome it can, and does.
+- Chrome lets no extension write on its own pages (`chrome://`, the Web Store). Use **Write on screen** there.
+- If you forget Tijori's password and can't use Touch ID, nobody can open it. That is what makes it private.
 - A web page's PDF and HTML copies are pictures, so their text can't be selected.
-- Ink is found by a page's address. If a site rewrites the text you wrote on, that ink goes back to its original position on the page.
+- If a site rewrites the text you wrote on, that ink goes back to its original position on the page.
 - Slides are told apart by a page-number box you can type in. A viewer without one is treated as a single page.
 - If a viewer from a *different* site goes full screen, Chrome won't let the pens be used on top of it. Leave full screen to write.
-- Ink passes in front of headers that stay fixed while a page scrolls.
 
 ## Working on it
 
 ```sh
-npm run watch        # rebuild on save; then press reload on chrome://extensions
-npm run check        # types, unit tests, and the extension in a real browser
-npm run test:mac     # the Mac app
+npm run watch        # rebuild on save
+npm run check        # types, unit tests, the extension and the app in a real browser
+npm run test:mac     # the Mac app itself. On Linux, put xvfb-run in front
 ```
 
 [docs/DESIGN.md](docs/DESIGN.md) explains how it works and why.
+
+## Thanks
+
+- Map outline from [svg-maps](https://github.com/VictorCazanave/svg-maps), CC BY 4.0, trimmed to the two states.
+- Fonts under the SIL Open Font License: Anek by Ek Type, Kalam by Indian Type Foundry, Eczar by Rosetta, Tiro Telugu by Tiro Typeworks. Their licences, and those of the libraries used, are listed in the app under Settings, About.
+- Places and protected names in the guide follow India's Geographical Indications registry. The steps of kalamkari follow Sahapedia; Cheriyal follows Telangana Tourism and Dastkari Haat Samiti. The drawings were made for this app.
