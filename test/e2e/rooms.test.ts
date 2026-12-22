@@ -121,3 +121,16 @@ test('kept in the library, all of it can still be changed', async () => {
   // The first document is as it was.
   await p.locator('.tab', { hasText: 'Counters' }).first().click(); await pause(700); const first = await inner(p); assert.equal(await first.evaluate(() => window.reader.doc.boardOf(window.reader.doc.notesOf('1')[0]).cards.length), 3)
 })
+
+test('one file takes the notes to another Mac, and adds to what is there', async () => {
+  await p.locator('#side').getByRole('button', { name: /^Settings/ }).click(); await pause(500)
+  const copy = await got(() => p.getByRole('button', { name: 'Save a copy', exact: true }).click()), b = await app(), q = b.page
+  const bring = async () => { const [c] = await Promise.all([q.waitForEvent('filechooser'), q.keyboard.press('Control+o')]); await c.setFiles([{ name: 'Kalam.kalam', mimeType: 'application/zip', buffer: copy }]); await pause(2500) }
+  await q.context().addInitScript('window.__name = f => f'); await bring()
+  const open = async () => { await q.locator('.card').filter({ has: q.getByRole('button', { name: /^Open Counters(?!,)/ }) }).locator('.open').click(); await pause(1500); const g = await inner(q); await g.evaluate('window.__name = f => f'); await g.waitForSelector('.noted .card'); return g }
+  const says = (g: Frame) => g.evaluate(() => { const d = window.reader.doc; return d.slides().map(s => d.notesOf(s).reduce((n, k) => n + d.boardOf(k).cards.length, 0)) })
+  let g = await open(); assert.deepEqual(await says(g), [3, 1, 0, 2, 0])
+  // A note slide taken away here comes back with the copy; what was added here stays.
+  await g.evaluate(() => window.goto('3')); await pause(500); await q.keyboard.press('n'); await pause(80); await q.keyboard.type('Only on this Mac'); await q.keyboard.press('Escape'); await pause(1200)
+  await q.keyboard.press('Control+w'); await pause(600); await q.locator('#side').getByRole('button', { name: /^Library/ }).click(); await bring(); g = await open(); assert.deepEqual(await says(g), [3, 1, 1, 2, 0]); assert.deepEqual(b.errors, []); await b.close()
+})

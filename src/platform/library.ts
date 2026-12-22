@@ -121,23 +121,39 @@ export const watchPrefs = (cb: (p: Partial<Prefs>) => void) => kv.watch<Partial<
 
 /* ---------- backups ---------- */
 
-export interface Backup { app: 'screen-writer'; v: 1; pages: { meta: Meta; items: Item[] }[] }
+export interface Backup { app: 'screen-writer'; v: 1; pages: { meta: Meta; items: Item[]; /** What is on its note slides. */ boards?: Record<string, unknown> }[] }
 
 export async function backup(ids?: string[]): Promise<Backup> {
   const metas = (await list()).filter(m => !ids || ids.includes(m.id))
   const inks = await kv.getMany<SavedInk>(metas.map(m => inkKey(m.id)))
-  return { app: 'screen-writer', v: 1, pages: metas.map(meta => ({ meta, items: inks[inkKey(meta.id)]?.items ?? [] })) }
+  const pages: Backup['pages'] = []
+  for (const meta of metas) {
+    const boards = meta.notes ? await kv.getMany<unknown>(await kv.keys(`board:${meta.id}|`)) : {}
+    pages.push({ meta, items: inks[inkKey(meta.id)]?.items ?? [], ...(Object.keys(boards).length && { boards }) })
+  }
+  return { app: 'screen-writer', v: 1, pages }
 }
 
 /** Bring a backup in beside what is already here. Returns how many pages it held. */
+/** The note slides of two copies of a document together. */
+export function joinNotes(a: Meta['notes'], b: Meta['notes']): Meta['notes'] {
+  if (!a || !b) return a ?? b
+  const all: NonNullable<Meta['notes']> = { ...a }
+  for (const [slide, keys] of Object.entries(b)) all[slide] = [...new Set([...(all[slide] ?? []), ...keys])]
+  return all
+}
 export async function restore(text: string): Promise<number> {
   let b: Backup
   try { b = JSON.parse(text) } catch { throw new Error('That file isn’t a Screen Writer backup.') }
   if (b?.app !== 'screen-writer' || !Array.isArray(b.pages)) throw new Error('That file isn’t a Screen Writer backup.')
-  for (const { meta, items } of b.pages) {
+  for (const { meta, items, boards } of b.pages) {
     if (!meta?.id || !Array.isArray(items)) continue
+    // Note slides that are here already stay as they are.
+    const here = new Set(await kv.keys(`board:${meta.id}|`)), fresh = Object.entries(boards ?? {}).filter(([k, v]) => k.startsWith(`board:${meta.id}|`) && !here.has(k) && v && typeof v === 'object')
+    if (fresh.length) await kv.set(Object.fromEntries(fresh))
     const have = (await loadInk(meta.id))?.items ?? [], ids = new Set(have.map(i => i.id))
-    await saveInk({ ...meta }, [...have, ...items.filter(i => i?.id && !ids.has(i.id))])
+    const notes = joinNotes((await getMeta(meta.id))?.notes, meta.notes)
+    await saveInk({ ...meta, ...(notes && { notes }) }, [...have, ...items.filter(i => i?.id && !ids.has(i.id))])
   }
   return b.pages.length
 }

@@ -1,7 +1,7 @@
 import { strFromU8, strToU8, unzip, zip, type AsyncZippable, type Unzipped } from 'fflate'
 import type { SavedInk } from '../core/types'
 import { files, kv } from '../platform/kv'
-import type { Meta } from '../platform/library'
+import { joinNotes, type Meta } from '../platform/library'
 
 /**
  * One file with everything in it: `kalam.json` holds what was written, and
@@ -10,7 +10,7 @@ import type { Meta } from '../platform/library'
  * encrypted inside it.
  */
 interface Copy { app: 'kalam'; v: 1; made: number; kv: Record<string, unknown>; types: Record<string, string> }
-const KEEP = /^(ink|meta|note|board|past|lessons|words|safe|vault|shelves|look|away|calendar|learn)(:|$)/
+const KEEP = /^(ink|meta|note|board|past|lessons|words|seen|eyes|maker|safe|vault|shelves|look|away|calendar|learn)(:|$)/
 
 // JSON has no way to say "bytes", and the safe is made of them.
 const pack = (v: unknown): unknown => v instanceof ArrayBuffer ? { $bytes: b64(new Uint8Array(v)), of: 'buffer' } : v instanceof Uint8Array ? { $bytes: b64(v) } : Array.isArray(v) ? v.map(pack) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, pack(x)])) : v
@@ -48,6 +48,7 @@ export async function takeIn(bytes: Uint8Array): Promise<{ docs: number; locked:
     if (k === 'look' || k === 'away' || k === 'calendar' || k.startsWith('learn:')) { if (!have.has(k)) next[k] = v; continue }
     if (k.startsWith('meta:') && !have.has(k)) docs++
     if (!have.has(k)) next[k] = v
+    else if (k.startsWith('meta:') && (v as Meta).notes) { const mine = (await kv.get<Meta>(k))!; next[k] = { ...mine, notes: joinNotes(mine.notes, (v as Meta).notes) } }
     else if (k.startsWith('ink:')) {
       const mine = (await kv.get<SavedInk>(k))!, ids = new Set(mine.items.map(i => i.id)), extra = (v as SavedInk).items.filter(i => i?.id && !ids.has(i.id))
       if (extra.length) next[k] = { ...mine, items: [...mine.items, ...extra], updated: Date.now(), stamp: crypto.randomUUID() }

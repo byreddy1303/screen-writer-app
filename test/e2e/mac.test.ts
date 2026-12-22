@@ -85,6 +85,14 @@ test('the Telugu calendar prints in its own letters, twelve pages of it', async 
   const fonts = (await PDFDocument.load(pdf)).context.enumerateIndirectObjects().map(([, o]) => (o instanceof PDFDict ? String(o.get(PDFName.of('FontName')) ?? '') : '')).filter(Boolean)
   assert.ok(fonts.some(x => /AnekTelugu/.test(x)), 'with the Telugu letters inside it'); assert.deepEqual(fonts.filter(x => !/Anek|Eczar/.test(x)), [], 'and nothing borrowed from the system')
 })
+test('typefaces that are on this computer can be used as well', async () => {
+  await page.keyboard.press('Control+n'); await pause(900); const f = await inner(page)
+  await f.locator('#title').fill('Typefaces'); await page.keyboard.press('Enter'); await page.keyboard.type('In another hand'); await page.keyboard.press('Shift+Home')
+  await f.getByRole('button', { name: 'Typeface', exact: true }).first().click(); await pause(200); await f.getByRole('button', { name: /More, from this Mac/ }).click(); await pause(1200)
+  const all = f.locator('.faces [role=menuitemradio]'); assert.ok(await all.count() > 36, `${await all.count()} typefaces`)
+  const name = (await all.last().innerText()).trim(); await all.last().click(); await pause(300)
+  assert.ok((await f.evaluate(() => getComputedStyle([...document.querySelectorAll('.tiptap span')].find(s => s.textContent === 'In another hand')!).fontFamily)).includes(name)); await pause(900)
+})
 test('nothing was turned away by the app’s own rules', () => { assert.deepEqual(said.filter(x => !/sneaked|script-src/.test(x)), []) })
 
 test('the overlay covers the display, floats above everything, and takes ink', async () => {
