@@ -40,6 +40,7 @@ Press **Notes** (B) in any PDF or notebook. Every page has a plain white slide o
 
 - Put any number of notes on it, joined to each other and to exact places on the slide. **N** starts one, **⇥** hangs one from it, **⇧↵** adds the next, and one button arranges them all.
 - A note holds text, tables, formulas, code, diagrams, pictures, links, checklists and handwriting. Cut a part out of the slide (**S**), or select its words, and it becomes a note that knows where it came from.
+- Write on it by hand too. The pen changes to a colour that shows as it crosses from a black slide to the white one, and back.
 - The white slide grows on any side as you fill it. Shrink one note, fold a branch, or shrink the whole map to its titles and open it again. Any slide can be tucked away to a strip.
 - Mark a note as a key point, formula, example, trap, doubt or PYQ, and see all of one kind together.
 - **Recall** covers your notes with a cloth. Say what you remember, lift it, and mark how it went. Missed slides come back the next day, known ones after three days, then a week, then longer.
