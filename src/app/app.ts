@@ -19,20 +19,32 @@ const view = $('view'), stage = $('stage')
 
 interface Tab { id: string; href: string; frame: HTMLIFrameElement; title: string; used: number }
 let tabs: Tab[] = [], on: Tab | null = null
+/** Tabs with something not yet on the disk. */
+const unsaved = new Set<string>()
 type Place = { at: 'library' | 'journal' | 'tijori' | 'settings'; shelf?: string; kind?: Meta['kind'] }
 let place: Place = { at: 'library' }
 const idOf = (href: string) => new URL(href, location.href).searchParams.get('id') ?? href
-type Inner = Window & { flush?(): Promise<void>; goto?(page: string): void }
+type Inner = Window & { flush?(): Promise<void>; goto?(page: string): void; absorb?(c: Partial<Meta>): Promise<void> }
 
-function openTab(href: string) {
+async function openTab(href: string) {
   const id = idOf(href), had = tabs.find(t => t.id === id), page = new URL(href, location.href).searchParams.get('page')
-  if (had) { show(had); if (page) (had.frame.contentWindow as Inner).goto?.(page); return }
+  if (had) { show(had); if (page) (had.frame.contentWindow as Inner | null)?.goto?.(page); return }
   const frame = h('iframe', { title: 'Document', allow: 'fullscreen; clipboard-write; clipboard-read' }), t: Tab = { id, href, frame, title: '', used: 0 }
   frame.addEventListener('load', () => listen(frame.contentWindow!))
-  frame.src = href
-  stage.append(frame); tabs.push(t); show(t)
-  void getMeta(id).then(m => { if (m && !t.title) { t.title = m.title; drawTabs() } if (m) { m.opened = Date.now(); void putMeta(m) } })
+  tabs.push(t)
+  // Noted before the page reads its own details, so that it can't put the old ones back.
+  if (!isSafe(id)) await getMeta(id).then(m => { if (m) { t.title = m.title; return putMeta({ ...m, opened: Date.now() }) } })
+  frame.src = href; stage.append(frame); show(t)
 }
+/** Change a document's details. If it's open, its own page does it, so that neither undoes the other's work. */
+async function change(id: string, c: Partial<Meta>) {
+  const page = tabs.find(t => t.id === id)?.frame.contentWindow as Inner | undefined
+  if (page?.absorb) await page.absorb(c)
+  else { const m = isSafe(id) ? await vault.get<Meta>(`meta:${id}`) : await getMeta(id); if (m) await (isSafe(id) ? vault.put(`meta:${id}`, { ...m, ...c }) : putMeta({ ...m, ...c })) }
+  void refresh()
+}
+/** Have every open page write down what it is still holding. */
+const flushAll = () => Promise.allSettled(tabs.map(t => (t.frame.contentWindow as Inner)?.flush?.()))
 function show(t: Tab | null) {
   on = t
   if (t) t.used = Date.now()
@@ -46,7 +58,7 @@ async function closeTab(t: Tab, quietly = false) {
   if (!quietly) await (t.frame.contentWindow as Inner)?.flush?.()
   const i = tabs.indexOf(t)
   if (i < 0) return
-  tabs.splice(i, 1); t.frame.remove()
+  tabs.splice(i, 1); t.frame.remove(); if (unsaved.delete(t.id)) native.unsaved(unsaved.size > 0)
   if (on === t) { const next = tabs[Math.min(i, tabs.length - 1)] ?? null; show(next); if (!next) void go(place) } else drawTabs()
 }
 function drawTabs() {
@@ -67,14 +79,14 @@ let shelves: string[] = []
 function drawSide() {
   const item = (icon: Icon, label: string, to: Place, key?: string) => {
     const now = !on && place.at === to.at && place.shelf === to.shelf && place.kind === to.kind
-    return h('button', { type: 'button', class: `go${now ? ' on' : ''}`, 'aria-current': now ? 'page' : undefined, title: key, onclick: () => void go(to), html: `${I[icon]}<span>${label}</span>` })
+    return h('button', { type: 'button', class: `go${now ? ' on' : ''}`, 'aria-current': now ? 'page' : undefined, title: key, onclick: () => { if (now && query) query = ''; void go(to) }, html: `${I[icon]}<span>${label}</span>` })
   }
   const shelf = (s: string) => {
     const b = item('shelf', '', { at: 'library', shelf: s }); b.lastElementChild!.textContent = s
     b.addEventListener('contextmenu', e => { e.preventDefault(); menu({ x: e.clientX, y: e.clientY }, shelfMenu(s)) })
     b.addEventListener('dragover', e => { if (e.dataTransfer?.types.includes('application/x-doc')) { e.preventDefault(); b.classList.add('over') } })
     b.addEventListener('dragleave', () => b.classList.remove('over'))
-    b.addEventListener('drop', async e => { const id = e.dataTransfer!.getData('application/x-doc'), m = id && (await getMeta(id)); b.classList.remove('over'); if (m) { e.preventDefault(); e.stopPropagation(); await putMeta({ ...m, shelf: s }); toast(`Moved to ${s}.`); void refresh() } })
+    b.addEventListener('drop', async e => { const id = e.dataTransfer!.getData('application/x-doc'); b.classList.remove('over'); if (id) { e.preventDefault(); e.stopPropagation(); await change(id, { shelf: s }); toast(`Moved to ${s}.`) } })
     return b
   }
   $('side').replaceChildren(
@@ -93,10 +105,10 @@ const shelfMenu = (s: string): Choice[] => [
   { label: 'Rename shelf', icon: 'pen', run: async () => {
     const r = await ask({ title: 'Rename shelf', fields: [{ name: 'name', label: 'Name', value: s }], go: 'Rename' }), n = r?.name.trim()
     if (!n || n === s) return
-    for (const m of await everything()) if (m.shelf === s) await putMeta({ ...m, shelf: n })
+    for (const m of await everything()) if (m.shelf === s) await change(m.id, { shelf: n })
     shelves = [...new Set(shelves.map(x => (x === s ? n : x)))]; await kv.set({ shelves }); void go({ at: 'library', shelf: n })
   } },
-  { label: 'Remove shelf', hint: 'What’s on it stays in the library', icon: 'trash', danger: true, run: async () => { for (const m of await everything()) if (m.shelf === s) await putMeta({ ...m, shelf: undefined }); shelves = shelves.filter(x => x !== s); await kv.set({ shelves }); void go({ at: 'library' }) } },
+  { label: 'Remove shelf', hint: 'What’s on it stays in the library', icon: 'trash', danger: true, run: async () => { for (const m of await everything()) if (m.shelf === s) await change(m.id, { shelf: undefined }); shelves = shelves.filter(x => x !== s); await kv.set({ shelves }); void go({ at: 'library' }) } },
 ]
 
 /* ---------- making things ---------- */
@@ -137,13 +149,17 @@ function bookDialog() {
 }
 const plate = (t: string) => h('span', { class: 'plate' }, t)
 
-async function choosePdf() { const i = h('input', { type: 'file', accept: '.pdf,application/pdf,.kalam,.zip,.json', multiple: true }); i.onchange = () => void bringIn([...(i.files ?? [])]); i.click() }
+async function choosePdf() {
+  const got = await native.pick()
+  if (got) return got.length ? bringIn(got.map(f => new File([f.bytes as BlobPart], f.name))) : undefined
+  const i = h('input', { type: 'file', accept: '.pdf,application/pdf,.kalam,.zip,.json', multiple: true }); i.onchange = () => void bringIn([...(i.files ?? [])]); i.click()
+}
 async function bringIn(list: File[]) {
   let last: Meta | null = null, n = 0
   for (const f of list) {
     try {
       if (/\.(zip|kalam)$/i.test(f.name)) { const got = await takeIn(new Uint8Array(await f.arrayBuffer())); toast(`Brought in ${got.docs} document${got.docs === 1 ? '' : 's'}${got.locked ? '. Your private notes are in Tijori, under the password they were saved with.' : '.'}`); shelves = (await kv.get<string[]>('shelves')) ?? []; continue }
-      if (/\.json$/i.test(f.name)) { toast(`Brought in ${await restore(await f.text())} page${n === 1 ? '' : 's'} of ink.`); continue }
+      if (/\.json$/i.test(f.name)) { toast(`Brought in ${many(await restore(await f.text()), 'page')} of ink.`); continue }
       const { keepPdf } = await import('../pages/document')
       last = await keepPdf(new Uint8Array(await f.arrayBuffer()), f.name.replace(/\.pdf$/i, ''), { shelf: place.at === 'library' ? place.shelf : undefined }); n++
     } catch (e) { const why = e as Error; toast(/Password/i.test(why.name) ? `“${f.name}” needs a password. Open it in Preview, save a copy without one, and bring that in.` : /Invalid|Format/i.test(why.name) ? `“${f.name}” is damaged, or isn’t really a PDF.` : why.message) }
@@ -194,12 +210,12 @@ function card(m: Meta): HTMLElement {
 }
 
 function cardMenu(m: Meta): (Choice | '-')[] {
-  const safe = isSafe(m.id), change = async (c: Partial<Meta>) => { const next = { ...m, ...c }; if (safe) await vault.put(`meta:${m.id}`, next); else await putMeta(next); void refresh() }
+  const safe = isSafe(m.id), set = (c: Partial<Meta>) => void change(m.id, c)
   return [
     { label: 'Open', icon: 'page', run: () => openTab(pageFor(m.id)) },
-    { label: 'Rename', icon: 'pen', run: async () => { const r = await ask({ title: 'Rename', fields: [{ name: 'name', label: 'Title', value: m.title }], go: 'Rename' }); if (r?.name.trim()) { void change({ title: r.name.trim() }); const t = tabs.find(x => x.id === m.id); if (t) { await closeTab(t); openTab(pageFor(m.id)) } } } },
-    { label: m.pinned ? 'Unpin' : 'Pin to the top', icon: 'pin', run: () => void change({ pinned: !m.pinned || undefined }) },
-    ...(safe ? [] : [{ label: 'Change the cloth', icon: 'border', run: () => clothDialog(m) } as Choice, { label: 'Move to a shelf', icon: 'shelf', run: () => { const at = document.querySelector<HTMLElement>(`[data-id="${CSS.escape(m.id)}"]`)!.getBoundingClientRect(); menu({ x: at.left + 20, y: at.top + 60 }, [...shelves.map((s): Choice => ({ label: s, checked: s === m.shelf, run: () => void change({ shelf: s }) })), ...(m.shelf ? [{ label: 'Take it off the shelf', run: () => void change({ shelf: undefined }) } as Choice] : []), { label: 'New shelf', icon: 'plus', run: async () => { const r = await ask({ title: 'New shelf', fields: [{ name: 'name', label: 'Name' }], go: 'Make shelf' }), n = r?.name.trim(); if (n) { shelves = [...new Set([...shelves, n])]; await kv.set({ shelves }); void change({ shelf: n }) } } }]) } } as Choice,
+    { label: 'Rename', icon: 'pen', run: async () => { const r = await ask({ title: 'Rename', fields: [{ name: 'name', label: 'Title', value: m.title }], go: 'Rename' }); if (r?.name.trim()) set({ title: r.name.trim() }) } },
+    { label: m.pinned ? 'Unpin' : 'Pin to the top', icon: 'pin', run: () => set({ pinned: !m.pinned || undefined }) },
+    ...(safe ? [] : [{ label: 'Change the cloth', icon: 'border', run: () => clothDialog(m) } as Choice, { label: 'Move to a shelf', icon: 'shelf', run: () => { const at = document.querySelector<HTMLElement>(`[data-id="${CSS.escape(m.id)}"]`)!.getBoundingClientRect(); menu({ x: at.left + 20, y: at.top + 60 }, [...shelves.map((s): Choice => ({ label: s, checked: s === m.shelf, run: () => set({ shelf: s }) })), ...(m.shelf ? [{ label: 'Take it off the shelf', run: () => set({ shelf: undefined }) } as Choice] : []), { label: 'New shelf', icon: 'plus', run: async () => { const r = await ask({ title: 'New shelf', fields: [{ name: 'name', label: 'Name' }], go: 'Make shelf' }), n = r?.name.trim(); if (n) { shelves = [...new Set([...shelves, n])]; await kv.set({ shelves }); set({ shelf: n }) } } }]) } } as Choice,
       { label: 'Pick several', hint: 'Or hold ⌘ and click', icon: 'check', run: () => { picked.add(m.id); void go(place, true) } } as Choice]), '-',
     { label: 'Delete', icon: 'trash', danger: true, run: () => void drop([m]) },
   ]
@@ -212,7 +228,7 @@ function clothDialog(m: Meta) {
     ways.replaceChildren(...WAYS.map((y, i) => h('button', { type: 'button', title: y.name, 'aria-label': y.name, 'aria-pressed': i === now.way, style: `background:linear-gradient(135deg, ${y.c[0]} 50%, ${y.c[1]} 50%)`, onclick: () => { now.way = i; draw() } })))
   }
   const d = h('dialog', { class: 'newbook' }, h('form', { method: 'dialog' }, h('div', { class: 'left' }, look), h('div', { class: 'right' }, h('h2', {}, 'Change the cloth'), cloths, ways, h('div', { class: 'row' }, h('button', { type: 'button', class: 'plain', onclick: () => d.close() }, 'Cancel'), h('button', { class: 'act', value: 'go' }, 'Use this cloth')))))
-  d.addEventListener('close', async () => { d.remove(); if (d.returnValue === 'go') { await putMeta({ ...((await getMeta(m.id)) ?? m), cover: now }); void refresh() } })
+  d.addEventListener('close', () => { d.remove(); if (d.returnValue === 'go') void change(m.id, { cover: now }) })
   draw(); document.body.append(d); d.showModal()
 }
 async function drop(list: Meta[]) {
@@ -361,7 +377,7 @@ async function settings() {
       act('Password', 'Your notes stay as they are. Only the lock changes.', 'Change password', async () => { const r = await ask({ title: 'Change password', fields: [{ name: 'old', label: 'Current password', type: 'password' }, { name: 'next', label: 'New password', type: 'password' }, { name: 'again', label: 'New password again', type: 'password' }, { name: 'hint', label: 'New hint, if you want one' }], go: 'Change password' }); if (!r) return; if (r.next.length < 6) return toast('Use at least 6 characters.'); if (r.next !== r.again) return toast('The new passwords don’t match.'); try { await vault.change(r.old, r.next, r.hint.trim() || undefined); toast('Password changed.') } catch (e) { toast((e as Error).message) } }),
       ...(can ? [act('Touch ID', touch ? 'On' : 'Off', touch ? 'Turn off' : 'Turn on', async () => { const r = await ask({ title: touch ? 'Turn off Touch ID' : 'Turn on Touch ID', fields: [{ name: 'p', label: 'Password', type: 'password' }], go: touch ? 'Turn off' : 'Turn on' }); if (!r) return; try { await vault.setTouch(r.p, !touch); void go(place, true) } catch (e) { toast((e as Error).message) } })] : [])]
       : [act('Private notes', 'A locked place for your own thoughts.', 'Set up', () => void go({ at: 'tijori' }))])),
-    group('Copies', act('Save a full copy', 'Everything in one file: notes, PDFs, pictures and ink. Tijori stays locked inside it.', 'Save a copy', async () => { toast('Gathering everything…'); try { for (const t of tabs) await (t.frame.contentWindow as Inner).flush?.(); give(await fullCopy(), fileName(NAME, 'kalam'), 'application/zip'); toast('Saved in Downloads. Keep it on another disk.') } catch (e) { toast((e as Error).message) } }),
+    group('Copies', act('Save a full copy', 'Everything in one file: notes, PDFs, pictures and ink. Tijori stays locked inside it.', 'Save a copy', async () => { toast('Gathering everything…'); try { await flushAll(); give(await fullCopy(), fileName(NAME, 'kalam'), 'application/zip'); toast('Saved in Downloads. Keep it on another disk.') } catch (e) { toast((e as Error).message) } }),
       act('Safety copies', 'Kalam also keeps the last three full copies by itself.', 'Show them', () => native.showCopies()),
       act('Bring a copy in', 'From another Mac, or from Screen Writer in Chrome. Nothing you have is replaced.', 'Choose a file', () => void choosePdf())),
     group('Chrome', h('p', {}, 'Screen Writer in Chrome writes on any web page. To bring its notebooks and PDFs here, open its library, choose “Save a full copy”, then bring that file in above.')),
@@ -413,6 +429,7 @@ addEventListener('message', e => {
   if (what === 'open') openTab(arg)
   else if (what === 'title' && t) { t.title = (arg as { title: string }).title; drawTabs() }
   else if (what === 'changed') void refresh()
+  else if (what === 'unsaved' && t) { if (arg) unsaved.add(t.id); else unsaved.delete(t.id); native.unsaved(unsaved.size > 0) }
   else if (what === 'gone' && t) void closeTab(t, true).then(refresh)
   else if (what === 'home') void go(place.at === 'library' ? place : { at: 'library' })
   else if (what === 'lock') void lock()
@@ -439,6 +456,8 @@ async function main() {
   setInterval(() => { if (vault.open && Date.now() - stirred > away * 60e3) void lock() }, 5000)
   native.on(async (what, arg) => {
     if (what === 'sleep') void lock()
+    // The Mac asks before closing the window on something unsaved.
+    else if (what === 'closing') { await flushAll(); native.settled() }
     else if (what === 'file') { const f = arg as { name: string; bytes: Uint8Array }; void bringIn([new File([f.bytes as BlobPart], f.name)]) }
     else if (what === 'picture') {
       const m = await newNote({ title: `Screen, ${new Date().toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}` }), box = boxFor(m.id), src = await box.addFile(new Blob([arg as BlobPart], { type: 'image/png' }))

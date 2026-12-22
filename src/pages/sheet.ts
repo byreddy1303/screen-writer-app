@@ -203,7 +203,7 @@ function sayView() {
 
 /* ---------- removing, moving and adding pages ---------- */
 
-const keep = () => void putMeta({ ...meta, count: w?.doc.size ?? meta.count, updated: Date.now() })
+const keep = () => { meta.updated = Date.now(); void putMeta({ ...meta, count: w?.doc.size ?? meta.count }) }
 function reorder(next: string[], land?: string) {
   const stay = doc.order[now]
   doc.arrange(next)
@@ -361,7 +361,11 @@ const worth = () => { const o = doc.order; return meta.kind === 'book' && o.leng
 const env: Env = {
   kind: 'sheet',
   loadInk: () => loadInk(meta.id),
-  saveInk: list => saveInk(meta, list),
+  async saveInk(list) {
+    Object.assign(meta, { count: list.length, updated: Date.now() })
+    await saveInk(meta, list)
+    if (!w.doc.unsaved) tell('unsaved', false)
+  },
   watchInk: cb => kv.watch<SavedInk>(inkKey(meta.id), cb),
   loadPrefs, savePrefs, watchPrefs,
   shows(i) { const k = keyOf(i); return !k || (slides() ? k === doc.order[now] : doc.order.includes(k)) },
@@ -486,7 +490,12 @@ async function main() {
   rail()
   // A link to one page, by its number in the PDF as it came.
   const goto = (n: string) => { const i = doc.order.indexOf(n); void go(i >= 0 ? i : +n - 1) }
-  Object.assign(window, { goto, flush: async () => { w.flush(); await putMeta({ ...meta, count: w.doc.size, updated: meta.updated }) } })
+  w.onChange(() => { if (w.doc.unsaved) tell('unsaved', true) })
+  Object.assign(window, { goto, flush: () => w.flush(), absorb: async (c: Partial<Meta>) => {
+    Object.assign(meta, c)
+    if (c.title) { $<HTMLInputElement>('title').value = document.title = c.title; tell('title', { id: meta.id, title: c.title }) }
+    await putMeta({ ...meta, count: w.doc.size })
+  } })
   if (page) goto(page)
   const lighten = () => { if (isDark(meta.paper) && luminance(w.color ?? '#ffffff') < 0.35) w.setColor('#ffffff') }
   lighten()

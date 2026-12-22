@@ -25,7 +25,8 @@ const INKS = [['Indigo', '#2b3fa0'], ['Madder', '#c0282d'], ['Leaf', '#2f7d43'],
 /* ---------- saving ---------- */
 
 let dirty = false, timer = 0, chain: Promise<void> = Promise.resolve(), lastPast = 0
-const touch = () => { dirty = true; clearTimeout(timer); timer = window.setTimeout(() => void save(), 600) }
+/** Something was written. */
+const touch = () => { if (!dirty) tell('unsaved', true); dirty = true; meta.updated = Date.now(); clearTimeout(timer); timer = window.setTimeout(() => void save(), 600) }
 const body = (): Body => ({ doc: e.getJSON(), items: ink })
 const walk = (n: JSONContent, f: (n: JSONContent) => void) => { f(n); n.content?.forEach(c => walk(c, f)) }
 function save(): Promise<void> {
@@ -35,12 +36,12 @@ function save(): Promise<void> {
   const now = body(), words = plain(now.doc), links: string[] = []
   let solid = !!words || ink.length > 0
   walk(now.doc!, n => { if (n.type === 'docLink') links.push(n.attrs!.id as string); if (/picture|hand|border|Math|table/.test(n.type ?? '')) solid = true })
-  Object.assign(meta, { count: ink.length, updated: Date.now(), peek: words.slice(0, 260) || undefined, links: links.length ? [...new Set(links)] : undefined })
+  Object.assign(meta, { count: ink.length, peek: words.slice(0, 260) || undefined, links: links.length ? [...new Set(links)] : undefined })
   chain = chain.then(async () => {
     // A journal day that was opened and left blank shouldn't count as written.
-    if (meta.day && !solid && !meta.rasa) { if (stored) { await removeAll(id); stored = false; tell('changed') } return }
+    if (meta.day && !solid && !meta.rasa) { if (stored) { await removeAll(id); stored = false; tell('changed') } if (!dirty) tell('unsaved', false); return }
     await box.save({ ...meta }, now, `${meta.title}\n${words}`); stored = true
-    tell('changed', { id, title: name() })
+    tell('changed', { id, title: name() }); if (!dirty) tell('unsaved', false)
   }).catch((why: Error) => { dirty = true; toast(`This hasn’t been saved. ${why.message}`, { label: 'Try again', run: () => void save() }) })
   return chain
 }
@@ -51,7 +52,12 @@ async function remember() {
   const b = await box.body()
   if (b?.doc) await box.remember({ ...b, t: meta.updated, words: plain(b.doc).split(/\s+/).filter(Boolean).length })
 }
-Object.assign(window, { flush: save })
+Object.assign(window, { flush: save, absorb: async (c: Partial<Meta>) => {
+  Object.assign(meta, c)
+  if (c.title !== undefined) { title.value = c.title; grow(); tell('title', { id, title: name() }) }
+  if (c.cover) dressBand()
+  under(); dirty = true; await save()
+} })
 addEventListener('pagehide', () => void save())
 document.addEventListener('visibilitychange', () => { if (document.hidden) void save() })
 

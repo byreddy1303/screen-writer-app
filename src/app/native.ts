@@ -14,12 +14,17 @@ export interface Native {
   /** Put a full copy beside the app's own files. */
   keepCopy(bytes: Uint8Array): Promise<void>
   showCopies(): void
+  /** The Mac's own window for choosing files. Null where there isn't one. */
+  pick(): Promise<{ name: string; bytes: Uint8Array }[] | null>
+  /** Whether anything is still on its way to the disk, and that it has arrived. The window waits for it before closing. */
+  unsaved(is: boolean): void
+  settled(): void
   /** Files opened from Finder, menu commands, and the Mac going to sleep. */
   on(cb: (what: string, arg?: unknown) => void): void
 }
 const none: Native = {
   touchReady: async () => false, keepKey: async () => false, takeKey: async () => null, dropKey: async () => {}, shield() {},
-  pageTitle: async () => null, printPdf: async () => { throw new Error('Saving as PDF works in the Mac app.') }, overlay() {}, keepCopy: async () => {}, showCopies() {}, on() {},
+  pageTitle: async () => null, printPdf: async () => { throw new Error('Saving as PDF works in the Mac app.') }, overlay() {}, keepCopy: async () => {}, showCopies() {}, pick: async () => null, unsaved() {}, settled() {}, on() {},
 }
 // Pages in tabs reach the Mac through the window around them.
 export const native: Native = (globalThis as { kalam?: Native }).kalam ?? (parent as unknown as { kalam?: Native }).kalam ?? none

@@ -16,6 +16,7 @@ const native: Native = {
   touchReady: () => ipcRenderer.invoke('touchReady'), keepKey: k => ipcRenderer.invoke('keepKey', k), takeKey: why => ipcRenderer.invoke('takeKey', why), dropKey: () => ipcRenderer.invoke('dropKey'),
   shield: on => ipcRenderer.send('shield', on), pageTitle: url => ipcRenderer.invoke('pageTitle', url), printPdf: html => ipcRenderer.invoke('printPdf', html), overlay: () => ipcRenderer.send('overlay'),
   keepCopy: b => ipcRenderer.invoke('keepCopy', b), showCopies: () => ipcRenderer.send('copies'),
+  pick: () => ipcRenderer.invoke('pick'), unsaved: is => ipcRenderer.send('unsaved', is), settled: () => ipcRenderer.send('settled'),
   on: cb => { ipcRenderer.on('kalam', (_e, what, arg) => cb(what, arg)); ipcRenderer.send('ready') },
 }
 contextBridge.exposeInMainWorld('mac', bridge)

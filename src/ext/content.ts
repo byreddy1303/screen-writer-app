@@ -171,7 +171,7 @@ async function main() {
       busy = true
       try {
         // Save under the old address before switching to the new one.
-        w.flush(); w.setPager(null); w.setSlide(null)
+        void w.flush(); w.setPager(null); w.setSlide(null)
         id = at.id; named = naming(); looks = 0; listen()
         await loadSkip(); await w.reload()
       } finally { busy = false }
@@ -199,7 +199,7 @@ async function main() {
     else if (m.type === 'slide') { framed = m; void follow(); reply(true) }
     else if (m.type === 'downloaded') w.toast(`Downloaded ${m.name.length > 44 ? m.name.slice(0, 42) + '…' : m.name}`, {
       label: 'Write on it',
-      run: () => { w.flush(); void ask({ type: 'openDownload', id: m.id, from: w.slide === null ? null : id }).catch(e => w.toast(e.message)) },
+      run: () => { void w.flush(); void ask({ type: 'openDownload', id: m.id, from: w.slide === null ? null : id }).catch(e => w.toast(e.message)) },
     }, 20000)
   })
   id = place().id; named = naming()

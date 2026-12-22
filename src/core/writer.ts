@@ -177,8 +177,8 @@ export class Writer {
     on(window, 'resize', () => { this.bar.layout(); this.relayoutSoon() })
     on(window, 'keydown', this.key, { capture: true })
     on(document, 'fullscreenchange', () => { this.attach(true); this.bar.layout(); this.relayoutSoon(); setTimeout(() => { this.attach(true); this.bar.layout(); this.refresh() }, 300) })
-    on(window, 'pagehide', () => this.flush())
-    on(document, 'visibilitychange', () => { if (document.hidden) this.flush(); else this.relayoutSoon() })
+    on(window, 'pagehide', () => void this.flush())
+    on(document, 'visibilitychange', () => { if (document.hidden) void this.flush(); else this.relayoutSoon() })
     const ro = new ResizeObserver(() => this.relayoutSoon())
     ro.observe(document.documentElement); if (document.body) ro.observe(document.body)
     this.stops.push(() => ro.disconnect())
@@ -195,7 +195,7 @@ export class Writer {
   }
 
   destroy() {
-    this.flush(); this.stops.forEach(f => f()); this.stops = []
+    void this.flush(); this.stops.forEach(f => f()); this.stops = []
     this.layers.forEach(l => l.destroy()); this.layers.clear()
     for (const h of this.hosts) h.host.remove()
   }
@@ -313,13 +313,14 @@ export class Writer {
 
   private saveSoon() {
     clearTimeout(this.saveTimer)
-    this.saveTimer = window.setTimeout(() => this.flush(), 350)
+    this.saveTimer = window.setTimeout(() => void this.flush(), 350)
   }
-  flush() {
+  /** Save now. Resolves once it is on the disk. */
+  async flush() {
     clearTimeout(this.saveTimer)
     if (!this.doc.unsaved) return
     const ids = this.doc.dirtyIds
-    this.env.saveInk(this.doc.takeForSave()).catch(err => {
+    await this.env.saveInk(this.doc.takeForSave()).catch(err => {
       this.doc.retry(ids)
       this.toast(String((err as Error)?.message ?? err))
     })
@@ -327,7 +328,7 @@ export class Writer {
 
   /** Swap to another page's ink without reloading, for sites that change address in place. */
   async reload() {
-    this.flush()
+    void this.flush()
     this.selection.clear(); this.lastAnchor = null; this.fading = []
     const ink = await this.env.loadInk()
     this.doc.load(ink?.items ?? [])

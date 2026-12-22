@@ -82,12 +82,15 @@ export async function keepPdf(bytes: Uint8Array, title: string, extra: Partial<M
   const doc = await pdfjs.getDocument({ data: bytes.slice(), ...pdfOptions }).promise
   const id = `pdf:${doc.fingerprints[0] ?? newId()}`
   await files.put(id, new Blob([bytes as BlobPart], { type: 'application/pdf' }))
-  const known = await getMeta(id)
-  if (known) return known
-  const meta: Meta = { id, kind: 'pdf', title, count: 0, updated: Date.now(), pages: doc.numPages, ...extra }
-  await putMeta(meta)
-  void doc.loadingTask.destroy()
-  return meta
+  try {
+    const known = await getMeta(id)
+    if (known) return known
+    // Lecture slides are wide; one at a time suits them. Documents read better as a scroll.
+    const one = (await doc.getPage(1)).getViewport({ scale: 1 })
+    const meta: Meta = { id, kind: 'pdf', title, count: 0, updated: Date.now(), pages: doc.numPages, view: one.width > one.height ? 'slides' : 'scroll', ...extra }
+    await putMeta(meta)
+    return meta
+  } finally { void doc.loadingTask.destroy() }
 }
 
 /** A PDF or notebook: its pages, their order, and how to save it. Knows nothing about the screen. */
