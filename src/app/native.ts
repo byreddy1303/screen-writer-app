@@ -1,3 +1,6 @@
+import type { Peek } from '../platform/peek'
+
+export interface Pic { type: string; bytes: Uint8Array }
 /** What only the Mac itself can do. Outside the app (in tests, or a browser) these quietly say no. */
 export interface Native {
   touchReady(): Promise<boolean>
@@ -8,6 +11,9 @@ export interface Native {
   /** Keep the window out of screenshots and screen sharing. */
   shield(on: boolean): void
   pageTitle(url: string): Promise<string | null>
+  /** What a web address leads to, and a picture from one. */
+  peek(url: string): Promise<(Omit<Peek, 'picture'> & { picture?: Pic }) | null>
+  grab(url: string): Promise<Pic | null>
   /** Lay a page out on A4 and return it as a PDF. */
   printPdf(html: string): Promise<Uint8Array>
   overlay(): void
@@ -24,7 +30,7 @@ export interface Native {
 }
 const none: Native = {
   touchReady: async () => false, keepKey: async () => false, takeKey: async () => null, dropKey: async () => {}, shield() {},
-  pageTitle: async () => null, printPdf: async () => { throw new Error('Saving as PDF works in the Mac app.') }, overlay() {}, keepCopy: async () => {}, showCopies() {}, pick: async () => null, unsaved() {}, settled() {}, on() {},
+  pageTitle: async () => null, peek: async () => null, grab: async () => null, printPdf: async () => { throw new Error('Saving as PDF works in the Mac app.') }, overlay() {}, keepCopy: async () => {}, showCopies() {}, pick: async () => null, unsaved() {}, settled() {}, on() {},
 }
 // Pages in tabs reach the Mac through the window around them.
 export const native: Native = (globalThis as { kalam?: Native }).kalam ?? (parent as unknown as { kalam?: Native }).kalam ?? none

@@ -1,0 +1,226 @@
+import { Editor, type JSONContent } from '@tiptap/core'
+import { h } from '../app/ui'
+import { ACROSS, APART, around, boxOf, branch, CARD, cardOf, EDGE, folded, HUES, lineOf, makeWay, markOf, meets, SLIDE, treeOf, type Board, type Box, type Card, type Pin, type Size, type Tree } from './graph'
+import { titleOf } from './keep'
+
+/** What a note slide asks of whoever runs it. */
+export interface Hand {
+  boardOf(key: string): Board
+  /** Window pixels for one board unit. */
+  scaleOf(key: string): number
+  picked(key: string): { cards: Set<string>; line: string | null }
+  pins(key: string): Pin[]
+  /** Shown as a plain list from top to bottom, rather than as a map. */
+  list: boolean
+  editor(card: Card): Partial<ConstructorParameters<typeof Editor>[0]>
+  /** Something settled by itself, such as how tall a card is. Nothing to undo. */
+  quiet(key: string, b: Board): void
+  /** A press that turned out to be more than a click. */
+  press(slide: NoteSlide, e: PointerEvent): void
+}
+export interface CardView { el: HTMLElement; text: HTMLElement; short: HTMLElement; editor: Editor | null; /** The writing it shows now. */ doc: JSONContent | null; card: Card }
+
+const svg = (tag: string, a: Record<string, string>) => { const e = document.createElementNS('http://www.w3.org/2000/svg', tag); for (const [k, v] of Object.entries(a)) e.setAttribute(k, v); return e }
+/** Text on a coloured card has to stay readable, so a branch's colour is only ever a tint behind it. */
+export const hueOf = (t: Tree, id: string) => HUES[(t.hue.get(id) ?? 0) % HUES.length]
+
+/** One white slide with its cards and lines, while it is on show. */
+export class NoteSlide {
+  /** Lies where the slide was when it began. Ink is measured from it, and so is everything on the board. */
+  readonly origin = h('div', { class: 'origin' })
+  readonly board = h('div', { class: 'board', tabindex: '-1', role: 'group' })
+  readonly cards = new Map<string, CardView>()
+  private lines = svg('svg', { class: 'lines', width: '1', height: '1' }) as SVGSVGElement
+  private words = h('div', { class: 'linewords' })
+  private hint = h('p', { class: 'hint' }, 'Double-click to write a note. Paste text, pictures or links with ⌘V. Or pick up your pen.')
+  private guides = h('div', { class: 'guides' })
+  private ro = new ResizeObserver(() => this.settleSoon())
+  private queued = 0
+  /** Cards are being dragged, so nothing should be tidied under them. */
+  busy = false
+
+  constructor(readonly key: string, readonly el: HTMLElement, private hand: Hand) {
+    this.origin.dataset.sheet = key
+    this.board.append(this.lines, this.words, this.guides); this.origin.append(this.board)
+    el.append(this.origin, this.hint)
+    el.addEventListener('pointerdown', this.down)
+    this.draw()
+  }
+  destroy() {
+    cancelAnimationFrame(this.queued); this.ro.disconnect(); this.el.removeEventListener('pointerdown', this.down)
+    for (const v of this.cards.values()) v.editor?.destroy()
+    this.cards.clear(); this.origin.remove(); this.hint.remove()
+  }
+  private down = (e: PointerEvent) => this.hand.press(this, e)
+
+  get b() { return this.hand.boardOf(this.key) }
+  get scale() { return this.hand.scaleOf(this.key) }
+  /** How big each card really is, or was when last seen. */
+  size = (id: string): Size => {
+    const v = this.cards.get(id), c = cardOf(this.b, id)
+    return { w: c?.w ?? CARD, h: (!this.hand.list && v && !v.el.hidden && v.el.offsetHeight) || c?.h || 44 }
+  }
+  /** Where a point of the window is on the board. */
+  at(p: { clientX: number; clientY: number }) { const r = this.origin.getBoundingClientRect(), k = this.scale; return { x: (p.clientX - r.left) / k, y: (p.clientY - r.top) / k } }
+  /** Where a box on the board is in the window. */
+  inWindow(b: Box) { const r = this.origin.getBoundingClientRect(), k = this.scale; return new DOMRect(r.left + b.x * k, r.top + b.y * k, b.w * k, b.h * k) }
+
+  /** The slide is shown at another size, or has grown: put the board back where it began. */
+  fit(own: Size, shift: { x: number; y: number }, z: number) {
+    const s = this.origin.style
+    s.left = `${shift.x * z}px`; s.top = `${shift.y * z}px`; s.width = `${own.w * z}px`; s.height = `${own.h * z}px`
+    this.board.style.zoom = String((own.w * z) / ACROSS)
+  }
+
+  /* ---------- drawing ---------- */
+
+  /** Bring what is shown in line with what is on the board. */
+  draw() {
+    const { b, hand } = this, t = treeOf(b), gone = folded(b, t), { cards: on, line } = hand.picked(this.key), pins = new Map(hand.pins(this.key).flatMap(p => p.cards.map(c => [c, p.n] as const))), have = new Set(b.cards.map(c => c.id))
+    for (const [id, v] of this.cards) if (!have.has(id)) { this.ro.unobserve(v.el); v.editor?.destroy(); v.el.remove(); this.cards.delete(id) }
+    this.board.classList.toggle('list', hand.list); this.hint.hidden = b.cards.length > 0
+    const place = new Map(t.order.map((o, i) => [o.id, { i, deep: o.deep }]))
+    for (const c of b.cards) {
+      let v = this.cards.get(c.id)
+      if (!v) this.cards.set(c.id, (v = this.make(c)))
+      const { el } = v, s = el.style, mark = markOf(c.mark), kids = t.kids.get(c.id)?.length ?? 0, n = pins.get(c.id)
+      v.card = c
+      el.hidden = gone.has(c.id)
+      s.left = `${c.x}px`; s.top = `${c.y}px`; s.width = `${c.w}px`; s.setProperty('--c', hueOf(t, c.id)); s.fontFamily = c.font ?? ''
+      const { i, deep } = place.get(c.id) ?? { i: 0, deep: 0 }
+      s.order = String(i); s.setProperty('--deep', String(deep))
+      el.classList.toggle('on', on.has(c.id)); el.classList.toggle('one', on.size === 1 && on.has(c.id)); el.classList.toggle('min', !!c.min); el.classList.toggle('done', !!c.done); el.classList.toggle('first', deep === 0)
+      el.dataset.mark = c.mark ?? ''; el.setAttribute('aria-selected', String(on.has(c.id)))
+      const tab = el.querySelector<HTMLElement>('.mark')!, pin = el.querySelector<HTMLElement>('.pin')!, fold = el.querySelector<HTMLButtonElement>('.fold')!
+      tab.hidden = !mark; if (mark) { tab.textContent = c.done ? `${mark.name}, cleared` : mark.name; tab.style.setProperty('--m', mark.c) }
+      pin.hidden = !n; pin.textContent = n ? String(n) : ''
+      fold.hidden = !kids; fold.textContent = c.fold ? String(branch(t, c.id).length - 1) : '−'; fold.classList.toggle('shut', !!c.fold); fold.title = c.fold ? 'Open what is folded away here' : 'Fold away what hangs from this'; fold.setAttribute('aria-label', fold.title)
+      fold.dataset.side = this.sideOf(b, t, c)
+      if (c.min) { v.short.textContent = titleOf(c); el.setAttribute('aria-label', titleOf(c)) }
+      else { el.setAttribute('aria-label', titleOf(c)); this.fill(v) }
+    }
+    this.drawLines(undefined, t, gone, line)
+    this.settleSoon()
+  }
+  /** Which side of a card its branches leave from. */
+  private sideOf(b: Board, t: Tree, c: Card) {
+    const k = (t.kids.get(c.id) ?? []).map(id => cardOf(b, id)!).filter(Boolean)
+    if (!k.length) return 'r'
+    const mid = c.x + c.w / 2, s = this.size(c.id), right = k.filter(x => x.x >= c.x + c.w - 8).length, left = k.filter(x => x.x + x.w <= c.x + 8).length
+    return right >= k.length / 2 ? 'r' : left > k.length / 2 ? 'l' : k.every(x => x.y > c.y + s.h / 2) ? 'b' : k[0].x > mid ? 'r' : 'b'
+  }
+
+  private make(c: Card): CardView {
+    const text = h('div', { class: 'text' }), short = h('p', { class: 'short' })
+    const el = h('article', { class: 'card', 'data-card': c.id },
+      h('span', { class: 'mark', hidden: true }), h('span', { class: 'pin', hidden: true }), short, text,
+      ...(['l', 'r', 't', 'b'] as const).map(s => h('i', { class: 'port', 'data-side': s, title: 'Drag to join this to something' })), h('i', { class: 'edge', title: 'Drag to change the width. Double-click for the usual width' }),
+      h('button', { type: 'button', class: 'fold', hidden: true }))
+    this.board.append(el); this.ro.observe(el)
+    return { el, text, short, editor: null, doc: null, card: c }
+  }
+  /** Put a card's writing in it, unless it is there already. */
+  private fill(v: CardView) {
+    const { card: c } = v
+    if (!v.editor) {
+      const o = this.hand.editor(c)
+      v.editor = new Editor({ element: v.text, content: c.doc ?? '', editable: false, ...o }); v.doc = c.doc
+    } else if (v.doc !== c.doc) { v.doc = c.doc; v.editor.commands.setContent(c.doc ?? '', { emitUpdate: false }) }
+  }
+
+  /** The lines between cards. `moved` says how far some of them are being dragged just now. */
+  drawLines(moved?: { ids: Set<string>; x: number; y: number }, t = treeOf(this.b), gone = folded(this.b, t), line = this.hand.picked(this.key).line) {
+    const { b } = this, out: Node[] = [], said: Node[] = []
+    if (!this.hand.list) for (const l of b.links) {
+      const a = cardOf(b, l.a), z = cardOf(b, l.b)
+      if (!a || !z || gone.has(a.id) || gone.has(z.id)) continue
+      const box = (c: Card): Box => { const o = boxOf(c, this.size); return moved?.ids.has(c.id) ? { ...o, x: o.x + moved.x, y: o.y + moved.y } : o }
+      const p = lineOf(box(a), box(z)), look = l.look ?? 'line', c = hueOf(t, z.id), kin = t.parent.get(z.id) === a.id || t.parent.get(a.id) === z.id
+      const g = svg('g', { 'data-line': l.id, class: `${line === l.id ? 'on ' : ''}${look} ${kin ? '' : 'cross'}`, style: `--c:${c}` })
+      g.append(svg('path', { class: 'hit', d: p.d }), svg('path', { class: 'ink', d: p.d }))
+      if (look === 'arrow' || look === 'both') g.append(head(p.to, tangent(p.d, true)))
+      if (look === 'both') g.append(head(p.from, tangent(p.d, false)))
+      out.push(g)
+      if (l.text) said.push(h('span', { 'data-line': l.id, class: line === l.id ? 'on' : undefined, style: `left:${p.at.x}px;top:${p.at.y}px;--c:${c}` }, l.text))
+    }
+    this.lines.replaceChildren(...out); this.words.replaceChildren(...said)
+  }
+  /** A line on its way from a card to the pointer. */
+  sketch(from: Box | null, to: Box, c: string) {
+    this.lines.querySelector('.new')?.remove()
+    if (!from) return
+    const g = svg('g', { class: 'new', style: `--c:${c}` }); g.append(svg('path', { class: 'ink', d: lineOf(from, to).d })); this.lines.append(g)
+  }
+  clearSketch() { this.lines.querySelector('.new')?.remove() }
+
+  /* ---------- settling ---------- */
+
+  private settleSoon() { if (!this.queued) this.queued = requestAnimationFrame(() => { this.queued = 0; this.settle() }) }
+  /** Note how tall each card has turned out, and move whatever a taller one now covers. */
+  settle() {
+    if (this.hand.list || this.busy || !this.el.isConnected) return
+    let b = this.b
+    const tall = new Map<string, number>(), grew: string[] = []
+    for (const [id, v] of this.cards) {
+      const now = v.el.hidden ? 0 : v.el.offsetHeight, was = cardOf(b, id)?.h ?? 0
+      if (!now || Math.abs(now - was) < 1) continue
+      tall.set(id, now); if (now > was) grew.push(id)
+    }
+    if (!tall.size) return
+    b = { ...b, cards: b.cards.map(c => (tall.has(c.id) ? { ...c, h: tall.get(c.id) } : c)) }
+    const size = (id: string): Size => ({ w: cardOf(b, id)?.w ?? CARD, h: cardOf(b, id)?.h ?? 44 })
+    for (const id of grew) b = makeWay(b, size, id)
+    this.hand.quiet(this.key, b)
+  }
+
+  /* ---------- finding things ---------- */
+
+  boxes(skip?: Set<string>) { const { b } = this, gone = folded(b); return b.cards.filter(c => !gone.has(c.id) && !skip?.has(c.id)).map(c => ({ id: c.id, ...boxOf(c, this.size) })) }
+  cardAt(e: { clientX: number; clientY: number }, skip?: Set<string>): string | null { const p = this.at(e); return this.boxes(skip).findLast(b => meets(b, { ...p, w: 0.1, h: 0.1 }))?.id ?? null }
+  within(r: Box) { return this.boxes().filter(b => meets(b, r)).map(b => b.id) }
+  /** The card nearest in a direction, for the arrow keys. */
+  next(from: string, dx: number, dy: number): string | null {
+    const all = this.boxes(), me = all.find(b => b.id === from)
+    if (!me) return all[0]?.id ?? null
+    const mid = (b: Box) => ({ x: b.x + b.w / 2, y: b.y + b.h / 2 }), m = mid(me)
+    let best: string | null = null, near = Infinity
+    for (const b of all) {
+      if (b.id === from) continue
+      const c = mid(b), along = dx ? (c.x - m.x) * dx : (c.y - m.y) * dy, off = dx ? Math.max(0, Math.abs(c.y - m.y) - (b.h + me.h) / 2) : Math.max(0, Math.abs(c.x - m.x) - (b.w + me.w) / 2)
+      if (along <= 4) continue
+      const d = along + off * 3 + Math.abs(dx ? c.y - m.y : c.x - m.x) * 0.3
+      if (d < near) { near = d; best = b.id }
+    }
+    return best
+  }
+
+  /**
+   * Edges of other cards near those of the ones being moved, which are drawn to
+   * them so that things line up. Shows a thin line where they do.
+   */
+  snap(box: Box, skip: Set<string>, off = false): { x: number; y: number } {
+    this.guides.replaceChildren()
+    if (off) return { x: 0, y: 0 }
+    const reach = 5 / this.scale, all = this.boxes(skip).filter(b => Math.abs(b.x - box.x) < 700 && Math.abs(b.y - box.y) < 700)
+    const pull = (mine: number[], theirs: { v: number; b: Box }[]) => { let best = { d: 0, at: NaN, b: null as Box | null }, near = reach; for (const m of mine) for (const t of theirs) { const d = t.v - m; if (Math.abs(d) < near) { near = Math.abs(d); best = { d, at: t.v, b: t.b } } } return best }
+    const x = pull([box.x, box.x + box.w], [...all.flatMap(b => [{ v: b.x, b }, { v: b.x + b.w, b }]), { v: EDGE, b: box }]), y = pull([box.y, box.y + box.h], [...all.flatMap(b => [{ v: b.y, b }, { v: b.y + b.h, b }]), { v: EDGE, b: box }])
+    // An even gap under or beside the nearest one counts as lining up as well.
+    const gap = x.b || y.b ? null : all.map(b => ({ y: b.y + b.h + APART - box.y, x: b.x + b.w + APART - box.x, over: b.x < box.x + box.w && b.x + b.w > box.x, side: b.y < box.y + box.h && b.y + b.h > box.y })).find(g => (g.over && Math.abs(g.y) < reach) || (g.side && Math.abs(g.x) < reach))
+    const line = (css: string) => this.guides.append(h('i', { style: css }))
+    if (x.b && x.b !== box) { const a = around([x.b, { ...box, x: box.x + x.d, y: box.y + y.d }]); line(`left:${x.at}px;top:${a.y - 8}px;height:${a.h + 16}px;width:0`) }
+    if (y.b && y.b !== box) { const a = around([y.b, { ...box, x: box.x + x.d, y: box.y + y.d }]); line(`top:${y.at}px;left:${a.x - 8}px;width:${a.w + 16}px;height:0`) }
+    return { x: x.d || (gap?.side && Math.abs(gap.x) < reach ? gap.x : 0), y: y.d || (gap?.over && Math.abs(gap.y) < reach ? gap.y : 0) }
+  }
+  clearGuides() { this.guides.replaceChildren() }
+}
+
+/** Which way a curve is heading where it ends, or where it begins, looking outwards. */
+function tangent(d: string, end: boolean) {
+  const n = d.match(/-?[\d.]+/g)!.map(Number), [a, b, c, e] = end ? [n[4], n[5], n[6], n[7]] : [n[2], n[3], n[0], n[1]]
+  return Math.atan2(e - b, c - a)
+}
+function head(at: { x: number; y: number }, turn: number) {
+  const p = (r: number, a: number) => `${(at.x + Math.cos(turn + a) * r).toFixed(1)} ${(at.y + Math.sin(turn + a) * r).toFixed(1)}`
+  return svg('path', { class: 'head', d: `M${at.x.toFixed(1)} ${at.y.toFixed(1)}L${p(-10, 0.42)}L${p(-10, -0.42)}Z` })
+}
+export { SLIDE }

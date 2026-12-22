@@ -6,7 +6,7 @@ const watch = process.argv.includes('--watch')
 const { version } = JSON.parse(await readFile('package.json', 'utf8'))
 await rm('dist', { recursive: true, force: true })
 
-const common = { bundle: true, metafile: true, minify: !watch, sourcemap: watch ? 'inline' : false, target: 'chrome120', logLevel: 'warning', legalComments: 'none', external: ['fonts/*'], define: { APP: 'false', VERSION: JSON.stringify(version) } }
+const common = { bundle: true, metafile: true, minify: !watch, sourcemap: watch ? 'inline' : false, target: 'chrome128', logLevel: 'warning', legalComments: 'none', external: ['fonts/*'], define: { APP: 'false', VERSION: JSON.stringify(version) } }
 /** The ink engine carries its stylesheet inside the script, because it lives in other people's pages. */
 const cssText = { name: 'css-text', setup(b) { b.onLoad({ filter: /core[\\/]style\.css$/ }, async a => ({ contents: await readFile(a.path, 'utf8'), loader: 'text' })) } }
 /** What draws diagrams is as big as everything else together, so it stays in a file of its own until it is needed. */
@@ -15,7 +15,9 @@ const app = { ...common, define: { ...common.define, APP: 'true' }, plugins: [cs
 
 const jobs = [
   { ...common, plugins: [cssText], entryPoints: ['src/ext/content.ts', 'src/ext/boot.ts', 'src/ext/frame.ts'], format: 'iife', outdir: 'dist/chrome' },
-  { ...common, plugins: [cssText, apart], entryPoints: ['src/ext/background.ts', 'src/ext/offscreen.ts', 'src/pages/home.ts', 'src/pages/sheet.ts'], format: 'esm', outdir: 'dist/chrome', entryNames: '[name]' },
+  { ...common, plugins: [cssText, apart], entryPoints: ['src/ext/background.ts'], format: 'esm', outdir: 'dist/chrome', entryNames: '[name]' },
+  // What only some pages need, such as the notes beside a slide, waits in a file of its own until then.
+  { ...common, plugins: [cssText, apart], entryPoints: ['src/ext/offscreen.ts', 'src/pages/home.ts', 'src/pages/sheet.ts'], format: 'esm', splitting: true, outdir: 'dist/chrome', entryNames: '[name]', chunkNames: 'part-[hash]' },
   { ...common, entryPoints: ['src/pages/home.css', 'src/pages/sheet.css'], outdir: 'dist/chrome', entryNames: '[name]' },
   ...['dist/chrome', 'dist/mac/app'].map(outdir => ({ ...common, entryPoints: ['src/notes/engines.ts'], format: 'esm', outdir, entryNames: '[name]' })),
   // The app's pages share their heavier parts, so a second tab opens without loading them again.
@@ -29,6 +31,21 @@ const FONTS = {
   eczar: '@fontsource-variable/eczar/files/eczar-latin-wght-normal', 'tiro-telugu': '@fontsource/tiro-telugu/files/tiro-telugu-telugu-400-normal',
   kalam: '@fontsource/kalam/files/kalam-latin-400-normal', 'kalam-bold': '@fontsource/kalam/files/kalam-latin-700-normal',
 }
+/** Typefaces to choose from. Their rules are written out from the same list the app shows. */
+const FACES = JSON.parse(await readFile('src/app/faces.json', 'utf8')).filter(f => f.pack)
+const TELUGU = 'U+0951-0952, U+0964-0965, U+0C00-0C7F, U+200C-200D, U+25CC'
+async function faces(out) {
+  const css = []
+  for (const f of FACES) {
+    const base = `node_modules/${f.pack}/files/${f.pack.split('/')[1]}`, tail = f.wght ? 'wght-normal' : '400-normal'
+    for (const [part, range] of [['latin', ''], ...(f.te ? [['telugu', `; unicode-range: ${TELUGU}`]] : [])]) {
+      const name = `face-${f.id}${part === 'telugu' ? '-te' : ''}.woff2`
+      await cp(`${base}-${part}-${tail}.woff2`, `${out}/fonts/${name}`)
+      css.push(`@font-face { font-family: "${f.name}"; src: url(fonts/${name}) format("woff2"); font-weight: ${f.wght ?? 400}; font-display: swap${range} }`)
+    }
+  }
+  await writeFile(`${out}/faces.css`, css.join('\n') + '\n')
+}
 async function statics() {
   for (const out of ['dist/chrome', 'dist/mac/app']) {
     await mkdir(out, { recursive: true })
@@ -39,8 +56,8 @@ async function statics() {
   }
   await cp('src/pages/home.html', 'dist/chrome/home.html')
   await cp('src/ext/offscreen.html', 'dist/chrome/offscreen.html')
-  for (const out of ['dist/chrome/fonts', 'dist/mac/app/fonts']) { await mkdir(out, { recursive: true }); for (const [name, file] of Object.entries(FONTS)) await cp(`node_modules/${file}.woff2`, `${out}/${name}.woff2`) }
-  await cp('node_modules/katex/dist/fonts', 'dist/mac/app/fonts', { recursive: true, filter: f => !/\.(ttf|woff)$/.test(f) })
+  for (const out of ['dist/chrome/fonts', 'dist/mac/app/fonts']) { await mkdir(out, { recursive: true }); for (const [name, file] of Object.entries(FONTS)) await cp(`node_modules/${file}.woff2`, `${out}/${name}.woff2`); await faces(out.slice(0, -6)) }
+  for (const out of ['dist/chrome/fonts', 'dist/mac/app/fonts']) await cp('node_modules/katex/dist/fonts', out, { recursive: true, filter: f => !/\.(ttf|woff)$/.test(f) })
   for (const f of ['app/app.html', 'app/note.html', 'mac/overlay.html']) await cp(`src/${f}`, `dist/mac/app/${f.split('/')[1]}`)
   const manifest = JSON.parse(await readFile('src/ext/manifest.json', 'utf8'))
   await writeFile('dist/chrome/manifest.json', JSON.stringify({ ...manifest, version }, null, 2))
@@ -48,7 +65,7 @@ async function statics() {
 
 /** The licences of everything built in, gathered from what was really used. */
 async function licences(results) {
-  const used = new Set(Object.values(FONTS).map(f => f.split('/').slice(0, 2).join('/')))
+  const used = new Set([...Object.values(FONTS).map(f => f.split('/').slice(0, 2).join('/')), ...FACES.map(f => f.pack)])
   for (const r of results) for (const f of Object.keys(r.metafile.inputs)) { const m = f.match(/.*node_modules\/((?:@[^/]+\/)?[^/]+)/); if (m) used.add(m[1]) }
   const parts = []
   for (const name of [...used].sort()) {

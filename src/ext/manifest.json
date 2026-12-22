@@ -3,7 +3,7 @@
   "name": "Screen Writer",
   "version": "1.0.0",
   "description": "Write on any web page or PDF with a pen. The ink stays where you put it.",
-  "minimum_chrome_version": "120",
+  "minimum_chrome_version": "128",
   "icons": {
     "16": "icons/off-16.png",
     "32": "icons/off-32.png",

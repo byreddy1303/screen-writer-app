@@ -1,3 +1,4 @@
+import { grab, peek } from '../platform/peek'
 import { app, BrowserWindow, clipboard, ClipboardItem, desktopCapturer, dialog, globalShortcut, ipcMain, Menu, nativeImage, nativeTheme, net, powerMonitor, protocol, safeStorage, screen, session, shell, systemPreferences, Tray, type Display, type IpcMainInvokeEvent, type MenuItemConstructorOptions } from 'electron'
 import { mkdir, readdir, readFile, unlink, writeFile } from 'node:fs/promises'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
@@ -195,6 +196,11 @@ async function pageTitle(url: string): Promise<string | null> {
   } catch { return null }
 }
 
+/** Sites are asked as a visitor who isn't signed in, and only for what a pasted link leads to. */
+const visit = (url: string, o: { signal?: AbortSignal } = {}) => (/^https?:\/\//i.test(url) ? net.fetch(url, { ...o, credentials: 'omit', headers: { 'accept-language': 'en-IN,en;q=0.9,te;q=0.8' } }) : Promise.reject(new Error('Not a web address.')))
+const carry = async (b: Blob | null | undefined) => (b ? { type: b.type, bytes: new Uint8Array(await b.arrayBuffer()) } : null)
+const lookAt = async (url: string) => { const p = await peek(url, visit); return p && { ...p, picture: (await carry(p.picture)) ?? undefined } }
+
 /* ---------- Tijori's key, and safety copies ---------- */
 
 const keyFile = () => join(app.getPath('userData'), 'tijori.key')
@@ -242,7 +248,7 @@ function wire() {
   answer('copy', async (b: Uint8Array) => clipboard.write([new ClipboardItem({ 'image/png': new Blob([b as BlobPart], { type: 'image/png' }) })]))
   answer('touchReady', touchReady); answer('keepKey', keepKey); answer('takeKey', takeKey)
   answer('dropKey', async () => { await unlink(keyFile()).catch(() => {}) })
-  answer('pageTitle', pageTitle); answer('printPdf', printPdf); answer('keepCopy', keepCopy)
+  answer('pageTitle', pageTitle); answer('peek', lookAt); answer('grab', async (url: string) => carry(await grab(url, visit))); answer('printPdf', printPdf); answer('keepCopy', keepCopy)
   const s = session.defaultSession
   s.setPermissionRequestHandler((_c, what, ok) => ok(['clipboard-read', 'clipboard-sanitized-write', 'fullscreen', 'persistent-storage'].includes(what)))
   s.on('will-download', (_e, item) => {

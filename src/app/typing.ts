@@ -1,0 +1,219 @@
+import type { Editor, Range } from '@tiptap/core'
+import { native } from './native'
+import type { Meta } from '../platform/library'
+import { editDiagram } from '../notes/drawing'
+import { askLink, editMath } from './asks'
+import { FACES, faceName, faceOf, usual } from './faces'
+import { I } from './icons'
+import { everything, safeNotes } from './store'
+import type { Pick } from './suggest'
+import { h, iconButton, menu, tell, toast, type Choice } from './ui'
+
+export const PIGMENTS = [['Haldi', '#ffd84d'], ['Leaf', '#9fdc8a'], ['Rani', '#ff9cc8'], ['Neel', '#8fcbf5'], ['Kesari', '#ffb86b'], ['Jamun', '#cdb4f5']] as const
+export const INKS = [['Indigo', '#2b3fa0'], ['Madder', '#c0282d'], ['Leaf', '#2f7d43'], ['Rani', '#b0135a'], ['Kesari', '#c96a12'], ['Jamun', '#6b3590']] as const
+
+export const choose = (accept: string, many = true): Promise<File[]> => new Promise(ok => { const i = h('input', { type: 'file', accept, multiple: many }); i.onchange = () => ok([...(i.files ?? [])]); i.click() })
+/** A row of colours to pick from, with a way to have none. */
+export const colours = (at: HTMLElement, list: readonly (readonly [string, string])[], now: string | undefined, set: (c: string | null) => void, none: string) => {
+  const row = h('div', { class: 'dots' }, h('button', { type: 'button', class: 'none', title: none, 'aria-label': none, onclick: () => { set(null); m.close() } }), ...list.map(([n, c]) => h('button', { type: 'button', title: n, 'aria-label': n, 'aria-pressed': now === c, style: `--c:${c}`, onclick: () => { set(c); m.close() } })))
+  const m = menu(at, [row])
+}
+const LANGUAGES = [['', 'Guess the language'], ['c', 'C'], ['cpp', 'C++'], ['java', 'Java'], ['python', 'Python'], ['javascript', 'JavaScript'], ['typescript', 'TypeScript'], ['sql', 'SQL'], ['bash', 'Shell'], ['xml', 'HTML'], ['css', 'CSS'], ['json', 'JSON'], ['go', 'Go'], ['rust', 'Rust'], ['plaintext', 'Plain']]
+
+interface Around {
+  /** The document this is part of, which needn't be offered as something to link to. */
+  own: string
+  /** Private notes ask no website anything. */
+  safe?: boolean
+  addFile(b: Blob): Promise<string>
+  /** The colour pair new borders start with. */
+  way(): number
+  /** Whether there are spaces for the pen between paragraphs. */
+  hand?: boolean
+  /** Pages of the document itself that can be linked to. */
+  pages?(): { page: string; label: string }[]
+  /** Nothing is being typed just now, such as while the pen is out. */
+  busy?(): boolean
+}
+
+/**
+ * Everything there is to do while typing: styles, things to insert, links, and
+ * the small bars that come up beside the selection and in tables. A note has
+ * one of these for its one editor; a note slide has one for whichever card is
+ * being written in.
+ */
+export class Typing {
+  e: Editor | null = null
+  readonly float = h('div', { id: 'float', class: 'float', role: 'toolbar', 'aria-label': 'Format the selection', hidden: true })
+  readonly context = h('div', { id: 'context', class: 'float', role: 'toolbar', 'aria-label': 'Table', hidden: true })
+  private buttons: { el: HTMLButtonElement; on(e: Editor): boolean }[] = []
+  private dragging = false
+
+  constructor(private o: Around) {
+    this.insert = this.inserts()
+    const b = (i: keyof typeof I, label: string, run: (at: HTMLElement) => void) => { const x = iconButton(i, label, () => run(x)); x.addEventListener('pointerdown', y => y.preventDefault()); return x }
+    this.float.append(b('bold', 'Bold', () => this.do(c => c.toggleBold())), b('italic', 'Italic', () => this.do(c => c.toggleItalic())), b('strike', 'Strike through', () => this.do(c => c.toggleStrike())), b('code', 'Code', () => this.do(c => c.toggleCode())), b('mark', 'Highlight', this.mark), b('pen', 'Ink colour', this.tint), b('font', 'Typeface', this.faces), b('link', 'Link', () => void this.editLink()), b('hide', 'Cover, to test yourself', () => this.do(c => c.toggleHide())))
+    document.body.append(this.float, this.context)
+    addEventListener('pointerdown', x => { if ((x.target as HTMLElement).closest?.('.tiptap')) this.dragging = true }, true)
+    addEventListener('pointerup', () => { if (this.dragging) { this.dragging = false; setTimeout(() => this.around()) } }, true)
+  }
+
+  /** Change what is selected, and go on typing. */
+  do(f: (c: ReturnType<Editor['chain']>) => ReturnType<Editor['chain']>) { if (this.e) f(this.e.chain().focus()).run() }
+
+  /* ---------- pictures, links and formulas ---------- */
+
+  async putPictures(list: Iterable<File | Blob>, at?: number) {
+    for (const f of list) {
+      if (f.type === 'application/pdf') { await this.putPdf(f as File); continue }
+      if (!f.type.startsWith('image/')) { toast('Pictures and PDFs can be added here.'); continue }
+      const src = await this.o.addFile(f)
+      this.do(c => { if (at !== undefined) c.setTextSelection(at); return c.addPicture({ src }) })
+    }
+  }
+  async putPdf(f: File) {
+    const { keepPdf } = await import('../pages/document')
+    const m = await keepPdf(new Uint8Array(await f.arrayBuffer()), f.name.replace(/\.pdf$/i, ''))
+    this.do(c => c.addDocLink({ id: m.id, label: m.title, kind: 'pdf' })); tell('changed')
+  }
+  pickPicture = async () => { const e = this.e, l = await choose('image/*'); if (e === this.e) await this.putPictures(l) }
+
+  /** A pasted address becomes the page's own title, once the page has been asked for it. Private notes never ask. */
+  async putLink(url: string) {
+    const e = this.e
+    if (!e) return
+    const { from } = e.state.selection
+    e.chain().focus().insertContent([{ type: 'text', text: url, marks: [{ type: 'link', attrs: { href: url } }] }, { type: 'text', text: ' ' }]).run()
+    const called = this.o.safe ? null : await native.pageTitle(url)
+    if (called && !e.isDestroyed && e.state.doc.textBetween(from, Math.min(e.state.doc.content.size, from + url.length)) === url) e.view.dispatch(e.state.tr.insertText(called, from, from + url.length))
+  }
+  async editLink() {
+    const e = this.e
+    if (!e) return
+    const had = e.getAttributes('link').href as string | undefined, href = await askLink(had)
+    if (href === null || e.isDestroyed) return
+    const c = e.chain().focus().extendMarkRange('link')
+    if (!href) return void c.unsetLink().run()
+    if (e.state.selection.empty && !had) return void this.putLink(href)
+    c.setLink({ href }).run()
+  }
+  addMath(block: boolean) { const e = this.e; if (e) editMath('', block, next => { if (next && !e.isDestroyed) { if (block) e.chain().focus().insertBlockMath({ latex: next }).run(); else e.chain().focus().insertInlineMath({ latex: next }).run() } }) }
+  async addDiagram() { const e = this.e, d = e && (await editDiagram(null, document.documentElement.classList.contains('night'))); if (d && e && !e.isDestroyed) e.chain().focus().addDiagram(d).run() }
+
+  /* ---------- things to insert ---------- */
+
+  readonly insert: Pick[]
+  private inserts(): Pick[] {
+    const put = (f: (c: ReturnType<Editor['chain']>) => ReturnType<Editor['chain']>) => (ed: Editor, r: Range) => void f(ed.chain().focus().deleteRange(r)).run()
+    const ask = (f: () => void) => (ed: Editor, r: Range) => { ed.chain().focus().deleteRange(r).run(); f() }
+    return [
+      { label: 'Heading', hint: 'Large. Shows in Contents', icon: 'head', words: 'h1 title', run: put(c => c.setHeading({ level: 1 })) },
+      { label: 'Smaller heading', icon: 'head', words: 'h2 subheading', run: put(c => c.setHeading({ level: 2 })) },
+      { label: 'Checklist', hint: 'Boxes to tick', icon: 'check', words: 'todo task', run: put(c => c.toggleTaskList()) },
+      { label: 'Bullets', icon: 'bullet', words: 'list unordered', run: put(c => c.toggleBulletList()) },
+      { label: 'Numbered list', icon: 'number', words: 'ordered steps', run: put(c => c.toggleOrderedList()) },
+      ...(this.o.hand ? [{ label: 'Space to write by hand', hint: 'For your pen. Grows as you fill it', icon: 'hand', words: 'handwriting draw sketch pen ink', run: put(c => c.addHand()) } as Pick] : []),
+      { label: 'Picture', hint: 'You can write on top of it', icon: 'picture', words: 'image photo', run: ask(() => void this.pickPicture()) },
+      { label: 'Diagram', hint: 'From code, such as ChatGPT’s', icon: 'graph', words: 'flowchart mermaid graph automaton tree mindmap chart draw', run: ask(() => void this.addDiagram()) },
+      { label: 'Formula', hint: 'Maths on its own line', icon: 'sum', words: 'math equation latex', run: ask(() => this.addMath(true)) },
+      { label: 'Formula in the sentence', icon: 'sum', words: 'math inline equation latex', run: ask(() => this.addMath(false)) },
+      { label: 'Table', icon: 'table', words: 'grid rows columns', run: put(c => c.insertTable({ rows: 3, cols: 3, withHeaderRow: true })) },
+      { label: 'Code', icon: 'code', words: 'program snippet', run: put(c => c.toggleCodeBlock()) },
+      { label: 'Fold-away section', hint: 'Hides an answer or a long proof', icon: 'fold', words: 'toggle details collapse', run: put(c => c.setDetails()) },
+      { label: 'Quote', icon: 'quote', words: 'blockquote', run: put(c => c.toggleBlockquote()) },
+      { label: 'Woven border', hint: 'Divides one part from the next', icon: 'border', words: 'divider line rule hr', run: put(c => c.addBorder({ border: 'temple', way: this.o.way() })) },
+      { label: 'Link to a note or slide', hint: 'Or type [[', icon: 'notes', words: 'reference page pdf', run: put(c => c.insertContent('[[')) },
+      { label: 'Web link', icon: 'link', words: 'url address', run: ask(() => void this.editLink()) },
+      { label: 'Today’s date', icon: 'date', words: 'time now', run: put(c => c.insertContent(new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }) + ' ')) },
+    ]
+  }
+  findInsert = (q: string) => { const s = q.toLowerCase(); return this.insert.filter(p => !s || `${p.label} ${p.words ?? ''}`.toLowerCase().split(/\s+/).some(x => x.startsWith(s)) || p.label.toLowerCase().includes(s)) }
+
+  /** "[[flip 16" finds "Flipflop Conversion" and links to its slide 16. Within a PDF, "[[16" is its own slide 16. */
+  findDocs = async (q: string): Promise<Pick[]> => {
+    const { own, safe } = this.o, page = q.match(/(?:^|\s)(\d{1,4})$/)?.[1], want = (page ? q.slice(0, -page.length) : q).trim().toLowerCase()
+    const here = (this.o.pages?.() ?? []).filter(p => (page && !want ? p.label.match(/\d+/)?.[0].startsWith(page) : !q.trim())).slice(0, 6).map((p): Pick => ({ label: p.label, hint: 'In this PDF', icon: 'page', run: (ed, r) => void ed.chain().focus().deleteRange(r).addDocLink({ id: own, page: p.page, label: p.label, kind: 'pdf' }).run() }))
+    if (page && !want && here.length) return here
+    const all = [...(safe ? await safeNotes() : []), ...(await everything())].filter(m => m.id !== own && m.kind !== 'web' && (m.title || m.peek))
+    const hit = (list: Meta[], s: string) => list.filter(m => (m.title || m.peek || '').toLowerCase().includes(s))
+    const found = hit(all, want).slice(0, 8), exact = page ? hit(all, q.trim().toLowerCase()).slice(0, 4) : []
+    const one = (m: Meta, p?: string): Pick => {
+      const label = (m.title || m.peek!.split('\n')[0].slice(0, 50)) + (p ? `, ${m.view === 'slides' ? 'slide' : 'page'} ${p}` : '')
+      return { label, hint: m.kind === 'pdf' ? (p ? undefined : 'PDF. Add a number for one page') : m.kind === 'book' ? 'Notebook' : 'Note', icon: m.kind === 'pdf' ? 'page' : m.kind === 'book' ? 'library' : 'notes', run: (ed, r) => void ed.chain().focus().deleteRange(r).addDocLink({ id: m.id, page: p, label, kind: m.kind }).run() }
+    }
+    return [...here, ...exact.map(m => one(m)), ...found.map(m => one(m, page && m.kind !== 'note' && +page <= (m.pages ?? 0) ? page : undefined))]
+  }
+
+  /* ---------- buttons ---------- */
+
+  tool(i: keyof typeof I, label: string, on: (e: Editor) => boolean, run: (at: HTMLElement) => void, key?: string) {
+    const b = iconButton(i, label, () => run(b), key)
+    b.addEventListener('pointerdown', x => x.preventDefault())
+    this.buttons.push({ el: b, on }); return b
+  }
+  mark = (at: HTMLElement) => colours(at, PIGMENTS, this.e?.getAttributes('highlight').color, c => this.do(x => (c ? x.setHighlight({ color: c }) : x.unsetHighlight())), 'No highlight')
+  tint = (at: HTMLElement) => colours(at, INKS, this.e?.getAttributes('textStyle').color, c => this.do(x => (c ? x.setColor(c) : x.unsetColor())), 'Ordinary ink')
+  styles = (at: HTMLElement) => { const { e } = this; if (e) menu(at, ([['Text', 0], ['Heading', 1], ['Smaller heading', 2], ['Smallest heading', 3]] as const).map(([label, l]): Choice => ({ label, checked: l ? e.isActive('heading', { level: l }) : e.isActive('paragraph'), run: () => this.do(c => (l ? c.toggleHeading({ level: l }) : c.setParagraph())) }))) }
+  /** Typefaces for the selected words, or for what is typed next. */
+  faces = (at: HTMLElement) => {
+    faceMenu(at, this.e?.getAttributes('textStyle').fontFamily ?? undefined, css => this.do(c => (css ? c.setFontFamily(css) : c.unsetFontFamily())))
+  }
+  insertMenu = (at: HTMLElement) => { const { e } = this, s = e?.state.selection; if (e && s) menu(at, this.insert.map(p => ({ label: p.label, hint: p.hint, icon: p.icon, run: () => p.run(e, { from: s.from, to: s.from }, '') }))) }
+
+  /** The usual row of buttons, in groups. */
+  row(): HTMLElement[] {
+    const g = (...k: Node[]) => h('div', { class: 'group' }, ...k)
+    return [
+      g(this.tool('head', 'Text style', e => e.isActive('heading'), this.styles), this.tool('font', 'Typeface', e => !!e.getAttributes('textStyle').fontFamily, this.faces), this.tool('bold', 'Bold', e => e.isActive('bold'), () => this.do(c => c.toggleBold()), '⌘B'), this.tool('italic', 'Italic', e => e.isActive('italic'), () => this.do(c => c.toggleItalic()), '⌘I'), this.tool('under', 'Underline', e => e.isActive('underline'), () => this.do(c => c.toggleUnderline()), '⌘U'), this.tool('mark', 'Highlight', e => e.isActive('highlight'), this.mark)),
+      g(this.tool('bullet', 'Bullets', e => e.isActive('bulletList'), () => this.do(c => c.toggleBulletList())), this.tool('number', 'Numbered list', e => e.isActive('orderedList'), () => this.do(c => c.toggleOrderedList())), this.tool('check', 'Checklist', e => e.isActive('taskList'), () => this.do(c => c.toggleTaskList()))),
+      g(this.tool('link', 'Link', e => e.isActive('link'), () => void this.editLink(), '⌘K'), this.tool('picture', 'Picture', () => false, () => void this.pickPicture()), this.tool('sum', 'Formula', () => false, () => this.addMath(true)), this.tool('table', 'Table', e => e.isActive('table'), () => this.do(c => c.insertTable({ rows: 3, cols: 3, withHeaderRow: true }))), this.tool('hide', 'Cover these words, to test yourself', e => e.isActive('hide'), () => { if (this.e?.state.selection.empty) toast('Select the words to cover first.'); else this.do(c => c.toggleHide()) }, '⇧⌘H'), this.tool('plus', 'Insert anything', () => false, this.insertMenu, '/')),
+    ]
+  }
+  bar() { for (const b of this.buttons) b.el.setAttribute('aria-pressed', String(!!this.e && b.on(this.e))) }
+
+  /* ---------- beside the selection, and in tables ---------- */
+
+  rest() { this.float.hidden = this.context.hidden = true; delete this.context.dataset.kind }
+  around() {
+    const { e, float: f, context: c } = this
+    if (!e || e.isDestroyed) return this.rest()
+    const s = e.state.selection, free = e.isEditable && !this.o.busy?.(), words = free && !s.empty && s.$from.parent.isTextblock && !e.isActive('codeBlock') && document.hasFocus() && e.isFocused
+    f.hidden = !words || this.dragging
+    if (!f.hidden) {
+      const a = e.view.coordsAtPos(s.from), b = e.view.coordsAtPos(s.to), r = f.getBoundingClientRect(), y = Math.min(a.top, b.top) - r.height - 10
+      f.style.left = `${Math.max(8, Math.min(innerWidth - r.width - 8, (a.left + (b.top > a.bottom ? e.view.dom.getBoundingClientRect().right : b.right)) / 2 - r.width / 2))}px`
+      f.style.top = `${y > 60 ? y : Math.max(a.bottom, b.bottom) + 10}px`
+    }
+    const kind = free ? (e.isActive('table') ? 'table' : e.isActive('codeBlock') ? 'code' : '') : ''
+    if (c.dataset.kind !== kind) {
+      c.dataset.kind = kind; c.hidden = !kind
+      const b = (label: string, run: () => void) => h('button', { type: 'button', onpointerdown: (x: Event) => x.preventDefault(), onclick: run }, label), go = (f2: Parameters<Typing['do']>[0]) => () => this.do(f2)
+      if (kind === 'table') c.replaceChildren(b('Add row', go(x => x.addRowAfter())), b('Add column', go(x => x.addColumnAfter())), b('Heading row', go(x => x.toggleHeaderRow())), b('Merge or split', go(x => x.mergeOrSplit())), b('Delete row', go(x => x.deleteRow())), b('Delete column', go(x => x.deleteColumn())), b('Delete table', go(x => x.deleteTable())))
+      if (kind === 'code') {
+        const pick = h('select', { 'aria-label': 'Language' }, ...LANGUAGES.map(([v, t]) => new Option(t, v)))
+        pick.onchange = () => this.do(x => x.updateAttributes('codeBlock', { language: pick.value || null }))
+        c.replaceChildren(pick, b('Copy', () => { void navigator.clipboard.writeText(this.e!.state.selection.$from.parent.textContent); toast('Copied.') }), b('Leave the box', go(x => x.exitCode())))
+      }
+    }
+    if (kind === 'code') (c.firstElementChild as HTMLSelectElement).value = e.getAttributes('codeBlock').language ?? ''
+  }
+}
+
+/** Every typeface, shown as itself, under what it is good for. The Mac's own come after, if they are asked for. */
+export function faceMenu(at: HTMLElement | { x: number; y: number }, now: string | undefined, set: (css: string | null) => void) {
+  const box = h('div', { class: 'faces' }), had = faceName(now), m = menu(at, [box])
+  const one = (css: string | null, label: string, on: boolean, about = '', size = 17, te?: string) => h('button', { type: 'button', role: 'menuitemradio', 'aria-checked': on, class: on ? 'on' : undefined, style: css ? `font-family:${css.replaceAll('"', "'")};font-size:${size}px` : undefined, onclick: () => { m.close(); set(css) } }, label, te ? ` ${te}` : null, about ? h('small', {}, about) : null)
+  let group = ''
+  box.append(one(null, usual, !now))
+  for (const f of FACES) { if (f.group !== group) box.append(h('h4', {}, (group = f.group))); box.append(one(f.css, f.name, f === had, f.about, f.size, f.te)) }
+  // Every other typeface on this Mac, once it is allowed to look.
+  const ask = (globalThis as { queryLocalFonts?: () => Promise<{ family: string }[]> }).queryLocalFonts
+  if (!ask) return
+  const more = h('button', { type: 'button', onclick: async () => {
+    const all = [...new Set((await ask().catch(() => [])).map(f => f.family))].filter(n => !/^[.]/.test(n) && !FACES.some(f => f.name === n)).sort((a, b) => a.localeCompare(b))
+    if (!all.length) return more.replaceWith(h('p', { class: 'none' }, 'The Mac didn’t say which others it has.'))
+    more.replaceWith(h('h4', {}, 'On this Mac'), ...all.map(n => one(faceOf(n), n, !had && faceName(now) === undefined && now?.startsWith(`"${n}"`) === true)))
+  } }, 'More, from this Mac…')
+  box.append(h('hr'), more)
+  box.querySelector('.on')?.scrollIntoView({ block: 'center' })
+}

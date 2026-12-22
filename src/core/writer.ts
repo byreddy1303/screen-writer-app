@@ -1,4 +1,4 @@
-import { chooseHome, darkAt, homesOf, makeAnchor, pathTo, scrollerAt, thingOf, viewOf } from './anchor'
+import { chooseHome, darkAt, homesOf, makeAnchor, pathTo, scrollerAt, sheetUnder, thingOf, viewOf } from './anchor'
 import { above, meet, windowOf } from './frames'
 import { InkDoc } from './doc'
 import { innerDoc, setCovered } from './frames'
@@ -48,6 +48,10 @@ export interface Env {
   picture?(): void
   /** Leaves out ink that belongs to something not on show, such as a removed page. */
   shows?(item: Item): boolean
+  /** The scrolling area an item is drawn in now, where that can change after it was written. */
+  home?(item: Item): LayerKey | undefined
+  /** The scrolling area holding the page at this point of the window, for a reader that has several. Null is the window itself. */
+  homeAt?(x: number, y: number): Element | null
   /** Another site's frame fills the screen. Have it say when the pointer reaches one of these parts of it. */
   watchFor?(frame: Element, parts: Rect[]): void
   /** For a typed note: its paper is dark now, so ink meant for white paper is shown pale. */
@@ -529,10 +533,14 @@ export class Writer {
     if (any) this.following = requestAnimationFrame(this.follow)
   }
 
+  /** Which scrolling area an item is drawn in. A page can be moved from one to another, so the reader may know better than the item. */
+  private homeOf(i: Item): LayerKey { return this.env.home?.(i) ?? i.layer }
+  private on(i: Item) { return this.layers.get(this.homeOf(i)) }
+
   private spread() {
     void loadPictures(this.doc.items).then(fresh => { if (fresh) this.refresh() })
     const by = new Map<LayerKey, Item[]>()
-    for (const i of this.doc.items) { if (!this.visible(i)) continue; const a = by.get(i.layer); if (a) a.push(i); else by.set(i.layer, [i]) }
+    for (const i of this.doc.items) { if (!this.visible(i)) continue; const k = this.homeOf(i), a = by.get(k); if (a) a.push(i); else by.set(k, [i]) }
     for (const l of this.layers.values()) if (!by.has(l.key)) l.items = []
     for (const [key, items] of by) { const l = this.layer(key); if (l) l.items = items }
     this.bars.look([...this.layers.values()], this.surface)
@@ -544,7 +552,7 @@ export class Writer {
     // The common case, one new stroke on top, needs no repaint of everything else.
     const one = step.add.length === 1 && !step.del.length ? step.add[0] : null
     if (one && one.type !== 'cover' && this.visible(one) && one.z >= this.doc.topZ) {
-      const l = this.layers.get(one.layer)
+      const l = this.on(one)
       const moved = l?.measure()
       // Highlighter over pale ink on a dark slide changes that ink, so then everything is painted again.
       if (l && !l.sync()) { if (moved || (isMarker(one) && this.sight.lit(one))) l.redraw(); else l.draw(one) }
@@ -661,7 +669,7 @@ export class Writer {
   private rejudge(items: Item[]) {
     const fresh: Item[] = []
     for (const i of items) {
-      const l = (isMarker(i) || this.night) && this.layers.get(i.layer)
+      const l = (isMarker(i) || this.night) && this.on(i)
       if (!l) continue
       const is = this.onDark(l, i, l.tf(i))
       if (is === null) continue
@@ -678,6 +686,8 @@ export class Writer {
   private layerAt(x: number, y: number): Layer {
     if (this.glassy) return this.layer('screen')!
     if (this.env.kind === 'note') return this.layer('page')!
+    const { homeAt } = this.env, box = homeAt && this.under(() => homeAt(x, y))
+    if (homeAt) return (box && this.layer(`in:${pathTo(box)}`, box)) ?? this.layer('page')!
     const { home } = this.under(() => chooseHome(x, y, r => (x >= r.x && y >= r.y && x <= r.x + r.w && y <= r.y + r.h ? 1 : 0)))
     return (home && this.layer(`${home.how}:${pathTo(home.el)}`, home.el)) ?? this.layer('page')!
   }
@@ -709,7 +719,8 @@ export class Writer {
     const x = clamp(win.x + (flat ? Math.min(14, win.w / 2) : win.w / 2), 1, innerWidth - 2)
     const y = clamp(win.y + (flat ? win.h / 2 - 4 : win.h / 2), 1, innerHeight - 2)
     return this.under(() => {
-      const { home, around } = this.env.kind === 'note' ? { home: null, around: null } : chooseHome(x, y, share)
+      const own = this.env.homeAt?.(x, y)
+      const { home, around } = this.env.homeAt ? { home: own ? { how: 'in' as const, el: own } : null, around: null } : this.env.kind === 'note' ? { home: null, around: null } : chooseHome(x, y, share)
       const to = (home && this.layer(`${home.how}:${pathTo(home.el)}`, home.el)) ?? this.layer('page')!, p = to.origin()
       const a = makeAnchor(x, y, p, this.slide !== null, around)
       if (a && !around) {
@@ -1029,7 +1040,7 @@ export class Writer {
   }
   /** Where its dots are in the window, and the frame or line that joins them. */
   private handles(i: Stroke | Shape): { dots: [Dot, number, number][]; frame?: Rect; line?: XY[] } | null {
-    const l = this.layers.get(i.layer)
+    const l = this.on(i)
     if (!l?.items.includes(i)) return null
     const t = l.tf(i), o = l.origin(), to = (x: number, y: number): XY => [x * t.s + t.dx + o.x, y * t.s + t.dy + o.y], dots = dotsOf(i), ends = endsOf(i)
     if (ends) return { dots: dots.map(([k, x, y]) => [k, ...to(x, y)]), line: (i.kind === 'curve' ? bow(ends[0], ends[1], (i as Stroke).bend ?? 0) : ends).map(q => to(q[0], q[1])) }
@@ -1052,7 +1063,7 @@ export class Writer {
   }
   /** A press on a dot pulls the shape, and one on its frame moves it. */
   private grab(e: PointerEvent): boolean {
-    const i = this.target, k = i && this.dotAt(i, e.clientX, e.clientY), layer = i && this.layers.get(i.layer), p = i && this.local(i, e.clientX, e.clientY)
+    const i = this.target, k = i && this.dotAt(i, e.clientX, e.clientY), layer = i && this.on(i), p = i && this.local(i, e.clientX, e.clientY)
     if (!i || !k || !layer || !p) return false
     this.doc.begin()
     if (k === 'move') this.gesture = { kind: 'move', layer, from: this.at(e, layer), start: [i] }
@@ -1107,7 +1118,7 @@ export class Writer {
       const mine = this.fresh.map(id => this.doc.get(id)).filter((x): x is Stroke => !!x && Writer.writes(x))
       this.fresh = []
       if (!mine.length) return
-      const { layer } = mine[0], path = mine[0].anchor?.path, near = this.doc.items.filter((x): x is Stroke => Writer.writes(x) && x.layer === layer && x.anchor?.path === path && !mine.includes(x)).slice(-40)
+      const layer = this.homeOf(mine[0]), path = mine[0].anchor?.path, near = this.doc.items.filter((x): x is Stroke => Writer.writes(x) && this.homeOf(x) === layer && x.anchor?.path === path && !mine.includes(x)).slice(-40)
       this.neaten([...near, ...mine], this.prefs.neat, new Set(mine), true)
     }, 900)
   }
@@ -1117,7 +1128,7 @@ export class Writer {
     const all = (this.selection.size ? this.selected() : this.doc.items.filter(i => this.visible(i))).filter(Writer.writes)
     if (!all.length) return this.toast('There is no handwriting here to neaten.')
     const groups = new Map<string, Stroke[]>()
-    for (const i of all) { const k = `${i.layer}|${i.anchor?.path.startsWith('[data-') ? i.anchor.path : ''}`, g = groups.get(k); if (g) g.push(i); else groups.set(k, [i]) }
+    for (const i of all) { const k = `${this.homeOf(i)}|${i.anchor?.path.startsWith('[data-') ? i.anchor.path : ''}`, g = groups.get(k); if (g) g.push(i); else groups.set(k, [i]) }
     this.doc.begin()
     for (const g of groups.values()) this.neaten(g, amount, new Set(g))
     this.doc.end()
@@ -1125,7 +1136,7 @@ export class Writer {
   }
 
   private neaten(group: Stroke[], amount: number, change: Set<Stroke>, still = false) {
-    const l = this.layers.get(group[0].layer)
+    const l = this.on(group[0])
     if (!l) return
     l.measure()
     // Worked out in the layer's own space, so writing done at different zooms is compared fairly.
@@ -1148,7 +1159,7 @@ export class Writer {
   private hub: Pt = { x: 0.5, y: 0.5 }
   private get mirrored() { return this.prefs.mirror > 0 && isPen(this.prefs.tool) && this.prefs.tool !== 'marker' }
   private sheetAt(x: number, y: number): Rect {
-    const el = this.env.kind === 'sheet' ? this.under(() => document.elementFromPoint(x, y)?.closest('[data-sheet]')) : null
+    const el = this.env.kind === 'sheet' ? this.under(() => sheetUnder(document.elementFromPoint(x, y))) : null
     const r = el?.getBoundingClientRect()
     return r ? { x: r.x, y: r.y, w: r.width, h: r.height } : { x: 0, y: 0, w: innerWidth, h: innerHeight }
   }
@@ -1212,7 +1223,7 @@ export class Writer {
 
   /** A window position in the item's own coordinates. */
   private local(item: Item, x: number, y: number): { x: number; y: number; s: number } | null {
-    const l = this.layers.get(item.layer)
+    const l = this.on(item)
     if (!l || !l.items.includes(item) || !l.reaches(x, y)) return null
     const o = l.origin(), t = l.tf(item)
     return { x: (x - o.x - t.dx) / t.s, y: (y - o.y - t.dy) / t.s, s: t.s }
@@ -1249,7 +1260,7 @@ export class Writer {
     // Measured on the first item's layer; the others may scroll with something else.
     let box: Rect | null = null, layer: Layer | undefined, o: Pt = { x: 0, y: 0 }
     for (const i of items) {
-      const l = this.layers.get(i.layer)
+      const l = this.on(i)
       if (!l) continue
       if (!layer) { layer = l; o = l.origin() }
       const p = l.origin(), b = l.box(i)
@@ -1273,7 +1284,7 @@ export class Writer {
     const it = this.hit(e.clientX, e.clientY, 6)
     if (it) {
       this.selection.add(it.id)
-      const l = this.layers.get(it.layer)!
+      const l = this.on(it)!
       this.doc.begin(); this.gesture = { kind: 'move', layer: l, from: this.at(e, l), start: [it] }
     } else this.gesture = { kind: 'lasso', layer, loop: [this.at(e, layer)] }
     this.emit()
@@ -1294,7 +1305,7 @@ export class Writer {
 
   /** How an item's own numbers relate to `layer`, which may not be the one it is on. */
   private tfOn(i: Item, layer: Layer) {
-    const l = this.layers.get(i.layer) ?? layer, t = l.tf(i)
+    const l = this.on(i) ?? layer, t = l.tf(i)
     if (l === layer) return t
     const p = l.origin(), o = layer.origin()
     return { s: t.s, dx: t.dx + p.x - o.x, dy: t.dy + p.y - o.y }
@@ -1380,7 +1391,7 @@ export class Writer {
   }
 
   private edit(item: TextItem | Note) {
-    const layer = this.layers.get(item.layer)!, isNew = !item.id
+    const layer = this.on(item)!, isNew = !item.id
     const el = document.createElement('textarea')
     el.className = `editor ${item.type}`
     if (item.type === 'text' && item.w) el.classList.add('wraps')

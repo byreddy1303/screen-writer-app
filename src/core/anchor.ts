@@ -113,7 +113,7 @@ export function darkAt(x: number, y: number): boolean {
   const all = elementsAt(x, y), frame = all[0], told = frame && reportOf(frame)
   const art = told?.tones && artOf(frame)
   if (art) return darkSpot(told.tones!, art, x, y)
-  const pic = graphicAt(x, y, true) ?? all.map(e => e.closest('[data-sheet]')).find(Boolean)?.querySelector('canvas'), seen = pic && tonesHere(pic)
+  const pic = graphicAt(x, y, true) ?? all.map(sheetUnder).find(Boolean)?.querySelector('canvas'), seen = pic && tonesHere(pic)
   if (seen) return darkSpot(seen, pictureOf(pic), x, y)
   for (const el of [...all, document.body, document.documentElement]) {
     const c = el && toneOf(getComputedStyle(el).backgroundColor)
@@ -127,8 +127,10 @@ export function darkAt(x: number, y: number): boolean {
  * follows a word when text re-wraps; otherwise the element beneath it.
  * `origin` is where the layer's 0,0 is on screen.
  */
+/** The page something is on. A note slide can grow to the left and upwards, so ink there is measured from a mark on the corner it began with. */
+export const sheetUnder = (e: Element | null | undefined): Element | null => { const s = e?.closest('[data-sheet], [data-own]') ?? null; return s?.hasAttribute('data-own') ? s.querySelector(':scope > [data-sheet]') : s }
 export function makeAnchor(x: number, y: number, origin: Pt, slides = false, around: Element | null = null): Anchor | undefined {
-  const page = elementsAt(x, y).map(e => e.closest('[data-sheet]')).find(Boolean) ?? nearest('[data-sheet]', x, y)
+  const page = elementsAt(x, y).map(sheetUnder).find(Boolean) ?? nearest('[data-sheet]', x, y)
   if (page) {
     const r = page.getBoundingClientRect()
     return { path: `[data-sheet="${page.getAttribute('data-sheet')}"]`, x: r.left - origin.x, y: r.top - origin.y, w: r.width }

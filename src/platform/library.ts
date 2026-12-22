@@ -50,7 +50,14 @@ export interface Meta {
   brought?: string[]
   /** The same, by the page each came from. */
   sources?: Record<string, string[]>
+  /** The white note slides belonging to each page, by the page's key. */
+  notes?: Record<string, string[]>
+  /** Pages shown only as a strip with their name. */
+  small?: string[]
+  /** How well each page was known when last revised. */
+  knows?: Record<string, { how: Knows; at: number }>
 }
+export type Knows = 'known' | 'shaky' | 'missed'
 interface Stored extends SavedInk { stamp: string }
 
 const JUNK = /^(utm_|fbclid|gclid|mc_|igshid|ref_src|si$)/
@@ -98,7 +105,7 @@ export const getMeta = (id: string) => kv.get<Meta>(metaKey(id))
 export const putMeta = (m: Meta) => kv.set({ [metaKey(m.id)]: m })
 export const wordsKey = (id: string) => `words:${id}`
 export async function remove(id: string) {
-  await kv.del([inkKey(id), metaKey(id), wordsKey(id), `note:${id}`, `past:${id}`, `snap:${id}`])
+  await kv.del([inkKey(id), metaKey(id), wordsKey(id), `${wordsKey(id)}|notes`, `note:${id}`, `past:${id}`, `snap:${id}`, ...(await kv.keys(`board:${id}|`))])
 }
 
 export const loadPrefs = () => kv.get<Partial<Prefs>>('prefs')

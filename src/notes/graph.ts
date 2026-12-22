@@ -42,7 +42,9 @@ export interface Card {
 }
 export type Look = 'line' | 'arrow' | 'both' | 'dash'
 export interface Link { id: string; a: string; b: string; spot?: Spot; text?: string; look?: Look }
-export interface Board { v: 1; cards: Card[]; links: Link[] }
+/** White space pulled out by hand, or made for handwriting, beyond the size the slide began with. */
+export interface More { l?: number; t?: number; r?: number; b?: number }
+export interface Board { v: 1; cards: Card[]; links: Link[]; more?: More }
 export interface Size { w: number; h: number }
 export interface Box extends Size { x: number; y: number }
 
@@ -117,6 +119,26 @@ export function join(b: Board, a: string, z: string, extra: Partial<Link> = {}):
   if (had) return Object.keys(extra).length ? amendLink(b, had.id, extra) : b
   return { ...b, links: [...b.links, { id: newId(), a, b: z, ...extra }] }
 }
+/**
+ * Join two cards the way someone means it when they draw a line from one to the
+ * other: a card that hung from nothing becomes part of the first one's branch.
+ * One that already has a place keeps it, and the line is only a line.
+ */
+export function tie(b: Board, a: string, z: string, extra: Partial<Link> = {}): Board {
+  if (a === z) return b
+  if (a === SLIDE || z === SLIDE) return join(b, a, z, extra)
+  const t = treeOf(b), up = t.parent.get(z), free = up === undefined || (up === SLIDE && !b.links.find(l => l.a === SLIDE && l.b === z)?.spot)
+  if (!free || branch(t, z).includes(a)) return join(b, a, z, extra)
+  const next = hang(b, z, a), made = next.links.find(l => l.a === a && l.b === z)
+  return made && Object.keys(extra).length ? amendLink(next, made.id, extra) : next
+}
+/** Take a line away. A card left hanging from nothing goes back to hanging from the slide. */
+export function untie(b: Board, id: string): Board {
+  const line = b.links.find(l => l.id === id), next = { ...b, links: b.links.filter(l => l.id !== id) }
+  if (!line) return b
+  const adrift = treeOf(next).loose[0]
+  return adrift && !b.links.some(l => l.a === SLIDE && l.b === adrift) ? { ...next, links: [...next.links, { id: newId(), a: SLIDE, b: adrift }] } : next
+}
 /** Take cards away. What hung from them now hangs from whatever they hung from, so nothing is lost with them. */
 export function remove(b: Board, ids: Iterable<string>, whole = false): Board {
   const t = treeOf(b), out = new Set<string>()
@@ -177,10 +199,14 @@ export function around(boxes: Box[]): Box {
 export const sizeIn = (b: Board) => (id: string): Size => { const c = cardOf(b, id); return { w: c?.w ?? CARD, h: c?.h ?? 44 } }
 /** How big the white slide has to be to hold everything, growing a little at a time in any direction and never smaller than it began. */
 export function sheetFor(b: Board, size: (id: string) => Size, base: Size): Box {
-  if (!b.cards.length) return { x: 0, y: 0, ...base }
-  const gone = folded(b), a = around(b.cards.filter(c => !gone.has(c.id)).map(c => boxOf(c, size))), more = (v: number, by: number) => Math.ceil(Math.max(0, v) / by) * by
-  const l = more(EDGE - a.x, 20), t = more(EDGE - a.y, 20)
-  return { x: 0 - l, y: 0 - t, w: l + base.w + more(a.x + a.w + EDGE - base.w, 20), h: t + base.h + more(a.y + a.h + EDGE - base.h, 20) }
+  const own = b.more ?? {}, gone = folded(b), a = b.cards.length ? around(b.cards.filter(c => !gone.has(c.id)).map(c => boxOf(c, size))) : { x: EDGE, y: EDGE, w: 0, h: 0 }
+  const need = (v: number, least = 0) => Math.max(least, Math.ceil(Math.max(0, v) / 20) * 20), l = need(EDGE - a.x, own.l), t = need(EDGE - a.y, own.t)
+  return { x: 0 - l, y: 0 - t, w: l + base.w + need(a.x + a.w + EDGE - base.w, own.r), h: t + base.h + need(a.y + a.h + EDGE - base.h, own.b) }
+}
+/** Give the slide more white space on some sides, or with nothing given, only what it needs. */
+export const stretch = (b: Board, more?: More): Board => {
+  const { more: had, ...rest } = b, m = more && { l: Math.max(had?.l ?? 0, more.l ?? 0), t: Math.max(had?.t ?? 0, more.t ?? 0), r: Math.max(had?.r ?? 0, more.r ?? 0), b: Math.max(had?.b ?? 0, more.b ?? 0) }
+  return m && Object.values(m).some(v => v > 0) ? { ...rest, more: m } : rest
 }
 
 /** One branch laid out by itself, from its own top left corner. */

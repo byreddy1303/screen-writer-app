@@ -10,7 +10,7 @@ import type { Meta } from '../platform/library'
  * encrypted inside it.
  */
 interface Copy { app: 'kalam'; v: 1; made: number; kv: Record<string, unknown>; types: Record<string, string> }
-const KEEP = /^(ink|meta|note|past|lessons|words|safe|vault|shelves|look|away|calendar|learn)(:|$)/
+const KEEP = /^(ink|meta|note|board|past|lessons|words|safe|vault|shelves|look|away|calendar|learn)(:|$)/
 
 // JSON has no way to say "bytes", and the safe is made of them.
 const pack = (v: unknown): unknown => v instanceof ArrayBuffer ? { $bytes: b64(new Uint8Array(v)), of: 'buffer' } : v instanceof Uint8Array ? { $bytes: b64(v) } : Array.isArray(v) ? v.map(pack) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, pack(x)])) : v

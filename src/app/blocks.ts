@@ -4,9 +4,11 @@ import { Details, DetailsContent, DetailsSummary } from '@tiptap/extension-detai
 import { Highlight } from '@tiptap/extension-highlight'
 import { TaskItem, TaskList } from '@tiptap/extension-list'
 import { Mathematics } from '@tiptap/extension-mathematics'
+import { Subscript } from '@tiptap/extension-subscript'
+import { Superscript } from '@tiptap/extension-superscript'
 import { TableKit } from '@tiptap/extension-table'
 import { TextAlign } from '@tiptap/extension-text-align'
-import { Color, TextStyle } from '@tiptap/extension-text-style'
+import { Color, FontFamily, FontSize, TextStyle } from '@tiptap/extension-text-style'
 import { UniqueID } from '@tiptap/extension-unique-id'
 import { Placeholder } from '@tiptap/extensions'
 import { Markdown } from '@tiptap/markdown'
@@ -15,6 +17,10 @@ import { Decoration, DecorationSet } from '@tiptap/pm/view'
 import { StarterKit } from '@tiptap/starter-kit'
 import { common, createLowlight } from 'lowlight'
 import { BORDERS, edgeTile, tileSvg, WAYS, type Border } from '../core/cloth'
+import { draw } from '../notes/diagram'
+import { editDiagram } from '../notes/drawing'
+import type { DiagramKind } from '../notes/paste'
+import { momentOf, videoOf } from '../platform/peek'
 import { I } from './icons'
 import { h } from './ui'
 
@@ -23,7 +29,7 @@ export const freshId = () => crypto.randomUUID().slice(0, 8)
 declare module '@tiptap/core' {
   interface Commands<ReturnType> {
     hide: { toggleHide(): ReturnType }
-    blocks: { addPicture(a: { src: string; w?: number; caption?: string }): ReturnType; addHand(a?: { h?: number; paper?: string }): ReturnType; addBorder(a?: { border?: Border; way?: number }): ReturnType; addDocLink(a: { id: string; page?: string; label: string; kind: string }): ReturnType }
+    blocks: { addPicture(a: { src: string; w?: number; caption?: string }): ReturnType; addHand(a?: { h?: number; paper?: string }): ReturnType; addBorder(a?: { border?: Border; way?: number }): ReturnType; addDocLink(a: { id: string; page?: string; label: string; kind: string }): ReturnType; addDiagram(a: { code: string; kind: DiagramKind; hand?: boolean; w?: number }): ReturnType; addWebCard(a: { url: string; title?: string; site?: string; about?: string; src?: string }): ReturnType }
   }
 }
 
@@ -36,6 +42,10 @@ export interface Host {
   borderMenu(at: HTMLElement, set: (border: Border, way: number) => void): void
   /** True once the note has finished opening, so that what appears after is new. */
   settled?(): boolean
+  /** Bring a picture in from the web, or from inside pasted text, and keep it. Gives the name it is kept under. */
+  adopt?(src: string): Promise<string | null>
+  /** Always on white, whatever the hour. */
+  white?: boolean
 }
 
 /* ---------- words to hide ---------- */
@@ -114,7 +124,12 @@ const Picture = (host: Host) => Node.create({
       cap.addEventListener('change', () => set({ caption: cap.value.trim() }))
       cap.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); cap.blur(); const p = getPos(); if (p !== undefined) editor.chain().focus(p + now.nodeSize).run() } })
       const size = () => { box.style.width = now.attrs.w ? `${now.attrs.w}px` : ''; dom.classList.toggle('titled', !!now.attrs.caption) }
-      void host.picture(node.attrs.src).then(u => { if (u) img.src = u; else dom.classList.add('lost') })
+      const lost = () => dom.classList.add('lost')
+      // Pasted pictures are elsewhere at first. Once here, the note points to its own copy.
+      if (/^(https?|data):/.test(node.attrs.src) && host.adopt) {
+        if (/^https?:/.test(node.attrs.src)) dom.classList.add('coming')
+        void host.adopt(node.attrs.src).then(src => { dom.classList.remove('coming'); if (src) set({ src }); else lost() })
+      } else void host.picture(node.attrs.src).then(u => { if (u) img.src = u; else lost() })
       size()
       return {
         dom, update: n => { if (n.type !== now.type || n.attrs.src !== now.attrs.src) return false; now = n; if (document.activeElement !== cap) cap.value = n.attrs.caption; size(); return true },
@@ -171,6 +186,72 @@ const Divider = (host: Host) => Node.create({
       dom.addEventListener('click', () => { if (editor.isEditable) host.borderMenu(dom, (border, way) => { const p = getPos(); if (p !== undefined) editor.view.dispatch(editor.state.tr.setNodeMarkup(p, undefined, { ...now.attrs, border, way })) }) })
       wear()
       return { dom, update: n => { if (n.type !== now.type) return false; now = n; wear(); return true }, ignoreMutation: () => true }
+    }
+  },
+})
+
+/* ---------- diagrams ---------- */
+
+/** Diagrams showing now, to be drawn again when day turns to night. */
+const showing = new Set<() => void>()
+let watching: MutationObserver | undefined
+/** A drawing made from its code: a flow chart, an automaton, a mind map. The code is what is kept. */
+const Diagram = (host: Host) => Node.create({
+  name: 'diagram', group: 'block', atom: true, draggable: true,
+  addAttributes: () => ({ code: { default: '' }, kind: { default: 'mermaid' }, w: { default: null }, hand: { default: false } }),
+  parseHTML: () => [{ tag: 'div[data-diagram]', getAttrs: e => ({ code: e.dataset.code ?? '', kind: e.dataset.diagram || 'mermaid', w: +(e.dataset.w ?? 0) || null, hand: e.dataset.hand === '1' }) }],
+  renderHTML: ({ node, HTMLAttributes }) => ['div', mergeAttributes(HTMLAttributes, { 'data-diagram': node.attrs.kind, 'data-code': node.attrs.code, 'data-w': node.attrs.w, 'data-hand': node.attrs.hand ? '1' : null })],
+  renderMarkdown: node => `\`\`\`${node.attrs?.kind ?? 'mermaid'}\n${node.attrs?.code ?? ''}\n\`\`\``,
+  addCommands() { return { addDiagram: a => ({ commands }) => commands.insertContent({ type: this.name, attrs: a }) } },
+  addNodeView() {
+    return ({ node, editor, getPos, HTMLAttributes }) => {
+      let now = node, own = 0
+      const set = (a: Record<string, unknown>) => { const p = getPos(); if (p !== undefined) editor.view.dispatch(editor.state.tr.setNodeMarkup(p, undefined, { ...now.attrs, ...a })) }
+      const art = h('div', { class: 'art' }), box = h('div', { class: 'frame' }, art, grip('right', 'Resize the diagram', (dx, _dy, done) => {
+        const start = +(box.dataset.from ??= String(box.offsetWidth)), w = Math.max(90, Math.min(dom.offsetWidth, start + (dx * 2) / (dom.getBoundingClientRect().width / dom.offsetWidth || 1)))
+        box.style.width = `${w}px`
+        if (done) { delete box.dataset.from; set({ w: Math.round(w) }) }
+      }))
+      const change = async () => { const d = await editDiagram({ code: now.attrs.code, kind: now.attrs.kind, hand: now.attrs.hand }, night()); if (d) set(d) }
+      const dom = h('div', { ...HTMLAttributes, class: 'diagram', contenteditable: 'false', ondblclick: (e: Event) => { if (editor.isEditable) { e.stopPropagation(); void change() } } }, box, h('div', { class: 'does' }, h('button', { type: 'button', onclick: () => void change() }, 'Change the diagram')))
+      const night = () => !host.white && document.documentElement.classList.contains('night')
+      const size = () => { box.style.width = `${now.attrs.w ?? own}px` }
+      const show = () => {
+        dom.classList.toggle('coming', !art.firstChild)
+        draw(now.attrs.kind, now.attrs.code, { night: night(), hand: now.attrs.hand }).then(d => { own = d.w; art.innerHTML = d.svg; dom.classList.remove('bad', 'coming'); size() }, (e: Error) => { dom.classList.remove('coming'); dom.classList.add('bad'); box.style.width = ''; art.replaceChildren(h('p', {}, e.message, ' ', h('button', { type: 'button', onclick: () => void change() }, 'Fix it')), h('pre', {}, now.attrs.code)) })
+      }
+      show(); showing.add(show)
+      watching ??= new MutationObserver(() => showing.forEach(f => f()))
+      watching.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] })
+      return {
+        dom, update: n => { if (n.type !== now.type) return false; const same = n.attrs.code === now.attrs.code && n.attrs.kind === now.attrs.kind && n.attrs.hand === now.attrs.hand; now = n; if (same) size(); else show(); return true },
+        destroy: () => showing.delete(show), stopEvent: e => !!(e.target as HTMLElement).closest?.('.grip, button'), ignoreMutation: () => true,
+      }
+    }
+  },
+})
+
+/** A web address with what it leads to: its name, what it is about, and a picture. */
+const WebCard = (host: Host) => Node.create({
+  name: 'webCard', group: 'block', atom: true, draggable: true,
+  addAttributes: () => ({ url: { default: '' }, title: { default: '' }, site: { default: '' }, about: { default: '' }, src: { default: null } }),
+  parseHTML: () => [{ tag: 'a[data-web]', priority: 60, getAttrs: e => ({ url: e.getAttribute('href'), title: e.dataset.title ?? '', site: e.dataset.site ?? '', about: e.dataset.about ?? '', src: e.dataset.src ?? null }) }],
+  renderHTML: ({ node: { attrs: a }, HTMLAttributes }) => ['a', mergeAttributes(HTMLAttributes, { 'data-web': '', href: a.url, 'data-title': a.title, 'data-site': a.site, 'data-about': a.about, 'data-src': a.src }), a.title || a.url],
+  renderMarkdown: node => `[${node.attrs?.title || node.attrs?.url}](${node.attrs?.url})`,
+  addCommands() { return { addWebCard: a => ({ commands }) => commands.insertContent({ type: this.name, attrs: a }) } },
+  addNodeView() {
+    return ({ node, HTMLAttributes }) => {
+      let now = node
+      const pic = h('img', { alt: '', draggable: 'false' }), name = h('b'), about = h('span', { class: 'about' }), site = h('span', { class: 'site' })
+      const dom = h('a', { ...HTMLAttributes, class: 'webcard', target: '_blank', rel: 'noopener', contenteditable: 'false', draggable: 'false' }, pic, h('span', { class: 'said' }, name, about, site))
+      const show = () => {
+        const a = now.attrs, t = momentOf(a.url)
+        dom.href = a.url; name.textContent = a.title || a.url.replace(/^https?:\/\/(www\.)?/, ''); about.textContent = a.about ?? ''; site.textContent = [a.site || new URL(a.url).hostname.replace(/^www\./, ''), t && `from ${t}`].filter(Boolean).join(', ')
+        dom.classList.toggle('video', !!videoOf(a.url)); dom.classList.toggle('pictured', !!a.src)
+        if (a.src) void host.picture(a.src).then(u => { if (u) pic.src = u; else dom.classList.remove('pictured') })
+      }
+      show()
+      return { dom, update: n => { if (n.type !== now.type) return false; now = n; show(); return true }, ignoreMutation: () => true }
     }
   },
 })
@@ -240,10 +321,10 @@ export function blocks(host: Host, place: (node: { type: { name: string }; attrs
     Extension.create({ name: 'self', onBeforeCreate() { editor = this.editor } }),
     StarterKit.configure({ horizontalRule: false, codeBlock: false, link: { openOnClick: false, autolink: true, defaultProtocol: 'https', HTMLAttributes: { rel: 'noopener', target: '_blank' } }, dropcursor: { color: '#b0135a', width: 3 } }),
     CodeBlockLowlight.configure({ lowlight }), TaskList, TaskItem.configure({ nested: true }), TableKit.configure({ table: { resizable: true, lastColumnResizable: false } }),
-    Highlight.configure({ multicolor: true }), TextStyle, Color, TextAlign.configure({ types: ['heading', 'paragraph'] }),
+    Highlight.configure({ multicolor: true }), Subscript, Superscript, TextStyle, Color, FontFamily, FontSize, TextAlign.configure({ types: ['heading', 'paragraph'] }),
     Details.configure({ persist: true }), DetailsSummary, DetailsContent, Mathematics.configure({ inlineOptions: math(false), blockOptions: math(true), katexOptions: { throwOnError: false } }),
     Placeholder.configure({ placeholder: ({ node }) => place(node), includeChildren: true, showOnlyCurrent: true }),
-    UniqueID.configure({ attributeName: 'id', types: ['paragraph', 'heading', 'codeBlock', 'picture', 'hand', 'border', 'blockMath', 'details', 'table'], generateID: freshId }),
-    Markdown, Hide, Picture(host), Hand(host), Divider(host), DocLink(host), Habits,
+    UniqueID.configure({ attributeName: 'id', types: ['paragraph', 'heading', 'codeBlock', 'picture', 'hand', 'border', 'blockMath', 'details', 'table', 'diagram', 'webCard'], generateID: freshId }),
+    Markdown, Hide, Picture(host), Hand(host), Divider(host), DocLink(host), Diagram(host), WebCard(host), Habits,
   ]
 }

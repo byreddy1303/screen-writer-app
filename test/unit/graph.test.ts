@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { ACROSS, addCard, APART, arrange, boxOf, branch, CARD, cardOf, copyIn, copyOut, EDGE, EMPTY, folded, freshSize, hang, join, lineOf, makeWay, meets, pinsOf, placeFor, remove, sheetFor, SLIDE, treeOf, turned, amend, type Board, type Size, type Way } from '../../src/notes/graph.ts'
+import { ACROSS, addCard, APART, arrange, boxOf, branch, CARD, cardOf, copyIn, copyOut, EDGE, EMPTY, folded, freshSize, hang, join, lineOf, makeWay, meets, pinsOf, placeFor, remove, sheetFor, SLIDE, treeOf, turned, amend, type Board, type Size, type Way, sizeIn, stretch, tie, untie } from '../../src/notes/graph.ts'
 
 const base: Size = freshSize({ w: 960, h: 540 })
 /** Cards of many heights, some with others hanging from them. */
@@ -139,4 +139,25 @@ test('turning the page four times brings every spot back', () => {
   const once = turned(b).links[0].spot!; assert.ok(Math.abs(once.x - 0.75) < 1e-9); assert.equal(once.y, 0.1); assert.equal(once.w, 0.05); assert.equal(once.h, 0.3)
   const all = turned(turned(turned(turned(b)))).links[0].spot!
   for (const k of ['x', 'y', 'w', 'h'] as const) assert.ok(Math.abs(all[k]! - b.links[0].spot![k]!) < 1e-9)
+})
+
+test('white space can be pulled out on any side, and trimmed again', () => {
+  const base = { w: 800, h: 450 }, wide = stretch(EMPTY, { l: 200, b: 300 })
+  assert.deepEqual(sheetFor(wide, sizeIn(wide), base), { x: -200, y: 0, w: 1000, h: 750 })
+  const more = stretch(wide, { l: 100, r: 60 }); assert.deepEqual(more.more, { l: 200, t: 0, r: 60, b: 300 }, 'it never takes space back by itself')
+  const { board } = addCard(more, { x: 900, y: 40, h: 50 }, { id: SLIDE })
+  assert.equal(sheetFor(board, sizeIn(board), base).w, 200 + 800 + 380, 'a card further out counts too')
+  assert.equal(stretch(board).more, undefined); assert.equal(sheetFor(stretch(board), sizeIn(board), base).x, 0)
+})
+
+test('a line drawn to a loose card brings it into the branch; to a settled one it is only a line', () => {
+  let b: Board = EMPTY, c
+  ;({ board: b, card: c } = addCard(b, { x: 0, y: 0 }, { id: SLIDE })); const a = c.id
+  ;({ board: b, card: c } = addCard(b, { x: 300, y: 0 }, { id: SLIDE })); const z = c.id
+  ;({ board: b, card: c } = addCard(b, { x: 300, y: 200 }, { id: SLIDE, spot: { x: .5, y: .5 } })); const pinned = c.id
+  const t = tie(b, a, z); assert.equal(treeOf(t).parent.get(z), a); assert.equal(t.links.length, 3)
+  const p = tie(t, a, pinned); assert.equal(treeOf(p).parent.get(pinned), SLIDE, 'it keeps its place on the slide'); assert.equal(p.links.length, 4)
+  const back = tie(t, z, a); assert.equal(back.links.length, 3, 'joining them the other way round adds nothing')
+  const line = t.links.find(l => l.a === a && l.b === z)!, cut = untie(t, line.id)
+  assert.equal(treeOf(cut).parent.get(z), SLIDE, 'cut loose, it hangs from the slide again')
 })

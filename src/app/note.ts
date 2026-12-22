@@ -1,13 +1,13 @@
-import { Editor, type JSONContent, type Range } from '@tiptap/core'
+import { Editor, type JSONContent } from '@tiptap/core'
 import type { Node as Doc } from '@tiptap/pm/model'
-import katex from 'katex'
-import { BORDERS, CLOTHS, clothTile, EDGE_OF, groundSvg, tileSvg, WAYS, type Border } from '../core/cloth'
+import { CLOTHS, clothTile, EDGE_OF, groundSvg, tileSvg, WAYS } from '../core/cloth'
 import { setPictures } from '../core/paint'
 import type { Item } from '../core/types'
 import { Writer, type Env } from '../core/writer'
 import { kv } from '../platform/kv'
 import { fileName, loadPrefs, savePrefs, watchPrefs, type Meta } from '../platform/library'
-import { blocks, borderStrip, coverAll, freshId, type Host } from './blocks'
+import { borderMenu, editMath, putIn } from './asks'
+import { blocks, coverAll, freshId, type Host } from './blocks'
 import { Find, findBar } from './find'
 import { enliven, inRoom, lively, petals } from './flourish'
 import { I } from './icons'
@@ -15,7 +15,9 @@ import { native } from './native'
 import { noteHtml } from './noteout'
 import { Seams, TALL } from './seams'
 import { boxFor, coverOf, dateOf, dayId, dayOf, entries, entry, everything, isSafe, plain, rasa, RASAS, removeAll, safeNotes, type Body, type Box } from './store'
-import { suggest, type Pick } from './suggest'
+import { suggest } from './suggest'
+import { Typing } from './typing'
+import { fetchPicture } from './web'
 import { ask, dress, give, h, $, iconButton, menu, open, pageFor, sure, tell, toast, type Choice } from './ui'
 import { keepTo } from '../core/woven'
 
@@ -23,8 +25,6 @@ const id = new URLSearchParams(location.search).get('id') ?? '', safe = isSafe(i
 const box: Box = boxFor(id)
 let meta: Meta, e: Editor, w: Writer, ink: Item[] = [], stored = false
 const title = $<HTMLTextAreaElement>('title')
-const PIGMENTS = [['Haldi', '#ffd84d'], ['Leaf', '#9fdc8a'], ['Rani', '#ff9cc8'], ['Neel', '#8fcbf5'], ['Kesari', '#ffb86b'], ['Jamun', '#cdb4f5']] as const
-const INKS = [['Indigo', '#2b3fa0'], ['Madder', '#c0282d'], ['Leaf', '#2f7d43'], ['Rani', '#b0135a'], ['Kesari', '#c96a12'], ['Jamun', '#6b3590']] as const
 
 /* ---------- saving ---------- */
 
@@ -72,106 +72,15 @@ const name = () => meta.title || meta.peek?.split('\n')[0].slice(0, 60) || 'Unti
 const urls = new Map<string, Promise<string | null>>()
 const pictureUrl = (src: string) => { let u = urls.get(src); if (!u) urls.set(src, (u = box.getFile(src).then(b => (b ? URL.createObjectURL(b) : null)).catch(() => null))); return u }
 setPictures(src => box.getFile(src))
-async function putPictures(list: Iterable<File | Blob>, at?: number) {
-  for (const f of list) {
-    if (f.type === 'application/pdf') { await putPdf(f as File); continue }
-    if (!f.type.startsWith('image/')) { toast('Pictures and PDFs can be added here.'); continue }
-    const src = await box.addFile(f), c = e.chain().focus()
-    if (at !== undefined) c.setTextSelection(at)
-    c.addPicture({ src }).run()
-  }
-}
-async function putPdf(f: File) {
-  const { keepPdf } = await import('../pages/document')
-  const m = await keepPdf(new Uint8Array(await f.arrayBuffer()), f.name.replace(/\.pdf$/i, ''))
-  e.chain().focus().addDocLink({ id: m.id, label: m.title, kind: 'pdf' }).run(); tell('changed')
-}
-function choose(accept: string, many = true): Promise<File[]> {
-  return new Promise(ok => { const i = h('input', { type: 'file', accept, multiple: many }); i.onchange = () => ok([...(i.files ?? [])]); i.click() })
-}
-const pickPicture = async () => putPictures(await choose('image/*'))
+const typing = new Typing({ own: id, safe, addFile: b => box.addFile(b), way: () => coverOf(meta).way, hand: true, busy: () => penning() })
 
-const web = (s: string) => /^(https?:\/\/|www\.)\S+$/i.test(s.trim()) ? (s.trim().startsWith('http') ? s.trim() : `https://${s.trim()}`) : null
-/** A pasted address becomes the page's own title, once the page has been asked for it. Private notes never ask. */
-async function putLink(url: string) {
-  const { from } = e.state.selection
-  e.chain().focus().insertContent([{ type: 'text', text: url, marks: [{ type: 'link', attrs: { href: url } }] }, { type: 'text', text: ' ' }]).run()
-  const called = safe ? null : await native.pageTitle(url)
-  if (called && e.state.doc.textBetween(from, Math.min(e.state.doc.content.size, from + url.length)) === url)
-    e.view.dispatch(e.state.tr.insertText(called, from, from + url.length))
-}
-async function editLink() {
-  const had = e.getAttributes('link').href as string | undefined, r = await ask({ title: had ? 'Change the link' : 'Add a link', fields: [{ name: 'url', label: 'Web address', value: had ?? '', place: 'https://' }], go: 'Save link', also: had ? 'Remove link' : undefined })
-  if (!r) return
-  const c = e.chain().focus().extendMarkRange('link')
-  if (r.button === 'also' || !r.url.trim()) return void c.unsetLink().run()
-  const href = web(r.url) ?? `https://${r.url.trim()}`
-  if (e.state.selection.empty && !had) return void putLink(href)
-  c.setLink({ href }).run()
-}
-async function editMath(latex: string, block: boolean, done: (next: string | null) => void) {
-  const show = h('div', { class: 'formula' }), field = h('textarea', { rows: '3', value: latex, spellcheck: 'false', placeholder: '\\frac{a}{b}', 'aria-label': 'Formula' })
-  const draw = () => { try { katex.render(field.value || '\\text{ }', show, { displayMode: block, throwOnError: true }); show.classList.remove('off') } catch { show.classList.add('off') } }
-  const chip = (text: string, tex: string, back = 0) => h('button', { type: 'button', class: 'chip', onclick: () => { field.setRangeText(tex, field.selectionStart, field.selectionEnd, 'end'); const at = field.selectionStart - back; field.setSelectionRange(at, at); field.focus(); draw() }, title: tex }, text)
-  const d = h('dialog', { class: 'math' }, h('form', { method: 'dialog' }, h('h2', {}, latex ? 'Change the formula' : 'Add a formula'), show, field,
-    h('div', { class: 'chips' }, chip('a⁄b', '\\frac{}{}', 3), chip('√', '\\sqrt{}', 1), chip('xⁿ', '^{}', 1), chip('xₙ', '_{}', 1), chip('x̄', '\\overline{}', 1), chip('⊕', '\\oplus '), chip('·', '\\cdot '), chip('Σ', '\\sum_{i=1}^{n} '), chip('∫', '\\int_{a}^{b} '), chip('lim', '\\lim_{n \\to \\infty} '), chip('→', '\\rightarrow '), chip('⇔', '\\iff '), chip('≤', '\\le '), chip('≥', '\\ge '), chip('≠', '\\ne '), chip('∈', '\\in '), chip('∀', '\\forall '), chip('∃', '\\exists '), chip('λ', '\\lambda '), chip('θ', '\\theta '), chip('Θ', '\\Theta()', 1), chip('matrix', '\\begin{bmatrix} a & b \\\\ c & d \\end{bmatrix}'), chip('cases', '\\begin{cases} x & y \\\\ z & w \\end{cases}')),
-    h('div', { class: 'row' }, h('button', { type: 'button', class: 'plain', onclick: () => d.close() }, 'Cancel'), h('button', { class: 'act', value: 'go' }, latex ? 'Save formula' : 'Add formula'))))
-  field.addEventListener('input', draw)
-  field.addEventListener('keydown', k => { if (k.key === 'Enter' && (k.metaKey || k.ctrlKey)) d.close('go') })
-  d.addEventListener('close', () => { d.remove(); done(d.returnValue === 'go' ? field.value.trim() : null) })
-  document.body.append(d); d.showModal(); draw(); field.focus()
-}
-const addMath = (block: boolean) => void editMath('', block, next => { if (next) { if (block) e.chain().focus().insertBlockMath({ latex: next }).run(); else e.chain().focus().insertInlineMath({ latex: next }).run() } })
+/** A picture pasted from a website is fetched and kept. Private notes ask no one, so theirs must come with the text. */
+const adopt = async (src: string) => { const b = safe && !src.startsWith('data:') ? null : await fetchPicture(src); return b ? box.addFile(b) : null }
 
 const host: Host = {
   settled: () => settled,
-  picture: pictureUrl, openDoc: (to, page) => open(pageFor(to, page)), editMath: (l, b, d) => void editMath(l, b, d), takePen: () => pen(true),
-  borderMenu(at, set) {
-    let now: Border = 'temple', way = 0
-    const strips = h('div', { class: 'strips' }), ways = h('div', { class: 'ways' })
-    const draw = () => {
-      strips.replaceChildren(...BORDERS.map(b => h('button', { type: 'button', title: b.name, 'aria-label': b.name, 'aria-pressed': b.id === now, html: borderStrip(b.id, way), onclick: () => { now = b.id; set(now, way); draw() } })))
-      ways.replaceChildren(...WAYS.map((y, i) => h('button', { type: 'button', title: y.name, 'aria-label': y.name, 'aria-pressed': i === way, style: `background:linear-gradient(135deg, ${y.c[0]} 50%, ${y.c[1]} 50%)`, onclick: () => { way = i; set(now, way); draw() } })))
-    }
-    draw(); menu(at, [strips, ways])
-  },
-}
-
-/* ---------- things to insert ---------- */
-
-const put = (f: (c: ReturnType<Editor['chain']>) => ReturnType<Editor['chain']>) => (ed: Editor, r: Range) => void f(ed.chain().focus().deleteRange(r)).run()
-const INSERT: Pick[] = [
-  { label: 'Heading', hint: 'Large. Shows in Contents', icon: 'head', words: 'h1 title', run: put(c => c.setHeading({ level: 1 })) },
-  { label: 'Smaller heading', icon: 'head', words: 'h2 subheading', run: put(c => c.setHeading({ level: 2 })) },
-  { label: 'Checklist', hint: 'Boxes to tick', icon: 'check', words: 'todo task', run: put(c => c.toggleTaskList()) },
-  { label: 'Bullets', icon: 'bullet', words: 'list unordered', run: put(c => c.toggleBulletList()) },
-  { label: 'Numbered list', icon: 'number', words: 'ordered steps', run: put(c => c.toggleOrderedList()) },
-  { label: 'Space to write by hand', hint: 'For your pen. Grows as you fill it', icon: 'hand', words: 'handwriting draw sketch pen ink', run: put(c => c.addHand()) },
-  { label: 'Picture', hint: 'You can write on top of it', icon: 'picture', words: 'image photo', run: (ed, r) => { ed.chain().focus().deleteRange(r).run(); void pickPicture() } },
-  { label: 'Formula', hint: 'Maths on its own line', icon: 'sum', words: 'math equation latex', run: (ed, r) => { ed.chain().focus().deleteRange(r).run(); addMath(true) } },
-  { label: 'Formula in the sentence', icon: 'sum', words: 'math inline equation latex', run: (ed, r) => { ed.chain().focus().deleteRange(r).run(); addMath(false) } },
-  { label: 'Table', icon: 'table', words: 'grid rows columns', run: put(c => c.insertTable({ rows: 3, cols: 3, withHeaderRow: true })) },
-  { label: 'Code', icon: 'code', words: 'program snippet', run: put(c => c.toggleCodeBlock()) },
-  { label: 'Fold-away section', hint: 'Hides an answer or a long proof', icon: 'fold', words: 'toggle details collapse', run: put(c => c.setDetails()) },
-  { label: 'Quote', icon: 'quote', words: 'blockquote', run: put(c => c.toggleBlockquote()) },
-  { label: 'Woven border', hint: 'Divides one part from the next', icon: 'border', words: 'divider line rule hr', run: put(c => c.addBorder({ border: 'temple', way: coverOf(meta).way })) },
-  { label: 'Link to a note or slide', hint: 'Or type [[', icon: 'notes', words: 'reference page pdf', run: put(c => c.insertContent('[[')) },
-  { label: 'Web link', icon: 'link', words: 'url address', run: (ed, r) => { ed.chain().focus().deleteRange(r).run(); void editLink() } },
-  { label: 'Today’s date', icon: 'date', words: 'time now', run: put(c => c.insertContent(new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }) + ' ')) },
-]
-const findInsert = (q: string) => { const s = q.toLowerCase(); return INSERT.filter(p => !s || `${p.label} ${p.words ?? ''}`.toLowerCase().split(/\s+/).some(x => x.startsWith(s)) || p.label.toLowerCase().includes(s)) }
-
-/** "[[flip 16" finds "Flipflop Conversion" and links to its slide 16. */
-async function findDocs(q: string): Promise<Pick[]> {
-  const page = q.match(/\s(\d{1,4})$/)?.[1], want = (page ? q.slice(0, -page.length - 1) : q).trim().toLowerCase()
-  const all = [...(safe ? await safeNotes() : []), ...(await everything())].filter(m => m.id !== id && m.kind !== 'web' && (m.title || m.peek))
-  const hit = (list: Meta[], s: string) => list.filter(m => (m.title || m.peek || '').toLowerCase().includes(s))
-  const found = hit(all, want).slice(0, 8), exact = page ? hit(all, q.trim().toLowerCase()).slice(0, 4) : []
-  const one = (m: Meta, p?: string): Pick => {
-    const label = (m.title || m.peek!.split('\n')[0].slice(0, 50)) + (p ? `, ${m.view === 'slides' ? 'slide' : 'page'} ${p}` : '')
-    return { label, hint: m.kind === 'pdf' ? (p ? undefined : 'PDF. Add a number for one page') : m.kind === 'book' ? 'Notebook' : 'Note', icon: m.kind === 'pdf' ? 'page' : m.kind === 'book' ? 'library' : 'notes', run: (ed, r) => void ed.chain().focus().deleteRange(r).addDocLink({ id: m.id, page: p, label, kind: m.kind }).run() }
-  }
-  return [...exact.map(m => one(m)), ...found.map(m => one(m, page && m.kind !== 'note' && +page <= (m.pages ?? 0) ? page : undefined))]
+  picture: pictureUrl, openDoc: (to, page) => open(pageFor(to, page)), editMath, takePen: () => pen(true),
+  borderMenu, adopt,
 }
 
 /* ---------- pen ---------- */
@@ -180,7 +89,7 @@ const penning = () => document.body.classList.contains('penning')
 function pen(on: boolean) {
   if (on === penning()) return
   document.body.classList.toggle('penning', on)
-  $('float').hidden = $('context').hidden = true
+  typing.rest()
   // The bar above the page has to stay within reach while the pen is out.
   if (on) { (document.activeElement as HTMLElement | null)?.blur(); w.inset($('top').offsetHeight, 0); w.showBar(true); w.setMode('draw') } else { w.setMode('browse'); w.showBar(false) }
   bar()
@@ -229,7 +138,7 @@ function makeRoom() {
 
 const env: Env = {
   kind: 'note', loadInk: async () => ({ v: 1, title: '', updated: 0, items: ink }), saveInk: async list => { ink = [...list]; void remember(); touch() },
-  watchInk: () => () => {}, loadPrefs, savePrefs, watchPrefs, picture: () => void pickPicture(),
+  watchInk: () => () => {}, loadPrefs, savePrefs, watchPrefs, picture: () => void typing.pickPicture(),
   line(x, y) {
     const el = document.elementsFromPoint(x, Math.min(innerHeight - 1, Math.max(0, y))).find(n => n.classList.contains('hand'))
     if (!el?.classList.contains('ruled')) return null
@@ -243,66 +152,17 @@ const env: Env = {
 
 /* ---------- the top bar ---------- */
 
-const buttons: { el: HTMLButtonElement; on(): boolean }[] = []
-const tool = (i: keyof typeof I, label: string, on: () => boolean, run: (at: HTMLElement) => void, key?: string) => {
-  const b = iconButton(i, label, () => run(b), key)
-  b.addEventListener('pointerdown', x => x.preventDefault())
-  buttons.push({ el: b, on }); return b
-}
-const colours = (at: HTMLElement, list: readonly (readonly [string, string])[], now: string | undefined, set: (c: string | null) => void, none: string) => {
-  const row = h('div', { class: 'dots' }, h('button', { type: 'button', class: 'none', title: none, 'aria-label': none, onclick: () => { set(null); m.close() } }), ...list.map(([n, c]) => h('button', { type: 'button', title: n, 'aria-label': n, 'aria-pressed': now === c, style: `--c:${c}`, onclick: () => { set(c); m.close() } })))
-  const m = menu(at, [row])
-}
-const mark = (at: HTMLElement) => colours(at, PIGMENTS, e.getAttributes('highlight').color, c => { if (c) e.chain().focus().setHighlight({ color: c }).run(); else e.chain().focus().unsetHighlight().run() }, 'No highlight')
-const tint = (at: HTMLElement) => colours(at, INKS, e.getAttributes('textStyle').color, c => { if (c) e.chain().focus().setColor(c).run(); else e.chain().focus().unsetColor().run() }, 'Ordinary ink')
-const styles = (at: HTMLElement) => menu(at, ([['Text', 0], ['Heading', 1], ['Smaller heading', 2], ['Smallest heading', 3]] as const).map(([label, l]): Choice => ({ label, checked: l ? e.isActive('heading', { level: l }) : e.isActive('paragraph'), run: () => { if (l) e.chain().focus().toggleHeading({ level: l }).run(); else e.chain().focus().setParagraph().run() } })))
-const insertMenu = (at: HTMLElement) => { const s = e.state.selection; menu(at, INSERT.map(p => ({ label: p.label, hint: p.hint, icon: p.icon, run: () => p.run(e, { from: s.from, to: s.from }, '') }))) }
-
+const tool = (i: keyof typeof I, label: string, on: () => boolean, run: (at: HTMLElement) => void, key?: string) => typing.tool(i, label, on, run, key)
 function buildTop() {
-  const g = (...k: Node[]) => h('div', { class: 'group' }, ...k)
-  $('top').append(
-    g(tool('head', 'Text style', () => e.isActive('heading'), styles), tool('bold', 'Bold', () => e.isActive('bold'), () => e.chain().focus().toggleBold().run(), '⌘B'), tool('italic', 'Italic', () => e.isActive('italic'), () => e.chain().focus().toggleItalic().run(), '⌘I'), tool('under', 'Underline', () => e.isActive('underline'), () => e.chain().focus().toggleUnderline().run(), '⌘U'), tool('mark', 'Highlight', () => e.isActive('highlight'), mark)),
-    g(tool('bullet', 'Bullets', () => e.isActive('bulletList'), () => e.chain().focus().toggleBulletList().run()), tool('number', 'Numbered list', () => e.isActive('orderedList'), () => e.chain().focus().toggleOrderedList().run()), tool('check', 'Checklist', () => e.isActive('taskList'), () => e.chain().focus().toggleTaskList().run())),
-    g(tool('link', 'Link', () => e.isActive('link'), () => void editLink(), '⌘K'), tool('picture', 'Picture', () => false, () => void pickPicture()), tool('sum', 'Formula', () => false, () => addMath(true)), tool('table', 'Table', () => e.isActive('table'), () => e.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()), tool('hide', 'Cover these words, to test yourself', () => e.isActive('hide'), () => { if (e.state.selection.empty) toast('Select the words to cover first.'); else e.chain().focus().toggleHide().run() }, '⇧⌘H'), tool('plus', 'Insert anything', () => false, insertMenu, '/')),
+  $('top').append(...typing.row(),
     h('div', { class: 'group end' }, h('button', { type: 'button', id: 'pen', class: 'plain', html: `${I.pen}<span>Write by hand</span>`, title: 'Write by hand  ⌘E', onclick: () => pen(!penning()) }),
       tool('eye', 'Test yourself', testing, () => test(!testing())), tool('focus', 'Just the page', () => document.body.classList.contains('focus'), () => focus(!document.body.classList.contains('focus')), '⇧⌘F'),
       ...(safe ? [iconButton('lock', 'Lock Tijori', () => tell('lock'), '⌘L')] : []), iconButton('more', 'More', x => more(x.currentTarget as HTMLElement))))
 }
 function bar() {
-  for (const b of buttons) b.el.setAttribute('aria-pressed', String(!!e && b.on()))
+  typing.bar()
   const p = $('pen')
   if (p) { p.setAttribute('aria-pressed', String(penning())); p.lastElementChild!.textContent = penning() ? 'Back to typing' : 'Write by hand' }
-}
-
-/* ---------- beside the selection, and in tables ---------- */
-
-function around() {
-  const f = $('float'), c = $('context'), s = e.state.selection, words = !s.empty && s.$from.parent.isTextblock && !e.isActive('codeBlock') && e.isEditable && !penning() && document.hasFocus() && e.isFocused
-  f.hidden = !words || dragging
-  if (!f.hidden) {
-    const a = e.view.coordsAtPos(s.from), b = e.view.coordsAtPos(s.to), r = f.getBoundingClientRect(), y = Math.min(a.top, b.top) - r.height - 10
-    f.style.left = `${Math.max(8, Math.min(innerWidth - r.width - 8, (a.left + (b.top > a.bottom ? innerWidth / 2 : b.right)) / 2 - r.width / 2))}px`
-    f.style.top = `${y > 60 ? y : Math.max(a.bottom, b.bottom) + 10}px`
-  }
-  const kind = e.isEditable && !penning() ? (e.isActive('table') ? 'table' : e.isActive('codeBlock') ? 'code' : '') : ''
-  if (c.dataset.kind !== kind) {
-    c.dataset.kind = kind; c.hidden = !kind
-    const b = (label: string, run: () => void) => h('button', { type: 'button', onpointerdown: (x: Event) => x.preventDefault(), onclick: run }, label)
-    if (kind === 'table') c.replaceChildren(b('Add row', () => e.chain().focus().addRowAfter().run()), b('Add column', () => e.chain().focus().addColumnAfter().run()), b('Heading row', () => e.chain().focus().toggleHeaderRow().run()), b('Merge or split', () => e.chain().focus().mergeOrSplit().run()), b('Delete row', () => e.chain().focus().deleteRow().run()), b('Delete column', () => e.chain().focus().deleteColumn().run()), b('Delete table', () => e.chain().focus().deleteTable().run()))
-    if (kind === 'code') {
-      const pick = h('select', { 'aria-label': 'Language' }, ...[['', 'Guess the language'], ['c', 'C'], ['cpp', 'C++'], ['java', 'Java'], ['python', 'Python'], ['javascript', 'JavaScript'], ['typescript', 'TypeScript'], ['sql', 'SQL'], ['bash', 'Shell'], ['xml', 'HTML'], ['css', 'CSS'], ['json', 'JSON'], ['go', 'Go'], ['rust', 'Rust'], ['plaintext', 'Plain']].map(([v, t]) => new Option(t, v)))
-      pick.onchange = () => e.chain().focus().updateAttributes('codeBlock', { language: pick.value || null }).run()
-      c.replaceChildren(pick, b('Copy', () => { void navigator.clipboard.writeText(e.state.selection.$from.parent.textContent); toast('Copied.') }), b('Leave the box', () => e.chain().focus().exitCode().run()))
-    }
-  }
-  if (kind === 'code') (c.firstElementChild as HTMLSelectElement).value = e.getAttributes('codeBlock').language ?? ''
-}
-let dragging = false
-function buildFloat() {
-  const b = (i: keyof typeof I, label: string, run: (at: HTMLElement) => void) => { const x = iconButton(i, label, () => run(x)); x.addEventListener('pointerdown', y => y.preventDefault()); return x }
-  $('float').append(b('bold', 'Bold', () => e.chain().focus().toggleBold().run()), b('italic', 'Italic', () => e.chain().focus().toggleItalic().run()), b('strike', 'Strike through', () => e.chain().focus().toggleStrike().run()), b('code', 'Code', () => e.chain().focus().toggleCode().run()), b('mark', 'Highlight', mark), b('pen', 'Ink colour', tint), b('link', 'Link', () => void editLink()), b('hide', 'Cover, to test yourself', () => e.chain().focus().toggleHide().run()))
-  addEventListener('pointerdown', x => { if ((x.target as HTMLElement).closest?.('.tiptap')) dragging = true }, true)
-  addEventListener('pointerup', () => { if (dragging) { dragging = false; setTimeout(around) } }, true)
 }
 
 /* ---------- testing, focus, versions, saving a copy ---------- */
@@ -313,7 +173,7 @@ function test(on: boolean) {
   e.state.doc.descendants(n => { if (n.marks.some(m => m.type.name === 'hide') || n.type.name === 'details') any = true })
   if (on && !any) return toast('Cover some words first: select them, then press the striped button.')
   if (on) { pen(false); e.commands.setTextSelection(e.state.selection.to); e.commands.blur() }
-  document.body.classList.toggle('testing', on); e.setEditable(!on); coverAll(e); bar(); around()
+  document.body.classList.toggle('testing', on); e.setEditable(!on); coverAll(e); bar(); typing.around()
   document.getElementById('quiz')?.remove()
   if (on) document.body.append(h('div', { id: 'quiz', class: 'float' }, h('span', {}, 'Tap a covered word to see it.'), h('button', { type: 'button', onclick: () => coverAll(e) }, 'Cover all again'), h('button', { type: 'button', onclick: () => test(false) }, 'Done')))
 }
@@ -479,7 +339,7 @@ async function main() {
   const asks = PROMPTS[Math.floor(dateOf(meta.day ?? dayOf()).getTime() / 864e5) % PROMPTS.length]
   e = new Editor({
     element: $('text'), content: start, autofocus: !had?.peek && !meta.day && meta.title ? 'end' : false,
-    extensions: [...blocks(host, n => (n.type.name === 'heading' ? 'Heading' : n.type.name === 'detailsSummary' ? 'What it’s about' : meta.day && !e?.state.doc.textContent ? asks : 'Write, or press / to insert')), Find, suggest('insert', '/', findInsert), suggest('docs', '[[', findDocs, { spaces: true, empty: 'No note or PDF by that name.' }),
+    extensions: [...blocks(host, n => (n.type.name === 'heading' ? 'Heading' : n.type.name === 'detailsSummary' ? 'What it’s about' : meta.day && !e?.state.doc.textContent ? asks : 'Write, or press / to insert')), Find, suggest('insert', '/', typing.findInsert), suggest('docs', '[[', typing.findDocs, { spaces: true, empty: 'No note or PDF by that name.' }),
       Seams.configure({ first: () => $('head').offsetHeight, laid(n, used) {
         $('page').style.setProperty('--rest', n > 1 ? `${Math.max(90, TALL - used + 60)}px` : '90px')
         if (n !== sheets) { sheets = n; count() }
@@ -487,18 +347,11 @@ async function main() {
       } })],
     editorProps: {
       attributes: { 'aria-label': 'Note', spellcheck: 'true' },
-      handlePaste: (_v, ev) => {
-        const files = [...(ev.clipboardData?.files ?? [])], text = ev.clipboardData?.getData('text/plain') ?? '', rich = ev.clipboardData?.getData('text/html')
-        if (files.length && !rich) { void putPictures(files); return true }
-        const url = web(text)
-        if (url && !e.isActive('codeBlock')) { if (e.state.selection.empty) void putLink(url); else e.chain().focus().setLink({ href: url }).run(); return true }
-        if (!rich && !e.isActive('codeBlock') && /^(#{1,4} |[-*] |\d+\. |> |```|\|.+\|)|\*\*\S|\$\$/m.test(text) && text.includes('\n')) { e.chain().focus().insertContent(text, { contentType: 'markdown' }).run(); return true }
-        return false
-      },
+      handlePaste: (_v, ev) => !!ev.clipboardData && putIn(e, ev.clipboardData, { link: url => void typing.putLink(url), pictures: files => void typing.putPictures(files) }),
       handleDrop: (v, ev, _s, moved) => {
         const files = [...(ev.dataTransfer?.files ?? [])]
         if (moved || !files.length) return false
-        void putPictures(files, v.posAtCoords({ left: ev.clientX, top: ev.clientY })?.pos); return true
+        void typing.putPictures(files, v.posAtCoords({ left: ev.clientX, top: ev.clientY })?.pos); return true
       },
       handleClickOn: (_v, _p, _n, _np, ev) => {
         const a = (ev.target as HTMLElement).closest('a[href]')
@@ -507,9 +360,9 @@ async function main() {
       },
     },
     onUpdate: () => { void remember(); touch(); count(); requestAnimationFrame(() => w?.relayout()) },
-    onTransaction: ({ transaction: t }) => { if (e) { bar(); around(); if (t.docChanged) finished(t.before, t.doc) } }, onBlur: () => setTimeout(() => { if (!e.isFocused) $('float').hidden = true }, 150),
+    onTransaction: ({ transaction: t }) => { if (e) { bar(); typing.around(); if (t.docChanged) finished(t.before, t.doc) } }, onBlur: () => setTimeout(() => { if (!e.isFocused) typing.float.hidden = true }, 150),
   })
-  buildTop(); buildFloat(); finder = findBar(e); setTimeout(() => (settled = true), 1200)
+  typing.e = e; buildTop(); finder = findBar(e); setTimeout(() => (settled = true), 1200)
   w = new Writer(env); await w.start(); w.inset(0, 0); w.showBar(false)
   let dusk = env.night!()
   new MutationObserver(() => { if (dusk !== env.night!()) { dusk = !dusk; w.relight() } }).observe(document.documentElement, { attributes: true, attributeFilter: ['class'] })
@@ -524,12 +377,12 @@ async function main() {
   if (!meta.title && !meta.day && !meta.peek) title.focus()
   addEventListener('resize', () => { grow(); w.inset($('top').offsetHeight, 0) }); void document.fonts.ready.then(() => { grow(); w.relayout() })
   $('page').addEventListener('click', c => { if (c.target === $('page') && !testing()) e.commands.focus('end') })
-  addEventListener('scroll', () => { if (!$('float').hidden) around(); document.body.classList.toggle('scrolled', scrollY > 120) }, { passive: true })
+  addEventListener('scroll', () => { if (!typing.float.hidden) typing.around(); document.body.classList.toggle('scrolled', scrollY > 120) }, { passive: true })
   addEventListener('keydown', k => {
     const mod = k.metaKey || k.ctrlKey, c = k.key.toLowerCase()
     if (k.key === 'Escape' && document.body.classList.contains('focus') && !penning() && !document.querySelector('.menu, dialog')) return focus(false)
     if (!mod) return
-    const does: Record<string, () => void> = { e: () => pen(!penning()), f: () => (k.shiftKey ? focus(!document.body.classList.contains('focus')) : finder.open()), k: () => void editLink(), s: () => void save().then(() => toast('Saved. Everything saves by itself, too.')) }
+    const does: Record<string, () => void> = { e: () => pen(!penning()), f: () => (k.shiftKey ? focus(!document.body.classList.contains('focus')) : finder.open()), k: () => void typing.editLink(), s: () => void save().then(() => toast('Saved. Everything saves by itself, too.')) }
     if (safe) does.l = () => tell('lock')
     if (does[c] && !k.altKey) { k.preventDefault(); k.stopPropagation(); does[c]() }
   }, true)

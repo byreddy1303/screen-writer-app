@@ -1,6 +1,8 @@
 import type { Item } from './types'
 
-interface Step { del: Item[]; add: Item[] }
+/** A change to something other than ink, such as a note, that is undone in its turn along with the ink. */
+export interface Also { undo(): void; redo(): void; /** Whether it is on show. */ here(): boolean }
+interface Step { del: Item[]; add: Item[]; also?: Also }
 
 /**
  * The ink on one page, with undo. Items are never changed in place: an edit
@@ -23,7 +25,7 @@ export class InkDoc {
   get size() { return this.map.size }
   /** Whether an item is on show. Undo leaves changes alone when they are on another slide. */
   here: (i: Item) => boolean = () => true
-  private latest(steps: Step[]) { return steps.findLastIndex(s => [...s.del, ...s.add].some(this.here)) }
+  private latest(steps: Step[]) { return steps.findLastIndex(s => s.also?.here() || [...s.del, ...s.add].some(this.here)) }
   get canUndo() { return this.latest(this.past) >= 0 }
   get canRedo() { return this.latest(this.future) >= 0 }
   get topZ() { const l = this.items; return l.length ? l[l.length - 1].z : 0 }
@@ -37,6 +39,9 @@ export class InkDoc {
     this.group = null
     if (g && (g.del.length || g.add.length)) this.record(g)
   }
+
+  /** Remember a change made elsewhere, and any ink that went with it. */
+  alongside(also: Also, del: Item[] = [], add: Item[] = []) { this.end(); if (del.length || add.length) this.put({ del, add }); this.record({ del, add, also }) }
 
   change(del: Item[], add: Item[]) {
     if (!del.length && !add.length) return
@@ -53,12 +58,12 @@ export class InkDoc {
   undo() {
     this.end()
     const [s] = this.past.splice(this.latest(this.past) >>> 0, 1)
-    if (s) { this.future.push(s); this.put({ del: s.add, add: s.del }) }
+    if (s) { this.future.push(s); s.also?.undo(); this.put({ del: s.add, add: s.del }) }
   }
   redo() {
     this.end()
     const [s] = this.future.splice(this.latest(this.future) >>> 0, 1)
-    if (s) { this.past.push(s); this.put(s) }
+    if (s) { this.past.push(s); s.also?.redo(); this.put(s) }
   }
 
   /** Correct items without it counting as something to undo. */

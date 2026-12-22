@@ -11,6 +11,8 @@ import { inkOnPage, paperPage, roomOnPage, type Matrix } from '../export/inkpdf'
 import { files, kv } from '../platform/kv'
 import { getMeta, inkKey, metaKey, putMeta, type Added, type Meta, type Paper, type Room } from '../platform/library'
 import { drawPaper, PAGE } from './paper'
+import { ACROSS, copyOut, EMPTY, freshSize, sheetFor, sizeIn, type Board } from '../notes/graph'
+import { boardKey, loadBoards } from '../notes/keep'
 
 pdfjs.GlobalWorkerOptions.workerSrc = 'pdf.worker.min.mjs'
 const pdfOptions = { cMapUrl: 'pdf/cmaps/', cMapPacked: true, standardFontDataUrl: 'pdf/standard_fonts/', wasmUrl: 'pdf/wasm/', iccUrl: 'pdf/iccs/' }
@@ -21,7 +23,8 @@ setPictures(src => files.get(src))
  * A page and how to draw it. Its key never changes, so ink stays with it when
  * pages are moved or removed. Original pages are "1", "2"…; blank ones added
  * later are "+ruled-960x540-k3f9", and pages from elsewhere "+x-k3f9", with
- * the document remembering where each came from.
+ * the document remembering where each came from. The white note slides that
+ * belong to a page are "+notes-960x540-k3f9"; they always stand right behind it.
  */
 export interface Page {
   key: string; w: number; h: number
@@ -35,10 +38,17 @@ export interface Page {
   paint(c: Ctx, scale: number): Promise<void>
   words?(box: HTMLElement): Promise<void>
   text?(): Promise<string>
+  /** The page this is a note slide of. */
+  about?: string
+  /** Where the corner it began with lies, on a note slide that has grown to the left or upwards. */
+  shift?: { x: number; y: number }
 }
+/** Lays out what is on note slides, which takes a page to do. Set by whoever has one. */
+export interface Artist { face(key: string, scale: number): Promise<CanvasImageSource | null>; print(keys: string[]): Promise<Uint8Array | null> }
 
 export const pathOf = (key: string) => `[data-sheet="${key}"]`
 export const keyOf = (i: Item) => i.anchor?.path.match(/^\[data-sheet="(.+)"\]$/)?.[1]
+export const isNotes = (key: string) => key.startsWith('+notes-')
 export const isPdf = (b: Uint8Array) => new TextDecoder('latin1').decode(b.slice(0, 1024)).includes('%PDF')
 const newId = () => crypto.randomUUID().slice(0, 13)
 
@@ -101,6 +111,9 @@ export class Doc {
   readonly pages = new Map<string, Page>()
   order: string[] = []
   private original: Uint8Array | null = null
+  /** What is on each note slide. */
+  readonly boards = new Map<string, Board>()
+  artist: Artist | null = null
   /** This PDF, and any others pages were brought in from. */
   private pdfs = new Map<string, { bytes: Uint8Array; pdf: pdfjs.PDFDocumentProxy }>()
 
@@ -125,8 +138,13 @@ export class Doc {
       if (!quick) meta.view ??= one.w > one.h ? 'slides' : 'scroll'
     }
     for (const k of meta.order ?? []) if (k.startsWith('+')) await d.extraPage(k)
-    d.order = (meta.order ?? d.originals()).filter(k => d.pages.has(k))
-    if (!d.order.length) d.order = d.originals()
+    if (!quick && meta.notes) {
+      const all = Object.values(meta.notes).flat()
+      for (const [k, b] of await loadBoards(meta.id, all)) d.boards.set(k, b)
+      for (const k of all) await d.extraPage(k)
+    }
+    const order = (meta.order ?? d.originals()).filter(k => d.pages.has(k) && !isNotes(k))
+    d.order = d.behind(order.length ? order : d.originals())
     return d
   }
   close() { for (const { pdf } of this.pdfs.values()) void pdf.loadingTask.destroy() }
@@ -145,11 +163,11 @@ export class Doc {
   page(key: string) { return this.pages.get(key)! }
   /** Every page the document came with, in its first order. */
   originals() { return [...this.pages.keys()].filter(k => !k.startsWith('+')) }
-  /** Keep these pages, in this order. */
-  arrange(next: string[]) {
-    const was = this.originals()
-    this.order = next
-    this.meta.order = next.length === was.length && next.every((k, i) => k === was[i]) ? undefined : [...next]
+  /** Keep these pages, in this order. Note slides needn't be mentioned: each goes wherever its page goes. */
+  arrange(all: string[]) {
+    const was = this.originals(), next = all.filter(k => !isNotes(k))
+    this.order = this.behind(next)
+    this.meta.order = next.length === was.length && next.every((k, i) => k === was[i]) ? undefined : next
     if (this.meta.kind === 'book') this.meta.pages = was.length
   }
   /** Return removed pages to where they came from: after the nearest earlier original page that is still here. */
@@ -163,6 +181,72 @@ export class Doc {
     }
     this.arrange(next)
   }
+  /** Pages with their note slides behind them. */
+  private behind(pages: string[]) { return pages.flatMap(k => [k, ...this.notesOf(k)]) }
+
+  /* ---------- note slides ---------- */
+
+  notesOf(key: string): string[] { return (this.meta.notes?.[key] ?? []).filter(k => this.pages.has(k)) }
+  /** The page a key belongs to: itself, or the one it is a note slide of. */
+  slideOf(key: string): string { return this.page(key)?.about ?? key }
+  /** Pages without their note slides, which is what page numbers count. */
+  slides() { return this.order.filter(k => !isNotes(k)) }
+  numberOf(key: string) { return this.slides().indexOf(this.slideOf(key)) + 1 }
+  /** "12", or "12 notes" for what belongs to it. */
+  nameOf(key: string) { const n = this.numberOf(key), mine = isNotes(key) ? this.notesOf(this.slideOf(key)) : []; return isNotes(key) ? `${n} notes${mine.length > 1 ? ` ${mine.indexOf(key) + 1}` : ''}` : String(n) }
+  boardOf(key: string): Board { return this.boards.get(key) ?? EMPTY }
+  /** Give a page a white slide of its own, the same shape. */
+  addNotes(slide: string, board: Board = EMPTY): string { const key = this.blankNotes(slide); this.boards.set(key, board); this.keepNotes(key); return key }
+  /** A white slide ready to be written on. It isn't part of the document until something is on it. */
+  blankNotes(slide: string): string { const { w, h } = this.page(slide).own, key = `+notes-${Math.round(w)}x${Math.round(h)}-${newId().slice(0, 8)}`; this.notePage(key, slide); return key }
+  hasNotes(key: string) { return !!this.meta.notes?.[this.slideOf(key)]?.includes(key) }
+  keepNotes(key: string) {
+    const slide = this.slideOf(key)
+    if (this.hasNotes(key)) return
+    this.meta.notes = { ...this.meta.notes, [slide]: [...(this.meta.notes?.[slide] ?? []), key] }; this.arrange(this.order)
+  }
+  /** Take a note slide away. Its cards are kept until the document is closed, so it can be brought back. */
+  dropNotes(key: string) {
+    const slide = this.slideOf(key), left = (this.meta.notes?.[slide] ?? []).filter(k => k !== key), all = { ...this.meta.notes }
+    if (left.length) all[slide] = left; else delete all[slide]
+    this.meta.notes = Object.keys(all).length ? all : undefined
+    this.arrange(this.order)
+  }
+  /** Which note slides a page has, in order, as they were before. */
+  setNotes(slide: string, keys: string[]) {
+    const all = { ...this.meta.notes }
+    if (keys.length) all[slide] = keys; else delete all[slide]
+    this.meta.notes = Object.keys(all).length ? all : undefined
+    this.arrange(this.order)
+  }
+  /** Note slides copied for another page, with their ink. */
+  copyNotes(from: Doc, slide: string, to: string, items: readonly Item[]): Item[] {
+    const ink: Item[] = []
+    for (const k of from.notesOf(slide)) {
+      const b = from.boardOf(k), key = this.addNotes(to, copyOut(b, b.cards.map(c => c.id)))
+      for (const i of items) if (i.anchor?.path === pathOf(k)) ink.push({ ...structuredClone(i), id: crypto.randomUUID(), anchor: { ...i.anchor, path: pathOf(key) } } as Item)
+    }
+    return ink
+  }
+  saveBoards(keys: Iterable<string>) { const o: Record<string, Board> = {}; for (const k of keys) o[boardKey(this.meta.id, k)] = this.boardOf(k); return kv.set(o) }
+  private notePage(key: string, about: string) {
+    const m = key.match(/^\+notes-(\d+)x(\d+)-/)
+    if (!m) return
+    const own = { w: +m[1], h: +m[2] }, u = own.w / ACROSS, base = freshSize(own), doc = this
+    // Its size is worked out again only when something on it has changed.
+    let of: Board | null = null, box = { x: 0, y: 0, ...base }
+    const rect = () => { const b = doc.boardOf(key); if (b !== of) { of = b; box = sheetFor(b, sizeIn(b), base) } return box }
+    this.pages.set(key, {
+      key, own, about, get w() { return rect().w * u }, get h() { return rect().h * u }, get shift() { const r = rect(); return { x: -r.x * u, y: -r.y * u } },
+      async paint(c, scale) {
+        c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.fillStyle = '#fff'; c.fillRect(0, 0, c.canvas.width, c.canvas.height)
+        const pic = doc.boardOf(key).cards.length ? await doc.artist?.face(key, scale) : null
+        if (pic) c.drawImage(pic, 0, 0, this.w * scale, this.h * scale)
+        c.restore()
+      },
+    })
+  }
+
   removed() { return this.originals().filter(k => !this.order.includes(k)) }
 
   private async pdfPage(key: string, file: string, n: number) {
@@ -184,6 +268,7 @@ export class Doc {
   /** A page added by hand. For plain paper everything about it is in its key; the rest is looked up. */
   async extraPage(key: string) {
     if (this.pages.has(key)) return
+    if (isNotes(key)) { const slide = Object.entries(this.meta.notes ?? {}).find(([, l]) => l.includes(key))?.[0]; if (slide && this.pages.has(slide)) this.notePage(key, slide); return }
     const m = key.match(/^\+([a-z]+)-(\d+)x(\d+)-/), a = this.meta.added?.[key]
     if (m) {
       const paper = m[1] as Paper, size = { w: +m[2], h: +m[3] }
@@ -259,11 +344,16 @@ export class Doc {
   inkFor(items: readonly Item[], key: string): Placed[] {
     const path = pathOf(key), p = this.page(key)
     return items.filter(it => it.anchor?.path === path).map(item => {
-      const a = item.anchor!, k = p.w / a.w!
-      return { item, tf: { s: k, dx: -a.x * k, dy: -a.y * k } }
+      // On a note slide ink is measured from the corner it began with, so it stays put as the slide grows.
+      const a = item.anchor!, k = (p.about ? p.own.w : p.w) / a.w!
+      return { item, tf: { s: k, dx: -a.x * k + (p.shift?.x ?? 0), dy: -a.y * k + (p.shift?.y ?? 0) } }
     })
   }
-  written(items: readonly Item[]) { return this.order.filter(k => items.some(i => i.anchor?.path === pathOf(k))) }
+  /** Pages with something of yours: ink, or a note slide with anything on it. */
+  written(items: readonly Item[]) {
+    const inked = new Set(items.map(keyOf)), has = (k: string) => inked.has(k) || (isNotes(k) && this.boardOf(k).cards.length > 0)
+    return this.order.filter(k => has(k) || (!isNotes(k) && this.notesOf(k).some(has)))
+  }
 
   async picture(items: readonly Item[], key: string, scale: number, withInk: boolean) {
     if (withInk) await loadPictures(items)
@@ -304,7 +394,7 @@ export class Doc {
       if (r) roomOnPage(page, p.view!, p.own, r)
       await inkOnPage(pdf, page, p.view!, await this.settled(items, k))
     }
-    const every = this.originals(), main = this.original && from.get(this.meta.id)
+    const every = this.originals(), main = this.original && from.get(this.meta.id) // Nothing moved, removed or added: write into the PDF itself.
     if (main && keys.length === every.length && keys.every((k, i) => k === every[i])) {
       for (const k of keys) await finish(main, main.getPage(+k - 1), k)
       return main.save()
@@ -312,11 +402,19 @@ export class Doc {
     // Pages were removed, moved or added: copy the ones wanted into a new file, so nothing of the others is left inside it.
     const out = await PDFDocument.create()
     out.setTitle(this.meta.title); out.setCreator('Kalam')
-    const copies = new Map<string, PDFPage>()
+    const copies = new Map<string, PDFPage>(), noted = keys.filter(k => isNotes(k) && this.boardOf(k).cards.length)
+    // Note slides are laid out as real words where that is possible, and as pictures where it isn't.
+    const printed = noted.length ? await this.artist?.print(noted).catch(() => null) : null
+    if (printed) { const pdf = await PDFDocument.load(printed); if (pdf.getPageCount() === noted.length) (await out.copyPages(pdf, noted.map((_, i) => i))).forEach((p, i) => copies.set(noted[i], p)) }
     for (const [file, pdf] of from) { const mine = keys.filter(k => this.page(k).from?.file === file); (await out.copyPages(pdf, mine.map(k => this.page(k).from!.page - 1))).forEach((p, i) => copies.set(mine[i], p)) }
     for (const k of keys) {
       const p = this.page(k), copy = copies.get(k), a = this.meta.added?.[k]
-      if (copy) { await finish(out, out.addPage(copy), k); continue }
+      if (copy && !p.about) { await finish(out, out.addPage(copy), k); continue }
+      if (p.about) {
+        const page = out.addPage(copy ?? [p.w, p.h]), view: Matrix = [1, 0, 0, -1, 0, page.getHeight()]
+        if (!copy && noted.includes(k)) { const png = await out.embedPng(await (await blobOf(await this.picture([], k, Math.min(4, 2600 / p.w), false))).arrayBuffer()); page.drawImage(png, { x: 0, y: 0, width: p.w, height: p.h }) }
+        await inkOnPage(out, page, view, await this.settled(items, k)); continue
+      }
       const scale = this.original ? 1 : 0.75, { page, view } = paperPage(out, p.paper ?? 'plain', p.own, scale)
       if (a && 'src' in a) { const b = await files.get(a.src); if (b) { const bytes = await b.arrayBuffer(), img = b.type === 'image/jpeg' ? await out.embedJpg(bytes) : await out.embedPng(await (await blobOf(await this.picture([], k, Math.min(4, 2600 / p.w), false))).arrayBuffer()); page.drawImage(img, { x: 0, y: 0, width: p.own.w * scale, height: p.own.h * scale }) } }
       const r = this.meta.room?.[k]
