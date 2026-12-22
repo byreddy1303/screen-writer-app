@@ -17,7 +17,7 @@ const jobs = [
   { ...common, entryPoints: ['src/pages/home.css', 'src/pages/sheet.css'], outdir: 'dist/chrome', entryNames: '[name]' },
   // The app's pages share their heavier parts, so a second tab opens without loading them again.
   { ...app, entryPoints: ['src/app/app.ts', 'src/app/note.ts', 'src/pages/sheet.ts', 'src/mac/overlay.ts'], format: 'esm', splitting: true, outdir: 'dist/mac/app', entryNames: '[name]', chunkNames: 'part-[hash]', target: 'chrome140' },
-  { ...app, entryPoints: [{ in: 'src/app/app.css', out: 'app' }, { in: 'src/app/note.css', out: 'note' }, { in: 'src/app/reader.css', out: 'sheet' }], outdir: 'dist/mac/app', target: 'chrome140' },
+  { ...app, entryPoints: [{ in: 'src/app/app.css', out: 'app' }, { in: 'src/app/note.css', out: 'note' }, { in: 'src/app/reader.css', out: 'sheet' }, { in: 'src/mac/overlay.css', out: 'overlay' }], outdir: 'dist/mac/app', target: 'chrome140' },
   { ...common, entryPoints: ['src/mac/main.ts', 'src/mac/preload.ts'], platform: 'node', target: 'node22', format: 'cjs', external: ['electron'], outdir: 'dist/mac', outExtension: { '.js': '.cjs' } },
 ]
 

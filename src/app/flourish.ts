@@ -81,10 +81,12 @@ export function drawAcross(el: HTMLElement, way: 1 | -1) {
   const at = (x: number) => ({ transform: `translateX(${x}px)` })
   void strip.animate(way > 0 ? [at(r.width - 10), at(0)] : [at(0), at(r.width - 10)], { ...o, fill: 'both' }).finished.then(() => strip.remove())
 }
-/** Something being taken away: it folds up like cloth. */
-export function fold(el: Element): Promise<unknown> {
-  if (!lively()) return Promise.resolve()
-  return play(el, [{ scale: '1 1', opacity: 1 }, { scale: '1 .45', opacity: 0.9, offset: 0.45 }, { scale: '.3 .1', opacity: 0 }], 260, 'cubic-bezier(.5,0,.8,.4)').finished
+/** Something being taken away: it folds up like cloth. Hands back a way to unfold it, in case it returns. */
+export async function fold(el: Element): Promise<() => void> {
+  if (!lively()) return () => {}
+  const a = play(el, [{ scale: '1 1', opacity: 1 }, { scale: '1 .45', opacity: 0.9, offset: 0.45 }, { scale: '.3 .1', opacity: 0 }], 260, 'cubic-bezier(.5,0,.8,.4)')
+  await a.finished
+  return () => a.cancel()
 }
 /** Something new: it unrolls from its top edge. */
 export const unroll = (el: Element, ms = 260) => { if (lively()) play(el, [{ clipPath: 'inset(0 -20px 100% -20px)', opacity: 0.4 }, { clipPath: 'inset(0 -20px -30px -20px)', opacity: 1 }], ms) }

@@ -1,3 +1,5 @@
+import { enliven } from '../app/flourish'
+import { dress } from '../app/ui'
 import { luminance } from '../core/paint'
 import { Writer, type Env } from '../core/writer'
 import { blobOf, html, picturePdf, type Placed } from '../export/compose'
@@ -56,6 +58,8 @@ const env: Env = {
   onClose: () => mac.close(),
 }
 
+// The tray is the same one as inside the app, dressed in the same cloth.
+await dress(); enliven()
 const w = (window.writer = new Writer(env))
 await w.start()
 mac.onShow(mode => { w.showBar(true); w.setMode(mode) })

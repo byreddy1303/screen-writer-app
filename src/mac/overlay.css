@@ -1,0 +1,2 @@
+@import "../app/fonts.css";
+#flourish { position: fixed; inset: 0; z-index: 2147483647; pointer-events: none; overflow: hidden }

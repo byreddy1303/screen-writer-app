@@ -2,7 +2,7 @@ import { Writer, uid, type Env } from '../core/writer'
 import { luminance } from '../core/paint'
 import type { Icon } from '../app/icons'
 import { dress, h, iconButton, menu, tell, type Choice } from '../app/ui'
-import { drawAcross, enliven, fold, lively, petals, unroll } from '../app/flourish'
+import { drawAcross, enliven, fold, petals, unroll } from '../app/flourish'
 import { coverOf } from '../app/store'
 import { keepTo } from '../core/woven'
 import { EDGE_OF, groundSvg } from '../core/cloth'
@@ -225,10 +225,9 @@ export const pages = {
   async remove(keys: string[]) {
     const out = new Set(keys), was = [...doc.order], left = was.filter(k => !out.has(k)), here = was[now], el = elOf(here)
     if (!left.length) return w.toast('Keep at least one. A PDF can’t be empty.')
-    if (APP && lively() && out.has(here)) await fold(el)
+    const unfold = APP && out.has(here) ? await fold(el) : () => {}
     void reorder(left, out.has(here) ? (was.slice(now).find(k => !out.has(k)) ?? left[left.length - 1]) : here)
-    // It may be put back, so leave it flat.
-    el.getAnimations().forEach(a => a.cancel())
+    unfold()
     w.toast(`Removed ${many(was.length - left.length)}.`, { label: 'Undo', run: () => void reorder(was, here) }, 8000)
   },
   restore() {
