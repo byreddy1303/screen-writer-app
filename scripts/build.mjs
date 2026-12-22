@@ -9,12 +9,15 @@ await rm('dist', { recursive: true, force: true })
 const common = { bundle: true, metafile: true, minify: !watch, sourcemap: watch ? 'inline' : false, target: 'chrome120', logLevel: 'warning', legalComments: 'none', external: ['fonts/*'], define: { APP: 'false', VERSION: JSON.stringify(version) } }
 /** The ink engine carries its stylesheet inside the script, because it lives in other people's pages. */
 const cssText = { name: 'css-text', setup(b) { b.onLoad({ filter: /core[\\/]style\.css$/ }, async a => ({ contents: await readFile(a.path, 'utf8'), loader: 'text' })) } }
-const app = { ...common, define: { ...common.define, APP: 'true' }, plugins: [cssText] }
+/** What draws diagrams is as big as everything else together, so it stays in a file of its own until it is needed. */
+const apart = { name: 'apart', setup(b) { b.onResolve({ filter: /\/engines$/ }, a => (a.kind === 'dynamic-import' ? { path: './engines.js', external: true } : undefined)) } }
+const app = { ...common, define: { ...common.define, APP: 'true' }, plugins: [cssText, apart] }
 
 const jobs = [
   { ...common, plugins: [cssText], entryPoints: ['src/ext/content.ts', 'src/ext/boot.ts', 'src/ext/frame.ts'], format: 'iife', outdir: 'dist/chrome' },
-  { ...common, plugins: [cssText], entryPoints: ['src/ext/background.ts', 'src/ext/offscreen.ts', 'src/pages/home.ts', 'src/pages/sheet.ts'], format: 'esm', outdir: 'dist/chrome', entryNames: '[name]' },
+  { ...common, plugins: [cssText, apart], entryPoints: ['src/ext/background.ts', 'src/ext/offscreen.ts', 'src/pages/home.ts', 'src/pages/sheet.ts'], format: 'esm', outdir: 'dist/chrome', entryNames: '[name]' },
   { ...common, entryPoints: ['src/pages/home.css', 'src/pages/sheet.css'], outdir: 'dist/chrome', entryNames: '[name]' },
+  ...['dist/chrome', 'dist/mac/app'].map(outdir => ({ ...common, entryPoints: ['src/notes/engines.ts'], format: 'esm', outdir, entryNames: '[name]' })),
   // The app's pages share their heavier parts, so a second tab opens without loading them again.
   { ...app, entryPoints: ['src/app/app.ts', 'src/app/note.ts', 'src/pages/sheet.ts', 'src/mac/overlay.ts'], format: 'esm', splitting: true, outdir: 'dist/mac/app', entryNames: '[name]', chunkNames: 'part-[hash]', target: 'chrome140' },
   { ...app, entryPoints: [{ in: 'src/app/app.css', out: 'app' }, { in: 'src/app/note.css', out: 'note' }, { in: 'src/app/reader.css', out: 'sheet' }, { in: 'src/mac/overlay.css', out: 'overlay' }], outdir: 'dist/mac/app', target: 'chrome140' },
