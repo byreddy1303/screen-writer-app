@@ -1,4 +1,6 @@
 import { WAYS } from '../core/cloth'
+import { setLively } from './flourish'
+import { dressIn } from './woven'
 import { kv } from '../platform/kv'
 import { I, type Icon } from './icons'
 
@@ -83,14 +85,15 @@ export async function sure(title: string, text: string, go: string) { return !!(
 
 /* ---------- look ---------- */
 
-export interface Look { night: 'auto' | 'light' | 'dark'; way: number }
-export const LOOK: Look = { night: 'auto', way: 2 }
+export interface Look { night: 'auto' | 'light' | 'dark'; way: number; /** Small animations. */ lively: boolean; /** Telugu names beside the English ones. */ telugu: boolean }
+export const LOOK: Look = { night: 'auto', way: 2, lively: true, telugu: true }
 export function wear(l: Look) {
   const root = document.documentElement, c = WAYS[l.way % WAYS.length].c, dark = l.night === 'dark' || (l.night === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches)
   root.classList.toggle('night', dark)
   // Pale cloth, such as turmeric or lotus, would leave the side unreadable, so its deep colour is used there.
   const pale = [3, 6, 8].includes(l.way % WAYS.length)
   root.style.setProperty('--side', pale ? c[2] : c[0]); root.style.setProperty('--side-2', c[1]); root.style.setProperty('--side-ink', c[3])
+  root.classList.toggle('plainly', !l.telugu); setLively(l.lively); dressIn({ way: l.way, dark })
 }
 export async function dress() {
   document.documentElement.dataset.look = 'kalam'

@@ -1,14 +1,16 @@
-import { CLOTHS, clothTile, coverFor, coverSvg, edgeTile, tileSvg, WAYS, type Cloth } from '../core/cloth'
+import { CLOTHS, clothTile, coverFor, coverSvg, EDGE_OF, edgeTile, groundSvg, tileSvg, WAYS, type Border, type Cloth, type Ground } from '../core/cloth'
 import { files, kv } from '../platform/kv'
 import { fileName, getMeta, putMeta, restore, type Meta, type Paper } from '../platform/library'
 import { drawPaper, PAGE, PAPERS } from '../pages/paper'
 import { fullCopy, takeIn } from './copies'
+import { enliven, fold, inRoom, lively, openBook } from './flourish'
 import { I, type Icon } from './icons'
 import { native } from './native'
 import { index, search, type Found } from './search'
 import { boxFor, coverOf, dateOf, dayId, dayOf, entries, everything, isSafe, newNote, rasa, RASAS, removeAll, safeNotes } from './store'
 import { ask, dress, give, h, $, iconButton, LOOK, menu, pageFor, sure, toast, wear, type Choice, type Look } from './ui'
 import { Vault } from './vault'
+import { dressIn, edge, ROOMS } from './woven'
 
 export const NAME = 'Kalam'
 const vault = new Vault()
@@ -17,11 +19,12 @@ const view = $('view'), stage = $('stage')
 
 /* ---------- tabs ---------- */
 
-interface Tab { id: string; href: string; frame: HTMLIFrameElement; title: string; used: number }
+interface Tab { id: string; href: string; frame: HTMLIFrameElement; title: string; used: number; hem?: { image: string; size: string }; cloth?: { border: Border; way: number } }
 let tabs: Tab[] = [], on: Tab | null = null
 /** Tabs with something not yet on the disk. */
 const unsaved = new Set<string>()
-type Place = { at: 'library' | 'journal' | 'tijori' | 'settings'; shelf?: string; kind?: Meta['kind'] }
+type Room = 'library' | 'calendar' | 'journal' | 'tijori' | 'guide' | 'settings'
+type Place = { at: Room; shelf?: string; kind?: Meta['kind'] }
 let place: Place = { at: 'library' }
 const idOf = (href: string) => new URL(href, location.href).searchParams.get('id') ?? href
 type Inner = Window & { flush?(): Promise<void>; goto?(page: string): void; absorb?(c: Partial<Meta>): Promise<void> }
@@ -34,8 +37,10 @@ async function openTab(href: string) {
   tabs.push(t)
   // Noted before the page reads its own details, so that it can't put the old ones back.
   if (!isSafe(id)) await getMeta(id).then(m => { if (m) { t.title = m.title; return putMeta({ ...m, opened: Date.now() }) } })
-  frame.src = href; stage.append(frame); show(t)
+  frame.src = href; stage.append(frame); show(t); loom(true); setTimeout(() => loom(false), 5000)
 }
+/** A border weaves itself across the top while something opens. */
+function loom(on: boolean) { const l = $('loom'); l.classList.toggle('done', !on && l.classList.contains('on')); l.classList.toggle('on', on); if (!on) setTimeout(() => l.classList.remove('done'), 500) }
 /** Change a document's details. If it's open, its own page does it, so that neither undoes the other's work. */
 async function change(id: string, c: Partial<Meta>) {
   const page = tabs.find(t => t.id === id)?.frame.contentWindow as Inner | undefined
@@ -50,7 +55,7 @@ function show(t: Tab | null) {
   if (t) t.used = Date.now()
   view.hidden = !!t
   for (const x of tabs) x.frame.classList.toggle('on', x === t)
-  document.body.classList.remove('focus')
+  document.body.classList.toggle('reading', !!t); document.body.classList.remove('focus'); void weave()
   if (t) setTimeout(() => t.frame.contentWindow?.focus(), 50)
   drawTabs(); drawSide(); shield()
 }
@@ -63,7 +68,7 @@ async function closeTab(t: Tab, quietly = false) {
 }
 function drawTabs() {
   $('tabs').replaceChildren(...tabs.map(t => {
-    const name = t.title || 'Untitled', x = h('div', { class: `tab${t === on ? ' on' : ''}`, role: 'tab', 'aria-selected': t === on, tabindex: t === on ? '0' : '-1', title: name, onclick: () => show(t), onauxclick: (e: MouseEvent) => { if (e.button === 1) void closeTab(t) }, onkeydown: (e: KeyboardEvent) => { if (e.key === 'Enter' || e.key === ' ') show(t) } },
+    const name = t.title || 'Untitled', hem = t === on && t.hem, x = h('div', { class: `tab${t === on ? ' on' : ''}`, style: hem ? `--hem:${hem.image};--hem-size:${hem.size}` : undefined, role: 'tab', 'aria-selected': t === on, tabindex: t === on ? '0' : '-1', title: name, onclick: () => show(t), onauxclick: (e: MouseEvent) => { if (e.button === 1) void closeTab(t) }, onkeydown: (e: KeyboardEvent) => { if (e.key === 'Enter' || e.key === ' ') show(t) } },
       h('span', {}, name), iconButton('close', `Close ${name}`, e => { e.stopPropagation(); void closeTab(t) }))
     x.draggable = true
     x.addEventListener('dragstart', e => { e.dataTransfer!.setData('application/x-tab', t.id); e.dataTransfer!.effectAllowed = 'move' })
@@ -77,9 +82,9 @@ function drawTabs() {
 
 let shelves: string[] = []
 function drawSide() {
-  const item = (icon: Icon, label: string, to: Place, key?: string) => {
+  const item = (icon: Icon, label: string, to: Place, key?: string, te = '') => {
     const now = !on && place.at === to.at && place.shelf === to.shelf && place.kind === to.kind
-    return h('button', { type: 'button', class: `go${now ? ' on' : ''}`, 'aria-current': now ? 'page' : undefined, title: key, onclick: () => { if (now && query) query = ''; void go(to) }, html: `${I[icon]}<span>${label}</span>` })
+    return h('button', { type: 'button', class: `go${now ? ' on' : ''}`, 'aria-current': now ? 'page' : undefined, title: key, onclick: () => { if (now && query) query = ''; void go(to) }, html: `${I[icon]}<span>${label}</span>${te ? `<small lang="te">${te}</small>` : ''}` })
   }
   const shelf = (s: string) => {
     const b = item('shelf', '', { at: 'library', shelf: s }); b.lastElementChild!.textContent = s
@@ -90,11 +95,19 @@ function drawSide() {
     return b
   }
   $('side').replaceChildren(
-    h('div', { class: 'mark' }, h('b', {}, NAME)),
-    item('library', 'Library', { at: 'library' }, '⌘1'), item('journal', 'Journal', { at: 'journal' }, '⌘2'), item('tijori', vault.open ? 'Tijori, open' : 'Tijori', { at: 'tijori' }, '⌘3'),
-    h('div', { class: 'heading' }, h('span', {}, 'Shelves'), iconButton('plus', 'New shelf', () => void newShelf())),
+    h('div', { class: 'mark' }, h('b', {}, NAME), h('i', { lang: 'te' }, 'కలం')),
+    item('library', 'Library', { at: 'library' }, '⌘1', 'గ్రంథాలయం'), item('calendar', 'Calendar', { at: 'calendar' }, '⌘2', 'పంచాంగం'), item('journal', 'Journal', { at: 'journal' }, '⌘3', 'దినచర్య'), item('tijori', vault.open ? 'Tijori, open' : 'Tijori', { at: 'tijori' }, '⌘4', 'తిజోరీ'), item('guide', 'Culture', { at: 'guide' }, '⌘5', 'సంస్కృతి'),
+    h('div', { class: 'heading' }, h('span', {}, 'Shelves '), iconButton('plus', 'New shelf', () => void newShelf())),
     h('div', { class: 'shelves' }, ...shelves.map(shelf), ...(shelves.length ? [] : [h('p', {}, 'Make a shelf for each subject, then drag things onto it.')])),
-    h('div', { class: 'foot' }, h('button', { type: 'button', class: 'go', title: 'Write on top of any app  ⌃⌥W', onclick: () => native.overlay(), html: `${I.screen}<span>Write on screen</span>` }), item('gear', 'Settings', { at: 'settings' }, '⌘,')))
+    h('div', { class: 'foot' }, moonToday, h('button', { type: 'button', class: 'go', title: 'Write on top of any app  ⌃⌥W', onclick: () => native.overlay(), html: `${I.screen}<span>Write on screen</span>` }), item('gear', 'Settings', { at: 'settings' }, '⌘,', 'అమరికలు')))
+}
+/** Tonight's Moon and today's Telugu date, always in sight. */
+const moonToday = h('button', { type: 'button', class: 'go tonight', title: 'Open the calendar at today', onclick: () => void go({ at: 'calendar' }, false, true) })
+async function drawMoon() {
+  const [{ dateIn, facts, loadKept, placeNow }, { dayAt, dayOf: skyDay, lead }, { moonSvg }] = await Promise.all([import('../calendar/page'), import('../calendar/sky'), import('../calendar/moon')])
+  await loadKept()
+  const now = Date.now(), d = skyDay(dayAt(now), placeNow()), t = dateIn(d)
+  moonToday.innerHTML = `${moonSvg(lead(now), 26)}<span><b lang="te">${t.te}</b><small>${t.en}, ${facts(d).day.en}</small></span>`
 }
 async function newShelf() {
   const r = await ask({ title: 'New shelf', text: 'A shelf holds everything on one subject.', fields: [{ name: 'name', label: 'Name', place: 'Digital Logic' }], go: 'Make shelf' }), n = r?.name.trim()
@@ -203,7 +216,7 @@ function card(m: Meta): HTMLElement {
   const pages = m.order?.length ?? m.pages ?? 1
   const small = m.kind === 'note' ? ago(m.updated) : m.kind === 'web' ? 'Web page, in Chrome' : `${many(pages, 'page')}, ${ago(m.updated)}`
   const el = h('article', { class: `card${picked.has(m.id) ? ' picked' : ''}`, 'data-id': m.id, draggable: 'true' }, h('button', { type: 'button', class: 'open', 'aria-label': `Open ${nameOf(m)}` }, front), h('div', { class: 'about' }, h('strong', { title: nameOf(m) }, nameOf(m)), h('small', {}, m.pinned ? h('span', { class: 'pin', html: I.pin }) : null, small)), iconButton('more', `More for ${nameOf(m)}`, e => menu(e.currentTarget as HTMLElement, cardMenu(m))))
-  el.querySelector('.open')!.addEventListener('click', e => { const k = e as MouseEvent; if (k.metaKey || k.ctrlKey || k.shiftKey || picked.size) { if (!picked.delete(m.id)) picked.add(m.id); void go(place, true) } else openTab(pageFor(m.id)) })
+  el.querySelector('.open')!.addEventListener('click', e => { const k = e as MouseEvent; if (k.metaKey || k.ctrlKey || k.shiftKey || picked.size) { if (!picked.delete(m.id)) picked.add(m.id); void go(place, true) } else { if (!tabs.some(t => t.id === m.id)) openBook(front, stage.getBoundingClientRect()); void openTab(pageFor(m.id)) } })
   el.addEventListener('contextmenu', e => { e.preventDefault(); menu({ x: e.clientX, y: e.clientY }, cardMenu(m)) })
   el.addEventListener('dragstart', e => { e.dataTransfer!.setData('application/x-doc', m.id); e.dataTransfer!.effectAllowed = 'move' })
   return el
@@ -234,7 +247,7 @@ function clothDialog(m: Meta) {
 async function drop(list: Meta[]) {
   const what = list.length === 1 ? `“${nameOf(list[0])}”` : many(list.length, 'document')
   if (!(await sure(`Delete ${what}?`, list.some(m => m.kind === 'pdf') ? 'Your ink and added pages go too. The PDF you brought in stays wherever it came from.' : 'This can’t be undone.', 'Delete'))) return
-  for (const m of list) { const t = tabs.find(x => x.id === m.id); if (t) await closeTab(t, true); await removeAll(m.id) }
+  for (const m of list) { const t = tabs.find(x => x.id === m.id); if (t) await closeTab(t, true); const c = view.querySelector(`.card[data-id="${CSS.escape(m.id)}"]`); if (c) await fold(c); await removeAll(m.id) }
   picked.clear(); void refresh()
 }
 async function combineThem() {
@@ -262,7 +275,7 @@ async function library(keep: boolean) {
   let wait = 0
   find.addEventListener('input', () => { query = find.value; clearTimeout(wait); wait = window.setTimeout(() => void fill(), 140) })
   find.addEventListener('keydown', e => { if (e.key === 'Escape') { query = find.value = ''; void fill(); find.blur() } })
-  const title = h('h1', {}, shelf ?? 'Library'), head = h('header', { class: 'head' }, title, ...(shelf ? [iconButton('more', 'More for this shelf', e => menu(e.currentTarget as HTMLElement, shelfMenu(shelf)))] : []), h('div', { class: 'find', html: I.search }, find), h('button', { type: 'button', class: 'act', onclick: (e: Event) => void newMenu(e.currentTarget as HTMLElement) }, 'New'))
+  const title = h('h1', {}, shelf ?? 'Library', shelf ? null : h('small', { lang: 'te' }, 'గ్రంథాలయం')), head = h('header', { class: 'head' }, title, ...(shelf ? [iconButton('more', 'More for this shelf', e => menu(e.currentTarget as HTMLElement, shelfMenu(shelf)))] : []), h('div', { class: 'find', html: I.search }, find), h('button', { type: 'button', class: 'act', onclick: (e: Event) => void newMenu(e.currentTarget as HTMLElement) }, 'New'))
   const bulk = picked.size ? h('div', { class: 'bulk' }, h('b', {}, `${picked.size} picked`), h('button', { type: 'button', class: 'plain', disabled: !all.some(m => picked.has(m.id) && m.kind !== 'note'), onclick: () => void combineThem() }, 'Combine written pages into one PDF'), h('button', { type: 'button', class: 'plain', onclick: () => void drop(all.filter(m => picked.has(m.id))) }, 'Delete'), h('button', { type: 'button', class: 'plain', onclick: () => { picked.clear(); void go(place) } }, 'Done')) : kinds
   view.replaceChildren(head, ...(all.length ? [bulk, grid, inside] : [welcome()]))
   if (all.length && !here.length) grid.replaceWith(h('p', { class: 'none' }, shelf ? 'This shelf is empty. Drag something onto it from the library, or press New.' : 'Nothing of this kind yet. Press New to make one.'))
@@ -296,7 +309,7 @@ async function journal() {
   const recent = [...list].sort((a, b) => b.day!.localeCompare(a.day!)).slice(0, 12)
   let run = 0
   for (const d = new Date(); ; d.setDate(d.getDate() - 1)) { const k = dayOf(d); if (by.has(k)) run++; else if (k !== today) break }
-  view.replaceChildren(h('header', { class: 'head' }, h('h1', {}, 'Journal'), h('span', { class: 'fill' }), run > 1 ? h('p', { class: 'run' }, `${run} days in a row`) : null, h('button', { type: 'button', class: 'act', onclick: () => openTab(pageFor(dayId(today))) }, by.has(today) ? 'Carry on with today' : 'Write today')),
+  view.replaceChildren(h('header', { class: 'head' }, h('h1', {}, 'Journal', h('small', { lang: 'te' }, 'దినచర్య')), h('span', { class: 'fill' }), run > 1 ? h('p', { class: 'run' }, `${run} days in a row`) : null, h('button', { type: 'button', class: 'act', onclick: () => openTab(pageFor(dayId(today))) }, by.has(today) ? 'Carry on with today' : 'Write today')),
     garland(y, by, today),
     h('div', { class: 'two' }, h('section', {}, h('div', { class: 'month' }, h('h2', {}, month.toLocaleDateString('en-IN', { month: 'long' }), ' ', String(y)), iconButton('back', 'Previous month', () => move(-1)), iconButton('forth', 'Next month', () => move(1))), cal,
       h('div', { class: 'key' }, ...RASAS.map(r => h('span', { title: r.means, style: `--c:${r.c}` }, h('i'), r.name)))),
@@ -366,12 +379,14 @@ const shield = () => native.shield(vault.open && (on ? isSafe(on.id) : place.at 
 
 let look: Look = LOOK, away = 5
 async function settings() {
-  const set = async (l: Partial<Look>) => { look = { ...look, ...l }; wear(look); weave(); await kv.set({ look }); void go(place, true) }
+  const set = async (l: Partial<Look>) => { look = { ...look, ...l }; wear(look); void weave(); await kv.set({ look }); void go(place, true) }
   const group = (title: string, ...k: (Node | null)[]) => h('section', { class: 'group' }, h('h2', {}, title), ...k), made = await vault.made(), can = await native.touchReady(), touch = made && (await vault.touch())
   const seg = <T extends string | number>(label: string, opts: [T, string][], now: T, f: (v: T) => void) => h('div', { class: 'line' }, h('span', {}, label), h('div', { class: 'kinds', role: 'group', 'aria-label': label }, ...opts.map(([v, t]) => h('button', { type: 'button', 'aria-pressed': v === now, onclick: () => f(v) }, t))))
+  const lotus = (label: string, hint: string, now: boolean, f: (v: boolean) => void) => h('label', { class: 'line' }, h('span', {}, label, h('small', {}, hint)), h('input', { type: 'checkbox', class: 'lotus', checked: now, onchange: (e: Event) => { const v = (e.target as HTMLInputElement).checked; setTimeout(() => f(v), 260) } }))
   const act = (label: string, hint: string, button: string, run: () => void) => h('div', { class: 'line' }, h('span', {}, label, h('small', {}, hint)), h('button', { type: 'button', class: 'plain', onclick: run }, button))
-  view.replaceChildren(h('header', { class: 'head' }, h('h1', {}, 'Settings')),
-    group('Look', seg('Day or night', [['auto', 'Match the Mac'], ['light', 'Day'], ['dark', 'Night']], look.night, v => void set({ night: v })), h('div', { class: 'line' }, h('span', {}, 'Drape', h('small', {}, WAYS[look.way].name)), h('div', { class: 'ways' }, ...WAYS.map((w, i) => h('button', { type: 'button', title: w.name, 'aria-label': w.name, 'aria-pressed': i === look.way, style: `background:linear-gradient(135deg, ${w.c[0]} 50%, ${w.c[1]} 50%)`, onclick: () => void set({ way: i }) }))))),
+  view.replaceChildren(h('header', { class: 'head' }, h('h1', {}, 'Settings', h('small', { lang: 'te' }, 'అమరికలు'))),
+    group('Look', seg('Day or night', [['auto', 'Match the Mac'], ['light', 'Day'], ['dark', 'Night']], look.night, v => void set({ night: v })), h('div', { class: 'line' }, h('span', {}, 'Drape', h('small', {}, WAYS[look.way].name)), h('div', { class: 'ways' }, ...WAYS.map((w, i) => h('button', { type: 'button', title: w.name, 'aria-label': w.name, 'aria-pressed': i === look.way, style: `background:linear-gradient(135deg, ${w.c[0]} 50%, ${w.c[1]} 50%)`, onclick: () => void set({ way: i }) })))),
+      lotus('Small animations', 'A block print when you press, borders that weave themselves', look.lively, v => void set({ lively: v })), lotus('Telugu beside English', 'Names of places in the app, in both', look.telugu, v => void set({ telugu: v }))),
     group('Tijori', ...(made ? [
       seg('Lock itself after', [[1, '1 minute'], [5, '5 minutes'], [15, '15 minutes'], [60, '1 hour']], away, v => { away = v; void kv.set({ away }); void go(place, true) }),
       act('Password', 'Your notes stay as they are. Only the lock changes.', 'Change password', async () => { const r = await ask({ title: 'Change password', fields: [{ name: 'old', label: 'Current password', type: 'password' }, { name: 'next', label: 'New password', type: 'password' }, { name: 'again', label: 'New password again', type: 'password' }, { name: 'hint', label: 'New hint, if you want one' }], go: 'Change password' }); if (!r) return; if (r.next.length < 6) return toast('Use at least 6 characters.'); if (r.next !== r.again) return toast('The new passwords don’t match.'); try { await vault.change(r.old, r.next, r.hint.trim() || undefined); toast('Password changed.') } catch (e) { toast((e as Error).message) } }),
@@ -381,26 +396,46 @@ async function settings() {
       act('Safety copies', 'Kalam also keeps the last three full copies by itself.', 'Show them', () => native.showCopies()),
       act('Bring a copy in', 'From another Mac, or from Screen Writer in Chrome. Nothing you have is replaced.', 'Choose a file', () => void choosePdf())),
     group('Chrome', h('p', {}, 'Screen Writer in Chrome writes on any web page. To bring its notebooks and PDFs here, open its library, choose “Save a full copy”, then bring that file in above.')),
-    group('Keys', h('dl', { class: 'keys' }, ...([['⌘N', 'New note'], ['⇧⌘N', 'New notebook'], ['⌘O', 'Open a PDF'], ['⌘J', 'Today’s journal'], ['⌘F', 'Search'], ['⌘L', 'Lock Tijori'], ['⌘W', 'Close this tab'], ['⌃⇥', 'Next tab'], ['⌘\\', 'Hide the side'], ['⌘E', 'Pen in a note'], ['⌃⌥W', 'Write on the screen, from any app']]).flatMap(([k, v]) => [h('dt', {}, h('kbd', {}, k)), h('dd', {}, v)]))))
+    group('Keys', h('dl', { class: 'keys' }, ...([['⌘N', 'New note'], ['⇧⌘N', 'New notebook'], ['⌘O', 'Open a PDF'], ['⌘J', 'Today’s journal'], ['⌘2', 'Calendar'], ['⌘5', 'Culture'], ['⌘F', 'Search'], ['⌘L', 'Lock Tijori'], ['⌘W', 'Close this tab'], ['⌃⇥', 'Next tab'], ['⌘\\', 'Hide the side'], ['⌘E', 'Pen in a note'], ['⌃⌥W', 'Write on the screen, from any app']]).flatMap(([k, v]) => [h('dt', {}, h('kbd', {}, k)), h('dd', {}, v)]))))
 }
 
 /* ---------- moving about ---------- */
 
-async function go(to: Place, keep = false) {
-  place = to
+async function go(to: Place, keep = false, now = false) {
+  const moved = to.at !== place.at
+  place = to; inRoom(to.at)
   if (!keep) { picked.clear(); if (on) show(null) }
   if (to.at !== 'library') query = ''
   const y = view.scrollTop
-  await { library: () => library(keep), journal, tijori, settings }[to.at]()
+  await { library: () => library(keep), calendar: () => almanac(now), journal, tijori, guide: culture, settings }[to.at]()
+  if (moved || !$('ground').firstChild) { $('ground').innerHTML = groundSvg(GROUNDS[to.at]); void weave() }
   if (keep) view.scrollTop = y; else view.scrollTop = 0
   drawSide(); shield()
+}
+const GROUNDS: Record<Room, Ground> = { library: 'vine', calendar: 'muggu', journal: 'bathukamma', tijori: 'thread', guide: 'vine', settings: 'river' }
+async function almanac(now: boolean) {
+  const { calendar } = await import('../calendar/page')
+  await calendar({ view, openDay: d => void openTab(pageFor(dayId(d))), written: async () => new Set((await entries()).map(m => m.day!)), async keep(bytes, title) { const { keepPdf } = await import('../pages/document'), m = await keepPdf(bytes, title, { cover: { cloth: 'gadwal', way: 2 } }); void openTab(pageFor(m.id)) } }, now ? { tab: 'month', day: dayOf() } : undefined)
+}
+async function culture() {
+  const { guide } = await import('../guide/page')
+  await guide({ view, async book(o) { const m: Meta = { id: `book:${crypto.randomUUID().slice(0, 13)}`, kind: 'book', title: o.title, count: 0, updated: Date.now(), paper: o.paper ?? 'ruled', pages: 1, cover: o.cloth ?? { cloth: 'muggu', way: 5 } }; await putMeta(m); void openTab(pageFor(m.id)) } })
 }
 let again = 0
 async function refresh() { clearTimeout(again); again = window.setTimeout(async () => { shelves = (await kv.get<string[]>('shelves')) ?? []; if (!on) await go(place, true); drawSide() }, 60) }
 
-function weave() {
-  const w = WAYS[look.way % WAYS.length].c, t = edgeTile('temple')
-  $('weave').innerHTML = `<svg width="16" height="100%"><defs><pattern id="edge" width="${t.w * 0.4}" height="16" patternUnits="userSpaceOnUse" patternTransform="translate(16 0) rotate(90)"><g transform="scale(.4)">${tileSvg(t, [w[1], w[3], w[2], w[0]])}</g></pattern></defs><rect width="16" height="100%" fill="${w[1]}"/><rect width="16" height="100%" fill="url(#edge)"/></svg>`
+/** Weave the border between the side and the page. A new pattern comes in from the top, a row at a time. */
+async function weave() {
+  // In a document the edge takes that document's own cloth; elsewhere, the room's.
+  if (on && !on.cloth) { const m = isSafe(on.id) ? undefined : await getMeta(on.id), c = m ? coverOf(m) : coverFor(on.id); on.cloth = { border: EDGE_OF[c.cloth], way: c.way }; on.hem = edge(on.cloth.border, WAYS[c.way % WAYS.length].c, 6); drawTabs() }
+  const border = on?.cloth?.border ?? ROOMS[place.at], w = WAYS[(on?.cloth?.way ?? look.way) % WAYS.length].c, e = edge(border, [w[1], w[3], w[2], w[0]], 16, true), key = `${border}|${on?.cloth?.way ?? look.way}`, box = $('weave')
+  dressIn({ border: ROOMS[place.at] })
+  if (box.dataset.key === key) return
+  box.dataset.key = key
+  const next = h('div', { style: `background-image:${e.image};background-size:${e.size}` }), was = [...box.children]
+  box.append(next)
+  const clear = () => was.forEach(x => x.remove())
+  if (was.length && lively()) void next.animate([{ clipPath: 'inset(0 0 100% 0)' }, { clipPath: 'inset(0 0 0 0)' }], { duration: 520, easing: 'steps(60)' }).finished.then(clear); else clear()
 }
 
 function keys(e: KeyboardEvent) {
@@ -408,7 +443,7 @@ function keys(e: KeyboardEvent) {
   if (e.ctrlKey && k === 'tab') { e.preventDefault(); if (tabs.length) { const i = on ? tabs.indexOf(on) : -1; show(tabs[(i + (e.shiftKey ? tabs.length - 1 : 1) + tabs.length) % tabs.length]) } return }
   if (!mod || e.altKey) return
   const does: Record<string, () => void> = {
-    n: () => (e.shiftKey ? bookDialog() : void addNote()), o: () => void choosePdf(), j: () => openTab(pageFor(dayId(dayOf()))), w: () => { if (on) void closeTab(on); else window.close() }, ',': () => void go({ at: 'settings' }), '1': () => void go({ at: 'library' }), '2': () => void go({ at: 'journal' }), '3': () => void go({ at: 'tijori' }), '\\': () => document.body.classList.toggle('bare'),
+    n: () => (e.shiftKey ? bookDialog() : void addNote()), o: () => void choosePdf(), j: () => openTab(pageFor(dayId(dayOf()))), w: () => { if (on) void closeTab(on); else window.close() }, ',': () => void go({ at: 'settings' }), '1': () => void go({ at: 'library' }), '2': () => void go({ at: 'calendar' }), '3': () => void go({ at: 'journal' }), '4': () => void go({ at: 'tijori' }), '5': () => void go({ at: 'guide' }), '\\': () => document.body.classList.toggle('bare'),
     ...(vault.open && { l: () => void lock() }), ...(!on && { f: async () => { if (place.at !== 'library') await go({ at: 'library' }); $('search').focus() } }),
   }
   if (does[k]) { e.preventDefault(); e.stopPropagation(); does[k]() }
@@ -427,7 +462,7 @@ addEventListener('message', e => {
   if (e.origin !== location.origin || !e.data?.kalam) return
   const { kalam: what, arg } = e.data as { kalam: string; arg: never }, t = tabs.find(x => x.frame.contentWindow === e.source)
   if (what === 'open') openTab(arg)
-  else if (what === 'title' && t) { t.title = (arg as { title: string }).title; drawTabs() }
+  else if (what === 'title' && t) { t.title = (arg as { title: string }).title; if (t === on) loom(false); drawTabs() }
   else if (what === 'changed') void refresh()
   else if (what === 'unsaved' && t) { if (arg) unsaved.add(t.id); else unsaved.delete(t.id); native.unsaved(unsaved.size > 0) }
   else if (what === 'gone' && t) void closeTab(t, true).then(refresh)
@@ -450,7 +485,7 @@ async function safety() {
 
 async function main() {
   shelves = (await kv.get<string[]>('shelves')) ?? []; away = (await kv.get<number>('away')) ?? 5
-  look = await dress(); weave()
+  look = await dress(); void weave(); enliven()
   listen(window); addEventListener('dragleave', e => { if (!e.relatedTarget) $('dropping').hidden = true })
   drawTabs(); await go({ at: 'library' })
   setInterval(() => { if (vault.open && Date.now() - stirred > away * 60e3) void lock() }, 5000)
@@ -463,7 +498,7 @@ async function main() {
       const m = await newNote({ title: `Screen, ${new Date().toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}` }), box = boxFor(m.id), src = await box.addFile(new Blob([arg as BlobPart], { type: 'image/png' }))
       await box.save(m, { doc: { type: 'doc', content: [{ type: 'picture', attrs: { src } }, { type: 'paragraph' }] }, items: [] }, m.title)
       openTab(pageFor(m.id))
-    } else if (what === 'do') ({ note: () => void addNote(), book: bookDialog, open: () => void choosePdf(), today: () => openTab(pageFor(dayId(dayOf()))), close: () => { if (on) void closeTab(on) }, library: () => void go({ at: 'library' }), journal: () => void go({ at: 'journal' }), tijori: () => void go({ at: 'tijori' }), settings: () => void go({ at: 'settings' }), lock: () => void lock() } as Record<string, () => void>)[arg as string]?.()
+    } else if (what === 'do') ({ note: () => void addNote(), book: bookDialog, open: () => void choosePdf(), today: () => openTab(pageFor(dayId(dayOf()))), close: () => { if (on) void closeTab(on) }, library: () => void go({ at: 'library' }), calendar: () => void go({ at: 'calendar' }), journal: () => void go({ at: 'journal' }), tijori: () => void go({ at: 'tijori' }), guide: () => void go({ at: 'guide' }), settings: () => void go({ at: 'settings' }), lock: () => void lock() } as Record<string, () => void>)[arg as string]?.()
   })
   const start = new URLSearchParams(location.search).get('open')
   if (start) openTab(start)
@@ -471,6 +506,7 @@ async function main() {
   // Keep what we store from being cleared if the disk runs low.
   void navigator.storage?.persist?.()
   document.body.classList.add('ready')
+  void drawMoon(); setInterval(() => void drawMoon(), 30 * 60e3)
 }
 void main()
 export { coverFor }

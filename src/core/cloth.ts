@@ -3,6 +3,8 @@
  * sharp at any size. The same drawing serves notebook covers (as SVG) and the
  * border tapes and stamps used on pages (on canvas).
  */
+import { blockOf, diamondOf, loops } from './muggu'
+
 export type Ways = readonly [string, string, string, string]
 /** One shape. `f` and `s` pick a colour from the four in use: ground, contrast, deep, light. */
 interface Part { d: string; f?: number; s?: number; w?: number; o?: number }
@@ -40,16 +42,24 @@ const mango = (x: number, y: number, k: number, turn = 0) => shift(MANGO, x, y, 
 
 /* ---------- cloth ---------- */
 
-export type Cloth = 'ikat' | 'temple' | 'kalamkari' | 'ajrakh' | 'bandhani' | 'leheriya' | 'bahi' | 'buti' | 'muggu'
+export type Cloth = 'ikat' | 'temple' | 'kalamkari' | 'ajrakh' | 'bandhani' | 'leheriya' | 'bahi' | 'buti' | 'muggu' | 'pedana' | 'gadwal' | 'narayanpet' | 'mangalagiri' | 'uppada' | 'telia' | 'banjara'
+/** The cloths of the two Telugu states come first. */
 export const CLOTHS: { id: Cloth; name: string; from: string }[] = [
-  { id: 'kalamkari', name: 'Kalamkari', from: 'Pen-drawn vines, Srikalahasti' },
-  { id: 'ikat', name: 'Ikat', from: 'Tie-dyed diamonds, Pochampally' },
+  { id: 'kalamkari', name: 'Srikalahasti kalamkari', from: 'Vines drawn with a bamboo pen, Andhra' },
+  { id: 'pedana', name: 'Pedana kalamkari', from: 'A lattice of carved blocks, near Machilipatnam' },
+  { id: 'ikat', name: 'Pochampally ikat', from: 'Threads tied and dyed before weaving, Telangana' },
+  { id: 'telia', name: 'Telia rumal', from: 'Oil-treated double ikat, Puttapaka' },
+  { id: 'gadwal', name: 'Gadwal', from: 'A cotton body joined to a silk border, Telangana' },
+  { id: 'narayanpet', name: 'Narayanpet', from: 'Checks with a small motif in each, Telangana' },
+  { id: 'mangalagiri', name: 'Mangalagiri', from: 'Crisp cotton with missing checks, Andhra' },
+  { id: 'uppada', name: 'Uppada jamdani', from: 'Flowers woven in by hand, near Kakinada' },
+  { id: 'banjara', name: 'Banjara', from: 'Mirrors and bold stitches of the Lambadi people' },
   { id: 'temple', name: 'Kanchipuram', from: 'Silk with a temple border' },
   { id: 'ajrakh', name: 'Ajrakh', from: 'Block-printed stars, Kutch' },
   { id: 'bandhani', name: 'Bandhani', from: 'Thousands of tied dots, Gujarat' },
   { id: 'leheriya', name: 'Leheriya', from: 'Waves for the monsoon, Rajasthan' },
   { id: 'buti', name: 'Mango buti', from: 'Block-printed mangoes, Sanganer' },
-  { id: 'muggu', name: 'Muggu', from: 'Threshold lines in rice flour' },
+  { id: 'muggu', name: 'Muggu', from: 'One unbroken line round the dots at the doorstep' },
   { id: 'bahi', name: 'Bahi khata', from: 'The red book every shop keeps' },
 ]
 
@@ -142,6 +152,49 @@ const TILES: Record<Cloth, () => Tile> = {
     parts.push({ d: across, s: 3, w: 1.7 }, { d: down, s: 3, w: 1.7 }, { d: [[13, 13], [39, 13], [13, 39], [39, 39]].map(([x, y]) => dot(x, y, 2.1)).join(''), f: 1 })
     return { w, h, parts }
   },
+  pedana: () => {
+    const w = 96, h = 112, parts: Part[] = []
+    // An ogee net of leaves, with a flower in every opening, as printed for the Persian trade.
+    const net = (x: number, y: number) => `M${x} ${y - 56}C${x + 6} ${y - 34} ${x + 48} ${y - 26} ${x + 48} ${y}C${x + 48} ${y + 26} ${x + 6} ${y + 34} ${x} ${y + 56}C${x - 6} ${y + 34} ${x - 48} ${y + 26} ${x - 48} ${y}C${x - 48} ${y - 26} ${x - 6} ${y - 34} ${x} ${y - 56}`
+    parts.push({ d: net(48, 56), s: 2, w: 5 }, { d: net(48, 56), s: 3, w: 1.4 })
+    for (const [x, y] of [[48, 56], [0, 0], [96, 0], [0, 112], [96, 112]]) parts.push({ d: ring(x, y, 12, 9, 15, 5, 0, 0.6, 0.7), f: 1, s: 2, w: 1.2 }, { d: ring(x, y, 12, 9, 7, 2.2, 0, 0.6, 0.4), f: 3 }, { d: dot(x, y, 8), f: 2, s: 3, w: 1 }, { d: ring(x, y, 6, 1.5, 5, 1.7), f: 3 })
+    for (const [x, y, a] of [[48, 22, -1.57], [48, 90, 1.57], [0, 56, 3.14], [96, 56, 0], [22, 38, 3.9], [74, 38, -0.76], [22, 74, 2.36], [74, 74, 0.78]]) parts.push({ d: petal(x, y, 12, 4.4, a, 0.5) + petal(x, y, 10, 3, a + 0.9, 0.5) + petal(x, y, 10, 3, a - 0.9, 0.5), f: 3, s: 2, w: 0.8 })
+    return { w, h, parts }
+  },
+  gadwal: () => ({ w: 56, h: 56, parts: [
+    { d: 'M0 .8H56M0 28.8H56M.8 0V56M28.8 0V56', s: 3, w: 0.9, o: 0.5 }, { d: 'M0 3H56M0 31H56M3 0V56M31 0V56', s: 1, w: 0.7, o: 0.5 },
+    { d: diamond(16, 16, 6, 7) + diamond(44, 44, 6, 7), f: 1 }, { d: diamond(16, 16, 3, 3.6) + diamond(44, 44, 3, 3.6), f: 2 }, { d: petal(16, 9, 5, 1.6, -Math.PI / 2) + petal(44, 37, 5, 1.6, -Math.PI / 2) + beads(16, 16, 2, 8.6, 1.1) + beads(44, 44, 2, 8.6, 1.1), f: 1 },
+  ] }),
+  narayanpet: () => ({ w: 48, h: 48, parts: [
+    { d: box(0, 0, 10, 48) + box(0, 0, 48, 10), f: 2, o: 0.55 }, { d: box(0, 0, 10, 10), f: 1, o: 0.8 }, { d: 'M12.5 0V48M45.5 0V48M0 12.5H48M0 45.5H48', s: 1, w: 1, o: 0.85 },
+    { d: ring(29, 29, 4, 1.6, 6.4, 2.4, Math.PI / 4), f: 1 }, { d: dot(29, 29, 1.7), f: 3 }, { d: 'M2 2l6 6M8 2l-6 6', s: 3, w: 0.9, o: 0.7 },
+  ] }),
+  mangalagiri: () => ({ w: 60, h: 60, parts: [
+    { d: 'M6 0V60M10 0V60M36 0V60M40 0V60', s: 3, w: 1, o: 0.6 }, { d: 'M0 6H23M0 10H23M46 6H60M46 10H60M16 36H53M16 40H53', s: 3, w: 1, o: 0.6 }, { d: box(6, 6, 4, 4) + box(36, 36, 4, 4), f: 1 }, { d: box(36, 6, 4, 4) + box(6, 36, 4, 4), f: 1, o: 0.35 },
+  ] }),
+  uppada: () => {
+    const w = 84, h = 96, parts: Part[] = []
+    for (const [x, y, k] of [[22, 26, 1], [64, 74, -1]]) parts.push({ d: `M${x} ${y + 24}C${x - 4 * k} ${y + 14} ${x + 3 * k} ${y + 8} ${x} ${y}`, s: 1, w: 1.5 }, { d: petal(x - k, y + 16, 13, 3.6, k > 0 ? 3.7 : -0.56, 0.5) + petal(x + k, y + 12, 13, 3.6, k > 0 ? -0.56 : 3.7, 0.5), f: 1 },
+      { d: ring(x, y - 4, 7, 2.4, 10.5, 4, -1.57, 0.62, 0.7), f: 3 }, { d: dot(x, y - 4, 2.6), f: 1 })
+    parts.push({ d: ring(64, 24, 5, 1.2, 4.6, 1.9) + ring(22, 74, 5, 1.2, 4.6, 1.9), f: 1, o: 0.9 })
+    return { w, h, parts }
+  },
+  telia: () => {
+    const w = 80, h = 80, parts: Part[] = [{ d: box(0, 0, 80, 5) + box(0, 0, 5, 80), f: 2 }, { d: box(0, 5, 80, 1.6) + box(5, 0, 1.6, 80), f: 3 }]
+    // Tied in the warp and the weft both, so every edge is stepped.
+    const steps = (cx: number, cy: number, R: number, s: number) => { let d = ''; for (let y = -R; y < R; y += s) { const r = Math.floor((R - Math.abs(y + s / 2)) / s) * s + s; d += box(cx - r, cy + y, r * 2, s + 0.2) } return d }
+    parts.push({ d: steps(43, 43, 28, 4), f: 3 }, { d: steps(43, 43, 22, 4), f: 2 }, { d: steps(43, 43, 14, 3.5), f: 1 }, { d: steps(43, 43, 6, 3), f: 3 })
+    for (const [x, y] of [[15, 15], [71, 15], [15, 71], [71, 71]]) parts.push({ d: steps(x, y, 6, 3), f: 1 }, { d: steps(x, y, 3, 1.5), f: 3 })
+    return { w, h, parts }
+  },
+  banjara: () => {
+    const w = 72, h = 72, parts: Part[] = []
+    parts.push({ d: box(2, 2, 68, 68), s: 1, w: 2.4 }, { d: box(6, 6, 60, 60), s: 3, w: 1.2 })
+    for (let i = 0; i < 6; i++) parts.push({ d: poly([8 + i * 9.4, 8], [17.4 + i * 9.4, 8], [12.7 + i * 9.4, 16]) + poly([8 + i * 9.4, 64], [17.4 + i * 9.4, 64], [12.7 + i * 9.4, 56]), f: i % 2 ? 1 : 3 })
+    parts.push({ d: diamond(36, 36, 17), f: 2, s: 3, w: 1.4 }, { d: diamond(36, 36, 11.5), f: 1 }, { d: dot(36, 36, 6), f: 3, s: 2, w: 1.6 }, { d: 'M32.6 38L38 32.6', s: 0, w: 1.4, o: 0.5 },
+      { d: [[14, 36], [58, 36]].map(([x, y]) => dot(x, y, 4.4)).join(''), f: 3, s: 1, w: 2 }, { d: beads(36, 36, 4, 21, 1.6, Math.PI / 4), f: 3 })
+    return { w, h, parts }
+  },
   bahi: () => ({ w: 40, h: 40, parts: [
     { d: 'M0 0L40 40M40 0L0 40', s: 2, w: 3.2, o: 0.35 },
     { d: [4, 14, 24, 34].map(v => `M${v} ${v}l5 5M${40 - v} ${v}l-5 5`).join(''), s: 3, w: 1.5 },
@@ -149,8 +202,9 @@ const TILES: Record<Cloth, () => Tile> = {
 }
 /* ---------- borders ---------- */
 
-export type Border = 'temple' | 'toran' | 'ikat' | 'leheriya' | 'rudraksha' | 'mango'
+export type Border = 'temple' | 'toran' | 'ikat' | 'leheriya' | 'rudraksha' | 'mango' | 'kumbam' | 'nizam' | 'muggu' | 'banti' | 'hamsa' | 'jalari'
 export const BORDERS: { id: Border; name: string }[] = [
+  { id: 'kumbam', name: 'Gadwal kumbam' }, { id: 'nizam', name: 'Mangalagiri nizam' }, { id: 'muggu', name: 'Muggu' }, { id: 'banti', name: 'Marigolds' }, { id: 'hamsa', name: 'Swans' }, { id: 'jalari', name: 'Bells' },
   { id: 'temple', name: 'Temple' }, { id: 'toran', name: 'Mango-leaf toran' }, { id: 'mango', name: 'Mangoes' },
   { id: 'rudraksha', name: 'Rudraksha' }, { id: 'ikat', name: 'Ikat' }, { id: 'leheriya', name: 'Leheriya' },
 ]
@@ -178,7 +232,64 @@ const EDGES: Record<Border, () => Tile> = {
     { d: box(0, 1.5, 34, 1.6) + box(0, 36.9, 34, 1.6), f: 3 }, { d: mango(17, 20, 0.29, 0.2), f: 1, s: 3, w: 1 }, { d: mango(17, 21.5, 0.16, 0.2), f: 2 }, { d: dot(16.4, 24, 1.6), f: 3 },
     { d: beads(0, 20, 5, 3, 1) + beads(34, 20, 5, 3, 1), f: 3 },
   ] }),
+  // The tall spires woven where a Gadwal's silk border meets its cotton body, with a small one between.
+  kumbam: () => ({ w: 32, h: 40, parts: [
+    { d: box(0, 33, 32, 7), f: 1 }, { d: poly([2, 33], [16, 3], [30, 33]), f: 1 }, { d: [28, 23, 18, 13].map((y, i) => `M${n(16 - 11.2 + i * 2.35)} ${y}H${n(16 + 11.2 - i * 2.35)}`).join(''), s: 2, w: 1.2 }, { d: poly([-7, 33], [0, 20], [7, 33]) + poly([25, 33], [32, 20], [39, 33]), f: 1 },
+    { d: diamond(16, 29.6, 2, 2.6) + diamond(0, 28.6, 1.7, 2.6) + diamond(32, 28.6, 1.7, 2.6), f: 3 }, { d: 'M0 35.2H32', s: 3, w: 0.9 }, { d: [4, 12, 20, 28].map(x => dot(x, 37.8, 1)).join(''), f: 2 }, { d: box(0, 0, 32, 1.4), f: 1, o: 0.7 },
+  ] }),
+  // A plain zari band with the tiniest of temples along both edges.
+  nizam: () => ({ w: 10, h: 40, parts: [
+    { d: box(0, 13, 10, 14), f: 1 }, { d: poly([0, 13], [5, 6], [10, 13]) + poly([0, 27], [5, 34], [10, 27]), f: 1 }, { d: box(0, 15.4, 10, 1.1) + box(0, 23.5, 10, 1.1), f: 3 }, { d: diamond(5, 20, 2.2, 2.6), f: 2 }, { d: box(0, 1.5, 10, 1.2) + box(0, 37.3, 10, 1.2), f: 3, o: 0.8 },
+  ] }),
+  muggu: () => ({ w: 20, h: 40, parts: [
+    { d: 'M0 10C7 10 13 30 20 30M0 30C7 30 13 10 20 10', s: 3, w: 1.7 }, { d: dot(0, 20, 2.3) + dot(20, 20, 2.3), f: 1 }, { d: dot(10, 6, 1.4) + dot(10, 34, 1.4), f: 1 }, { d: box(0, 0.8, 20, 1.2) + box(0, 38, 20, 1.2), f: 3, o: 0.75 },
+  ] }),
+  banti: () => ({ w: 40, h: 40, parts: [
+    { d: petal(10, 20, 13, 4.6, -2.3, 0.5) + petal(10, 20, 13, 4.6, 2.3, 0.5) + petal(30, 20, 13, 4.6, -0.84, 0.5) + petal(30, 20, 13, 4.6, 0.84, 0.5), f: 2 }, { d: 'M0 20H40', s: 2, w: 1.8 },
+    { d: ring(20, 20, 14, 8.6, 5.6, 2.9, 0, 0.7, 1.2), f: 1 }, { d: ring(20, 20, 10, 4.4, 5.2, 2.4, 0.2, 0.7, 1.2), f: 3 }, { d: ring(20, 20, 6, 1.4, 3.6, 1.6, 0, 0.7, 1.2) + dot(20, 20, 1.6), f: 1 },
+    { d: ring(0, 20, 8, 2, 4.2, 1.8) + ring(40, 20, 8, 2, 4.2, 1.8), f: 1 }, { d: box(0, 1, 40, 1.4) + box(0, 37.6, 40, 1.4), f: 1 },
+  ] }),
+  hamsa: () => ({ w: 40, h: 40, parts: [
+    { d: box(0, 1, 40, 1.8) + box(0, 37, 40, 1.8), f: 1 }, { d: 'M8 24C8 31 16 33 24 32C32 31 37 26 38 19C33 22 28 22 24 21C20 20 17 20 16 17C15 13 19 11 18 8C17 5 12 5 11 8L6 9.5L11 11C10 15 8 19 8 24Z', f: 1 },
+    { d: petal(20, 26, 15, 3.6, -0.5, 0.45), f: 3 }, { d: petal(20, 27.5, 10, 1.8, -0.35, 0.45), f: 2 }, { d: dot(13.6, 8.6, 1), f: 2 }, { d: 'M17 33V36M23 33V36', s: 3, w: 1.1 }, { d: beads(2, 20, 4, 2.6, 0.9), f: 3 },
+  ] }),
+  // Small bells on a cord, for the foot of a cloth.
+  jalari: () => ({ w: 16, h: 40, parts: [
+    { d: box(0, 0, 16, 5), f: 1 }, { d: [4, 12].map(x => dot(x, 2.5, 1)).join(''), f: 3 }, { d: 'M8 5V12', s: 3, w: 1.1 }, { d: 'M8 11C4 13 4 20 2.6 23H13.4C12 20 12 13 8 11Z', f: 1 }, { d: box(2.4, 21.4, 11.2, 1.2), f: 3 }, { d: dot(8, 25.4, 1.9), f: 3 }, { d: 'M0 5C2 9 -1 11 0 14M16 5C14 9 17 11 16 14', s: 3, w: 0.9, o: 0.7 }, { d: dot(0, 15.6, 1.5) + dot(16, 15.6, 1.5), f: 1 },
+  ] }),
 }
+
+/* ---------- drawings for open spaces ---------- */
+
+export type Ground = 'vine' | 'muggu' | 'bathukamma' | 'river' | 'thread'
+const grounds = new Map<Ground, string>()
+/** A large line drawing in one colour, for the quiet parts of a page. It takes the colour of the text around it. */
+export function groundSvg(g: Ground): string {
+  let s = grounds.get(g)
+  if (s) return s
+  const line = (d: string, w = 1.5) => `<path d="${d}" stroke-width="${w}"/>`, full = (d: string) => `<path d="${d}" fill="currentColor" stroke="none"/>`
+  let body = ''
+  if (g === 'muggu') { body = loops(diamondOf(9), 64).map(d => line(d, 2)).join('') + full(diamondOf(9).map(([x, y]) => dot(x * 64, y * 64, 4)).join('')); body = `<g transform="translate(300 300)">${body}</g>` }
+  else if (g === 'bathukamma') {
+    // Seen from above, as the singers circle it: ring on ring of flowers.
+    for (const [r, c, l, w] of [[34, 10, 26, 11], [74, 18, 26, 11], [114, 27, 26, 11], [154, 36, 26, 11], [194, 45, 26, 11], [234, 54, 26, 11]]) body += line(ring(300, 300, c, r, l, w, r / 50, 0.65, 0.8), 1.4) + full(beads(300, 300, c, r - 5, 1.7, r / 50 + Math.PI / c))
+    body += line(ring(300, 300, 8, 6, 20, 8), 1.5) + full(dot(300, 300, 4))
+  } else if (g === 'river') for (let y = 0; y < 13; y++) { let d = `M-20 ${y * 48 + 20}`; for (let x = 0; x < 11; x++) d += `q15 ${-18 - (y % 3) * 4} 30 0t30 0`; body += line(d, 1.4) + (y % 2 ? line(`M${80 + ((y * 137) % 380)} ${y * 48 - 6}c14-10 34-10 46 0c-12 10-32 10-46 0zm46 0l12-8v16z`, 1.4) : '') }
+  else if (g === 'thread') { const t = clothTile('telia'); body = `<defs><pattern id="gth" width="80" height="80" patternUnits="userSpaceOnUse">${t.parts.map(p => line(p.d, 0.8)).join('')}</pattern></defs><rect width="600" height="600" fill="url(#gth)" stroke="none"/>` }
+  else {
+    // A creeper, as kalamkari artists fill the ground behind a figure: one long stem that keeps curling back.
+    const stem = 'M600 600C560 470 470 470 420 520C360 580 440 640 470 580C500 520 400 420 300 430C190 440 170 560 260 570C330 575 320 480 260 490M300 430C360 330 480 360 500 260C515 170 400 140 370 215C350 280 440 300 440 240M500 260C560 180 520 60 420 40C340 26 300 100 350 130C390 150 410 100 380 90M300 430C200 400 210 280 130 270C50 262 40 370 110 370C160 368 150 310 115 320'
+    body = line(stem, 3)
+    const bloom = (x: number, y: number, k: number, t: number) => line(ring(x, y, 9, 9 * k, 27 * k, 11 * k, t, 0.62, 0.8), 1.6) + line(ring(x, y, 9, 8 * k, 13 * k, 4 * k, t), 1) + line(dot(x, y, 8 * k), 1.5) + full(beads(x, y, 6, 4 * k, 1.3 * k))
+    const leaf = (x: number, y: number, l: number, a: number) => line(petal(x, y, l, l * 0.3, a, 0.5), 1.5) + line(`M${n(x)} ${n(y)}L${polar(x, y, l * 0.86, a)}`, 0.9)
+    body += bloom(262, 492, 1.15, 0) + bloom(440, 238, 1.1, 0.3) + bloom(382, 92, 0.95, 0.1) + bloom(116, 322, 1.05, 0.2) + bloom(470, 578, 0.9, 0)
+    for (const [x, y, l, a] of [[592, 566, 54, -2.4], [560, 506, 46, -0.5], [520, 480, 50, -2.2], [372, 462, 48, -1.1], [340, 438, 46, 1.2], [235, 452, 50, 3.6], [186, 510, 44, 2.7], [214, 560, 42, 1.8], [340, 370, 50, -2.6], [420, 336, 46, 0.7], [478, 312, 44, 0.2], [506, 214, 50, -0.4], [420, 158, 40, -2.2], [536, 120, 48, 0.1], [488, 62, 46, -0.9], [330, 66, 42, 3.5], [252, 372, 48, 0.3], [212, 330, 44, 2.8], [168, 284, 42, -1.3], [72, 292, 44, 3.7], [60, 350, 42, 2.5]]) body += leaf(x, y, l, a)
+  }
+  s = `<svg viewBox="0 0 600 600" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`
+  grounds.set(g, s)
+  return s
+}
+export { blockOf, diamondOf, dot as dotPath, loops, petal as petalPath, ring as ringPath, star as starPath, beads as beadsPath }
 
 export const WAYS: { name: string; c: Ways }[] = [
   { name: 'Rani and mango', c: ['#b0135a', '#f4a621', '#5c0b33', '#ffe7b0'] },
@@ -273,12 +384,12 @@ export function coverFor(seed: string): Cover {
   for (const c of seed) v = (v * 31 + c.codePointAt(0)!) >>> 0
   return { cloth: CLOTHS[v % CLOTHS.length].id, way: (v >>> 8) % WAYS.length }
 }
-const EDGE_OF: Record<Cloth, Border> = { ikat: 'ikat', temple: 'temple', kalamkari: 'temple', ajrakh: 'rudraksha', bandhani: 'rudraksha', leheriya: 'leheriya', bahi: 'rudraksha', buti: 'mango', muggu: 'temple' }
+export const EDGE_OF: Record<Cloth, Border> = { ikat: 'ikat', temple: 'temple', kalamkari: 'temple', ajrakh: 'rudraksha', bandhani: 'rudraksha', leheriya: 'leheriya', bahi: 'rudraksha', buti: 'mango', muggu: 'muggu', pedana: 'mango', gadwal: 'kumbam', narayanpet: 'temple', mangalagiri: 'nizam', uppada: 'hamsa', telia: 'ikat', banjara: 'rudraksha' }
 
 let uid = 0
 /** A bound book: cloth, a woven border down the open side, and a stitched spine. */
 export function coverSvg({ cloth, way }: Cover, w = 300, h = 400): string {
-  const c = WAYS[way % WAYS.length].c, t = clothTile(cloth), e = edgeTile(EDGE_OF[cloth]), id = `k${++uid}`, spine = 20, edge = cloth === 'bahi' ? 0 : 40
+  const c = WAYS[way % WAYS.length].c, t = clothTile(cloth), e = edgeTile(EDGE_OF[cloth] ?? 'temple'), id = `k${++uid}`, spine = 20, edge = cloth === 'bahi' ? 0 : 40
   // The border is woven in the contrast colour, as on a sari.
   const flip: Ways = [c[1], c[0], c[2], c[3]], ground = cloth === 'temple' ? c[0] : c[0]
   let stitch = ''
