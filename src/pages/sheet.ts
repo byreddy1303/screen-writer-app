@@ -93,8 +93,12 @@ async function find(q: URLSearchParams): Promise<Meta> {
 
 const beside = $('beside'), stack = beside.firstElementChild as HTMLElement
 let desk: Desk | null = null, bar: DeskBar | null = null, opening: Promise<Desk> | null = null
-/** How much of the window the notes take, how much bigger than usual they are shown, and whether they have it to themselves. */
-let part = 0.5, mag = 1, alone = false
+/**
+ * How much of the window the notes take, how large they are shown (1 is a
+ * blank one as wide as the pane), whether each slide's notes choose that for
+ * themselves, and whether the notes have the window to themselves.
+ */
+let part = 0.5, mag = 1, auto = true, alone = false
 const paired = () => document.body.classList.contains('pair')
 /** What lies on the desk itself. With notes open beside it, their slides are over there instead. */
 const laid = () => (paired() ? doc.slides() : doc.order)
@@ -125,7 +129,8 @@ const notes = () => (opening ??= Promise.all([import('../notes/desk'), import('.
     zoom(k) {
       const key = desk!.target(), p = doc.page(key), was = zoomOf(key)
       if (!paired()) { if (k === 'fit' || k === 'all') { custom = false; refit() } else { custom = true; setZoom(zoom * k) } return }
-      if (k === 'fit') mag = 1
+      auto = k === 'fit' || k === 'all'
+      if (k === 'fit') mag = p.own.w / p.w
       else if (k === 'all') { const z = Math.min((wide() - 44) / p.w, (innerHeight - beside.getBoundingClientRect().top - 78) / p.h); mag = z / ((wide() - 44) / p.own.w) } else mag = Math.max(0.15, Math.min(6, mag * k))
       zoomPane(was)
       if (k === 'all' || k === 'fit') elOf(key).scrollIntoView({ block: 'start', inline: 'center', behavior: 'instant' })
@@ -168,11 +173,12 @@ function fitPair() {
 /** Put the white slides of the page being read in the pane beside it. */
 function sync() {
   if (!paired() || !desk) return
-  const slide = doc.slideOf(doc.order[now]), want = desk.notesOf(slide), d = desk
+  const slide = doc.slideOf(doc.order[now]), want = desk.notesOf(slide), d = desk, fresh: string[] = []
   for (const leaf of [...stack.querySelectorAll<HTMLElement>('.leaf')]) if (!want.includes(leaf.dataset.key!)) { const k = leaf.dataset.key!; hide(doc.page(k)); elOf(k).remove(); leaf.remove() }
   want.forEach((k, i) => {
     let leaf = stack.querySelector<HTMLElement>(`.leaf[data-key="${k}"]`)
     if (!leaf) {
+      fresh.push(k)
       const small = iconButton('small', 'Shrink this note slide to a strip', () => shrinkPages([k])), more = iconButton('more', 'More', e => menu(e.currentTarget as HTMLElement, noteMenu(k)))
       leaf = h('div', { class: 'leaf', 'data-key': k }, h('div', { class: 'cap' }, h('span'), small, more), elOf(k))
     }
@@ -182,6 +188,8 @@ function sync() {
     b.title = shut ? 'Open this note slide' : 'Shrink this note slide to a strip'; b.setAttribute('aria-label', b.title); b.innerHTML = I[shut ? 'big' : 'small']
     size(doc.page(k)); if (shut) hide(doc.page(k)); else void show(doc.page(k))
   })
+  // Come to another slide, notes that have spread sideways are all shown at once, as far as they can still be read.
+  if (auto && fresh.length) { mag = Math.max(0.6, Math.min(1, ...want.filter(k => !strip(k)).map(k => { const p = doc.page(k); return p.own.w / p.w }))); for (const k of want) size(doc.page(k)) }
   let end = stack.querySelector<HTMLElement>(':scope > .another')
   if (!end) end = h('button', { type: 'button', class: 'another', html: I.plus, onclick: () => { const k = d.addSlide(); elOf(k).scrollIntoView({ block: 'nearest', behavior: 'smooth' }) } }, 'Another note slide')
   stack.append(end); bar?.pins(); bar?.look()
@@ -790,7 +798,7 @@ async function main() {
     if (!e.ctrlKey) return
     e.preventDefault()
     const k = Math.exp(-Math.max(-60, Math.min(60, e.deltaY)) * 0.01), t = document.elementsFromPoint(e.clientX, e.clientY)
-    if (paired() && t.some(x => x === beside)) { const was = zoomOf(desk!.target()); mag = Math.max(0.15, Math.min(6, mag * k)); zoomPane(was, { x: e.clientX, y: e.clientY }) } else if (t.some(x => x === stage || x.classList.contains('sheet'))) { custom = true; setZoom(zoom * k, { x: e.clientX, y: e.clientY }) }
+    if (paired() && t.some(x => x === beside)) { const was = zoomOf(desk!.target()); auto = false; mag = Math.max(0.15, Math.min(6, mag * k)); zoomPane(was, { x: e.clientX, y: e.clientY }) } else if (t.some(x => x === stage || x.classList.contains('sheet'))) { custom = true; setZoom(zoom * k, { x: e.clientX, y: e.clientY }) }
   }, { passive: false })
   // The edge between the page and its notes can be dragged, and a double press puts it back in the middle.
   const split = $('split')

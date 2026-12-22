@@ -38,6 +38,9 @@ export class DeskBar {
     this.d.menuFor = (key, id, line, at) => (id ? this.cardMenu(key, id) : line ? this.lineMenu() : this.boardMenu(key, at))
     this.d.onkey = e => { if (e.key === ' ' && this.d.chosen.length === 1) { this.large(this.d.at!, this.d.chosen[0].id); return true } if (e.key.toLowerCase() === 'l' && !e.metaKey && !e.ctrlKey && !e.altKey) { this.d.tidy(); return true } return false }
     addEventListener('scroll', () => this.place(), { capture: true, passive: true }); addEventListener('resize', () => this.place())
+    // While the keys are doing the work, the bar would only cover the note above. The mouse brings it back.
+    addEventListener('keydown', e => { if (!/^(Shift|Meta|Control|Alt)$/.test(e.key)) this.card.classList.add('hushed') }, true)
+    addEventListener('pointermove', e => { if (e.movementX || e.movementY || e.pointerType !== 'mouse') this.card.classList.remove('hushed') }, { capture: true, passive: true })
     // Pointing at a note shows which part of the slide it is about, and the other way round.
     document.addEventListener('pointerover', e => { const t = e.target as Element, id = t.closest?.<HTMLElement>('.card')?.dataset.card ?? t.closest?.<HTMLElement>('[data-pin]')?.dataset.pin?.split(' ')[0] ?? null; if (id !== this.lit) { this.lit = id; this.threads() } })
   }

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { ACROSS, addCard, APART, arrange, boxOf, branch, CARD, cardOf, copyIn, copyOut, EDGE, EMPTY, folded, freshSize, hang, join, lineOf, makeWay, meets, pinsOf, placeFor, remove, sheetFor, SLIDE, treeOf, turned, amend, type Board, type Size, type Way, sizeIn, stretch, tie, untie } from '../../src/notes/graph.ts'
+import { ACROSS, addCard, APART, arrange, boxOf, branch, CARD, cardOf, clearOf, copyIn, copyOut, EDGE, EMPTY, folded, freshSize, hang, join, lineOf, makeWay, meets, opened, pinsOf, placeFor, remove, roomFor, settled, sheetFor, shift, shrunk, SLIDE, treeOf, turned, amend, type Board, type Size, type Way, sizeIn, stretch, tie, untie } from '../../src/notes/graph.ts'
 
 const base: Size = freshSize({ w: 960, h: 540 })
 /** Cards of many heights, some with others hanging from them. */
@@ -160,4 +160,29 @@ test('a line drawn to a loose card brings it into the branch; to a settled one i
   const back = tie(t, z, a); assert.equal(back.links.length, 3, 'joining them the other way round adds nothing')
   const line = t.links.find(l => l.a === a && l.b === z)!, cut = untie(t, line.id)
   assert.equal(treeOf(cut).parent.get(z), SLIDE, 'cut loose, it hangs from the slide again')
+})
+
+test('a shrunken graph opens as it was, with what was moved or added meanwhile', () => {
+  const { b, size } = some(9), full = { ...b, cards: b.cards.map(c => ({ ...c, h: size(c.id).h })) }, open = arrange(full, sizeIn(full), base), small = shrunk(open, base)
+  assert.ok(small.cards.every(c => c.min && c.h === 40)); assert.ok(sheetFor(small, sizeIn(small), base).h <= sheetFor(open, sizeIn(open), base).h)
+  const places = (x: Board) => x.cards.map(c => [c.id, c.x, c.y, c.h])
+  assert.deepEqual(places(opened(small).board), places(open)); assert.deepEqual(opened(small).lost, []); assert.ok(opened(small).board.cards.every(c => !('was' in c) && !('min' in c)))
+  // One dragged while small is as far from where it was when it is large.
+  const id = open.cards[3].id, moved = opened(shift(small, new Set([id]), 40, -25)).board, was = cardOf(open, id)!, now = cardOf(moved, id)!
+  assert.deepEqual([now.x - was.x, now.y - was.y], [40, -25])
+  // Shrinking twice doesn't forget.
+  assert.deepEqual(places(opened(shrunk(small, base)).board), places(open))
+  // A new one has no place to go back to, so it finds room beside what it hangs from.
+  const made = addCard(small, { x: small.cards[2].x, y: small.cards[2].y, h: 120 }, { id: open.cards[2].id }), back = opened(made.board)
+  assert.deepEqual(back.lost, [made.card.id])
+  const roomy = roomFor(back.board, back.lost, sizeIn(back.board), base), me = boxOf(cardOf(roomy, made.card.id)!, sizeIn(roomy))
+  for (const c of roomy.cards) if (c.id !== made.card.id) assert.ok(!meets(me, boxOf(c, sizeIn(roomy))), 'clear of the others')
+  assert.deepEqual(places(roomy).filter(x => x[0] !== made.card.id), places(open), 'which stay where they are')
+  assert.equal(opened(settled(small)).lost.length, 9, 'arranged while small, none has a place to go back to')
+})
+
+test('nothing is put down on top of a note', () => {
+  const { b, size } = some(12), open = arrange(b, size, base), boxes = open.cards.map(c => boxOf(c, size)), s = { w: CARD, h: 90 }
+  for (const o of boxes) { const p = clearOf(open, size, { x: o.x + 10, y: o.y + 10 }, s); for (const z of boxes) assert.ok(!meets({ ...p, ...s }, z)) }
+  assert.deepEqual(clearOf(open, size, { x: 5000, y: 40 }, s), { x: 5000, y: 40 }, 'where there is room, it stays')
 })

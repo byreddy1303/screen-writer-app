@@ -12,7 +12,7 @@ import { isNotes, pathOf, type Doc } from '../pages/document'
 import { files, kv } from '../platform/kv'
 import { wordsKey, type Meta } from '../platform/library'
 import { draw } from './diagram'
-import { ACROSS, addCard, amend, amendLink, APART, arrange, branch, CARD, cardOf, copyIn, copyOut, EDGE, EMPTY, freshSize, hang, HUES, MARKS, newId, pinsOf, placeFor, remove, sheetFor, sizeIn, SLIDE, stretch, tie, treeOf, untie, type Board, type Card, type Link, type Look, type MarkKind, type More, type Spot, type Way } from './graph'
+import { ACROSS, addCard, amend, amendLink, APART, arrange, branch, CARD, cardOf, clearOf, copyIn, copyOut, EDGE, EMPTY, freshSize, hang, HUES, MARKS, newId, opened, pinsOf, placeFor, remove, roomFor, settled, sheetFor, shift, shrunk, SLIDE, stretch, tie, treeOf, untie, type Board, type Card, type Link, type Look, type MarkKind, type More, type Spot, type Way } from './graph'
 import { blank, titleOf, wordsOf } from './keep'
 import { read, sectionCount, sections, type Section } from './paste'
 import { hueOf, NoteSlide, type Hand } from './slide'
@@ -74,7 +74,8 @@ export class Desk implements Hand {
 
   constructor(readonly r: Reader) {
     this.typing = new Typing({ own: r.meta.id, addFile: this.addFile, way: () => 0, busy: () => !this.editing, pages: () => r.doc.slides().map((k, i) => ({ page: k, label: `${this.word} ${i + 1}` })) })
-    addEventListener('keydown', this.key)
+    // Ahead of the page's own keys: with a note picked, arrows move between notes rather than slides.
+    addEventListener('keydown', this.key, true)
     addEventListener('pointermove', e => { this.pointer = { clientX: e.clientX, clientY: e.clientY } }, { passive: true })
     // A press anywhere else ends the writing, except on what helps with it.
     addEventListener('pointerdown', e => {
@@ -117,7 +118,7 @@ export class Desk implements Hand {
 
   mount(key: string, el: HTMLElement) {
     if (this.slides.has(key)) return this.fit(key)
-    const s = new NoteSlide(key, el, this)
+    const s = new NoteSlide(key, el, this); el.classList.toggle('listed', this.list)
     this.slides.set(key, s); this.fit(key)
     s.board.addEventListener('dragstart', e => { if (!this.editing || !this.view(this.editing)?.el.contains(e.target as Node)) e.preventDefault() })
     el.addEventListener('dblclick', this.double); el.addEventListener('contextmenu', this.context); el.addEventListener('change', this.ticked, true)
@@ -366,7 +367,7 @@ export class Desk implements Hand {
     let b = before
     const size = (id: string) => (cardOf(before, id) && s ? s.size(id) : { w: cardOf(b, id)?.w ?? CARD, h: cardOf(b, id)?.h ?? 120 })
     for (const doc of docs) {
-      const w = await widthFor(doc, this.picture), box = { w, h: 120 }, up = o.from ?? SLIDE, p = o.at && !ids.length ? o.at : placeFor(b, size, this.base(key), up, box)
+      const w = await widthFor(doc, this.picture), box = { w, h: 120 }, up = o.from ?? SLIDE, p = o.at && !ids.length ? clearOf(b, size, o.at, box) : placeFor(b, size, this.base(key), up, box)
       const made = addCard(b, { ...p, w, doc, mark: o.mark, h: 60 }, { id: up, spot: ids.length ? undefined : o.spot })
       b = made.board; ids.push(made.card.id)
     }
@@ -419,7 +420,7 @@ export class Desk implements Hand {
   private pasteCards(c: Copied, key: string, at?: { x: number; y: number }) {
     const fresh = copyOut(c.board, c.board.cards.map(x => x.id)), b = this.boardOf(key), s = this.slides.get(key), left = Math.min(...fresh.cards.map(x => x.x)), top = Math.min(...fresh.cards.map(x => x.y))
     const size = s?.size ?? (() => ({ w: CARD, h: 60 })), w = Math.max(...fresh.cards.map(x => x.x + x.w)) - left, tall = Math.max(...fresh.cards.map(x => x.y + (x.h ?? 60))) - top
-    const p = at ?? placeFor(b, size, this.base(key), SLIDE, { w, h: tall }), by = { x: Math.round(p.x - left), y: Math.round(p.y - top) }
+    const p = at ? clearOf(b, size, at, { w, h: tall }) : placeFor(b, size, this.base(key), SLIDE, { w, h: tall }), by = { x: Math.round(p.x - left), y: Math.round(p.y - top) }
     // Spots belong to the slide they were made on.
     const next = copyIn(b, { ...fresh, links: fresh.links.map(l => ({ ...l, spot: undefined })) }, by, SLIDE), u = this.r.doc.page(key).own.w / ACROSS
     const ink = c.ink.map(i => { const k = i.anchor!.w! / this.r.doc.page(key).own.w; return { ...transform(i, q => ({ x: q.x + by.x * u * k, y: q.y + by.y * u * k }), 1), id: uid(), anchor: { ...i.anchor!, path: pathOf(key) } } as Item })
@@ -446,7 +447,7 @@ export class Desk implements Hand {
   tidy(way: Way = 'auto', key = this.target(), quietly = false) {
     const b = this.boardOf(key), s = this.slides.get(key)
     if (!s || !b.cards.length) return
-    const next = stretch(arrange(b, s.size, this.base(key), way))
+    const next = settled(stretch(arrange(b, s.size, this.base(key), way)))
     this.glide(key, () => (quietly ? this.quiet(key, next) : this.change(key, next, this.carry(key, b, next))))
     this.ontidy(key)
   }
@@ -478,13 +479,19 @@ export class Desk implements Hand {
   shrink(on: boolean, ids?: Iterable<string>, key = this.target()) {
     const b = this.boardOf(key), pick = new Set(ids ?? b.cards.map(c => c.id))
     if (!pick.size) return
-    let next: Board = { ...b, cards: b.cards.map(c => (pick.has(c.id) && !!c.min !== on ? { ...c, min: on || undefined, ...(on ? { h: 40 } : {}) } : c)) }
-    if (!ids && b.cards.length > 1) {
-      // The whole graph is packed together while it is shrunk, and put back as it was when it is opened.
-      if (on) next = { ...arrange(next, sizeIn(next), this.base(key), 'right'), more: b.more }; else next = { ...next, cards: next.cards.map(c => (c.was ? { ...c, ...c.was } : c)) }
-      next = { ...next, cards: next.cards.map((c, i) => ({ ...c, was: on ? { x: b.cards[i].x, y: b.cards[i].y } : undefined })) }
-    }
+    let next: Board, lost: string[] = []
+    // The whole graph is packed together while it is shrunk, and put back as it was when it is opened.
+    if (ids) next = { ...b, cards: b.cards.map(c => (pick.has(c.id) && !!c.min !== on ? { ...c, min: on || undefined, ...(on ? { h: 40 } : {}) } : c)) }
+    else if (on) next = shrunk(b, this.base(key))
+    else ({ board: next, lost } = opened(b))
     this.glide(key, () => this.change(key, next, this.carry(key, b, next)))
+    // How tall the rest are is known only once they are drawn, so they find their room after that.
+    if (lost.length) requestAnimationFrame(() => requestAnimationFrame(() => {
+      const s = this.slides.get(key), now = this.boardOf(key)
+      if (!s) return
+      if (lost.length === now.cards.length) this.tidy('auto', key, true)
+      else { const to = roomFor(now, lost, s.size, this.base(key)); if (to !== now) this.glide(key, () => this.quiet(key, to)) }
+    }))
   }
   foldUp(id: string, key = this.target()) { const b = this.boardOf(key), c = cardOf(b, id); if (c && treeOf(b).kids.get(id)?.length) this.change(key, amend(b, id, { fold: c.fold ? undefined : true })) }
   /** Set something on every picked card. */
@@ -604,11 +611,11 @@ export class Desk implements Hand {
         next = amend(next, on, { fold: undefined })
         // They go beside what they now hang from, keeping their own shape.
         const size = s.size
-        for (const x of roots()) { const c = cardOf(next, x)!, limb = new Set(branch(treeOf(next), x)), rest = { ...next, cards: next.cards.filter(k => !limb.has(k.id)) }, p = placeFor(rest, size, this.base(s.key), on, size(x)); next = { ...next, cards: next.cards.map(k => (limb.has(k.id) ? { ...k, x: k.x + p.x - c.x, y: k.y + p.y - c.y } : k)) } }
+        for (const x of roots()) { const c = cardOf(next, x)!, limb = new Set(branch(treeOf(next), x)), rest = { ...next, cards: next.cards.filter(k => !limb.has(k.id)) }, p = placeFor(rest, size, this.base(s.key), on, size(x)); next = settled({ ...next, cards: next.cards.map(k => (limb.has(k.id) ? { ...k, x: k.x + p.x - c.x, y: k.y + p.y - c.y } : k)) }, limb) }
         return this.glide(s.key, () => this.change(s.key, next, this.carry(s.key, b, next)))
       }
       const moved = ids
-      this.change(s.key, { ...b, cards: b.cards.map(c => (moved.has(c.id) ? { ...c, x: Math.round(c.x + by.x), y: Math.round(c.y + by.y) } : c)) }, { del: ink, add: shown })
+      this.change(s.key, shift(b, moved, by.x, by.y), { del: ink, add: shown })
     })
   }
   /** Cards dragged from one note slide onto another of the same page. */
@@ -767,7 +774,7 @@ export class Desk implements Hand {
   }
   private inList(id: string, d: number) { const o = treeOf(this.boardOf(this.at!)).order, i = o.findIndex(x => x.id === id); return o[Math.max(0, Math.min(o.length - 1, i + d))]?.id ?? null }
   private nudge(x: number, y: number) {
-    const key = this.at!, b = this.boardOf(key), t = treeOf(b), ids = new Set([...this.sel].flatMap(id => branch(t, id))), next = { ...b, cards: b.cards.map(c => (ids.has(c.id) ? { ...c, x: c.x + x, y: c.y + y } : c)) }
+    const key = this.at!, b = this.boardOf(key), t = treeOf(b), ids = new Set([...this.sel].flatMap(id => branch(t, id))), next = shift(b, ids, x, y)
     this.change(key, next, this.carry(key, b, next))
   }
   startJoining(id: string) { this.joining = id; document.body.classList.add('joining'); this.r.w.toast('Now press what it should be joined to: another note, or a place on the slide.', { label: 'Cancel', run: () => this.stopJoining() }, 20000) }

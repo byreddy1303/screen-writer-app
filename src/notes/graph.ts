@@ -38,8 +38,8 @@ export interface Card {
   min?: boolean
   /** A doubt that has been cleared up. */
   done?: boolean
-  /** Where it was before the whole graph was shrunk and packed together. */
-  was?: { x: number; y: number }
+  /** Where it was, and how tall, before the whole graph was shrunk and packed together. */
+  was?: { x: number; y: number; h?: number }
   at: number
 }
 export type Look = 'line' | 'arrow' | 'both' | 'dash'
@@ -174,10 +174,42 @@ export function hang(b: Board, id: string, on: string, before?: string): Board {
   }
   return { ...b, links: rest }
 }
+/** Cards moved by hand. While the graph is shrunk, the places they go back to move along. */
+export const shift = (b: Board, ids: Set<string>, x: number, y: number): Board => ({ ...b, cards: b.cards.map(c => (ids.has(c.id) ? { ...c, x: Math.round(c.x + x), y: Math.round(c.y + y), ...(c.was && { was: { ...c.was, x: Math.round(c.was.x + x), y: Math.round(c.was.y + y) } }) } : c)) })
+/** Forget where cards were before the graph was shrunk, since they have been given new places. */
+export const settled = (b: Board, ids?: Set<string>): Board => ({ ...b, cards: b.cards.map(c => (c.was && (!ids || ids.has(c.id)) ? { ...c, was: undefined } : c)) })
+/** The whole graph shrunk to its titles and packed together, remembering where everything was. */
+export function shrunk(b: Board, base: Size): Board {
+  const small = { ...b, cards: b.cards.map(c => ({ ...c, min: true, h: 40 })) }, packed = b.cards.length > 1 ? arrange(small, sizeIn(small), base, 'right') : small
+  // One shrunk earlier, on its own, has no height of its own to remember.
+  return { ...packed, more: b.more, cards: packed.cards.map((c, i) => { const o = b.cards[i]; return { ...c, was: o.was ?? { x: o.x, y: o.y, h: o.min ? undefined : o.h } } }) }
+}
+/** And opened again: everything back where it was. `lost` are those that have no such place, for being new or moved to another branch meanwhile. */
+export function opened(b: Board): { board: Board; lost: string[] } {
+  return { board: { ...b, cards: b.cards.map(c => { const { was, min, ...rest } = c; return was ? { ...rest, x: was.x, y: was.y, h: was.h ?? c.h } : rest }) }, lost: b.cards.filter(c => !c.was && b.cards.length > 1).map(c => c.id) }
+}
+/** The free place nearest to where something is to go, so that nothing lands on top of a note. */
+export function clearOf(b: Board, size: (id: string) => Size, at: { x: number; y: number }, s: Size): { x: number; y: number } {
+  const boxes = b.cards.map(c => boxOf(c, size)), free = (p: { x: number; y: number }) => !boxes.some(o => meets({ ...p, ...s }, o, APART - 1))
+  if (free(at)) return at
+  // Growing the slide to the left or upwards is a last resort.
+  const far = (p: { x: number; y: number }) => Math.hypot(p.x - at.x, p.y - at.y) + (p.x < 0 || p.y < 0 ? 600 : 0)
+  return boxes.flatMap(o => { const under = o.y + o.h + APART, over = o.y - s.h - APART, right = o.x + o.w + APART, left = o.x - s.w - APART; return [{ x: at.x, y: under }, { x: at.x, y: over }, { x: right, y: at.y }, { x: left, y: at.y }, { x: o.x, y: under }, { x: right, y: o.y }] }).filter(free).sort((p, q) => far(p) - far(q))[0] ?? at
+}
+/** Give some cards room beside what they hang from, wherever they are in the way of others. */
+export function roomFor(b: Board, ids: string[], size: (id: string) => Size, base: Size): Board {
+  let next = b
+  for (const id of ids) {
+    const c = cardOf(next, id), rest = { ...next, cards: next.cards.filter(x => x.id !== id) }
+    if (!c || !rest.cards.some(x => meets(boxOf(c, size), boxOf(x, size), APART / 2))) continue
+    next = amend(next, id, placeFor(rest, size, base, treeOf(next).parent.get(id) ?? SLIDE, size(id)))
+  }
+  return next
+}
 /** A copy of some cards and the lines between them, with new names, ready to put on this or another page. */
 export function copyOut(b: Board, ids: Iterable<string>): Board {
   const pick = new Set(ids), name = new Map([...pick].map(i => [i, newId()]))
-  return { v: 1, cards: b.cards.filter(c => pick.has(c.id)).map(c => ({ ...structuredClone(c), id: name.get(c.id)! })), links: b.links.filter(l => pick.has(l.b) && (pick.has(l.a) || l.a === SLIDE)).map(l => ({ ...structuredClone(l), id: newId(), a: name.get(l.a) ?? l.a, b: name.get(l.b)! })) }
+  return { v: 1, cards: b.cards.filter(c => pick.has(c.id)).map(c => ({ ...structuredClone(c), was: undefined, id: name.get(c.id)! })), links: b.links.filter(l => pick.has(l.b) && (pick.has(l.a) || l.a === SLIDE)).map(l => ({ ...structuredClone(l), id: newId(), a: name.get(l.a) ?? l.a, b: name.get(l.b)! })) }
 }
 /** Put copied cards down. Those with nothing above them are joined to `on`. */
 export function copyIn(b: Board, add: Board, by: { x: number; y: number }, on: string | null): Board {

@@ -176,3 +176,45 @@ test('without the slide beside them, white slides follow their slides', async ()
   const layer = await f.evaluate(() => { const w = (window as any).reader.w; return [...w.layers.values()].filter((l: any) => l.items.length).map((l: any) => [l.key, l.items.length]) }); assert.deepEqual(layer, [['page', 2]], 'its ink is with it')
   await f.getByRole('button', { name: 'Next page' }).click(); await pause(500); assert.equal(await f.locator('#page').inputValue(), '2')
 })
+
+test('with a note picked the keys are for the notes, and the slide stays', async () => {
+  await f.evaluate(() => (window as any).goto('1')); await pause(400); if (!(await f.locator('body.pair').count())) { await f.getByRole('button', { name: 'Notes', exact: true }).click(); await pause(600) }
+  const at = () => f.evaluate(() => { const d = (window as any).reader.desk; return d.title(d.boardOf(d.at).cards.find((c: any) => c.id === [...d.sel][0])) as string })
+  await el(await by('Mod-6')).click({ position: { x: 60, y: 12 } }); await p.keyboard.press('ArrowRight'); await pause(100); assert.match(await at(), /^Needs|^Two states/)
+  await p.keyboard.press('ArrowLeft'); await pause(100); assert.match(await at(), /^Mod-6/); assert.equal(await f.evaluate(() => (window as any).reader.desk.r.slide()), '1')
+  // Space opens it large, to read or go on writing in.
+  await p.keyboard.press('Space'); await pause(400); assert.equal(await f.locator('#large .tiptap h2').textContent(), 'Mod-6 counter'); assert.equal(await f.locator('#cardbar').isVisible(), false)
+  await p.keyboard.press('Control+End'); await p.keyboard.press('Enter'); await p.keyboard.type('Six states'); await p.keyboard.press('Escape'); await pause(300)
+  assert.equal(await f.locator('#large').count(), 0); assert.match(await el(await by('Mod-6')).innerText(), /Six states/)
+  // The bar over the note steps aside for the keys and comes back with the mouse.
+  const seen = () => f.locator('#cardbar').evaluate(e => getComputedStyle(e).opacity); assert.equal(await seen(), '0'); await p.mouse.move(900, 500); await p.mouse.move(910, 506); await pause(80); assert.equal(await seen(), '1')
+})
+
+test('the same notes read as a list, each inside its margin', async () => {
+  await bar('Read them as a list').click(); await pause(300)
+  const all = await f.locator('.sheet.noted .card').evaluateAll(l => l.map(e => { const r = e.getBoundingClientRect(), s = e.closest('.sheet')!.getBoundingClientRect(); return [r.x - s.x, r.y, s.right - r.right, r.bottom] }))
+  assert.ok(all.every(([l, , r]) => l > 8 && r > 8), 'inside the white slide'); all.sort((x, y) => x[1] - y[1]); assert.ok(all.every(([, y], i) => !i || y >= all[i - 1][3]), 'one under the other')
+  await f.evaluate(() => (window as any).goto('2')); await pause(400); assert.ok(await f.locator('.sheet.noted').first().evaluate(e => e.classList.contains('listed') && parseFloat(getComputedStyle(e).paddingLeft) > 10), 'so do the next slide’s')
+  await bar('See them as a map').click(); await pause(200)
+})
+
+test('notes move to another slide, are copied to one, and come from a layout', async () => {
+  await f.evaluate(() => (window as any).goto('1')); await pause(400); const n = (await board()).cards.length
+  await el(await by('Two states')).click({ button: 'right', position: { x: 60, y: 12 } }); await f.getByRole('menuitem', { name: /Move to another slide/ }).click(); await pause(200); await f.getByRole('button', { name: 'Slide 4' }).click(); await pause(500)
+  const left = (await board()).cards.length; assert.ok(left < n); await f.getByRole('button', { name: 'Go there' }).click(); await pause(600)
+  const there = await board(); assert.equal(there.cards.length, n - left, 'with whatever hangs from it'); assert.deepEqual([there.cards[0].title, there.cards[0].mark], ['Two states are left over', 'trap']); assert.equal(there.links.filter(l => l.a === 'slide').length, 1)
+  await p.keyboard.press(`${mac}+z`); await pause(400); assert.equal((await board()).cards.length, 0, 'one undo puts it back'); await p.keyboard.press(`${mac}+Shift+z`); await pause(400)
+  await el(await by('Two states')).click({ position: { x: 60, y: 12 } }); await p.keyboard.press(`${mac}+c`); await pause(150); await p.keyboard.press('Escape'); await p.keyboard.press(`${mac}+v`); await pause(400); assert.equal((await board()).cards.length, (n - left) * 2, 'copied beside itself')
+  await bar('More').click(); await f.getByRole('menuitem', { name: /Start from a layout/ }).click(); await pause(150); await f.getByRole('menuitem', { name: /^Comparison/ }).click(); await pause(500); await p.keyboard.press('Escape'); await pause(150)
+  const b = await board(); assert.ok(b.cards.length >= 5, 'the layout joins what is there')
+  for (const [i, x] of b.cards.entries()) for (const z of b.cards.slice(i + 1)) assert.ok(x.x + x.w <= z.x || z.x + z.w <= x.x || x.y + x.h <= z.y || z.y + z.h <= x.y, `${x.title} and ${z.title} are apart`)
+})
+
+test('a note slide can be dragged to another slide among the pages', async () => {
+  await f.getByRole('button', { name: 'Pages', exact: true }).click(); await pause(600)
+  const order = () => f.evaluate(() => { const d = (window as any).reader.doc; return d.order.map((k: string) => (k.startsWith('+notes') ? `n${d.numberOf(k)}` : k)) as string[] }), was = await order(), k = await f.evaluate(() => (window as any).reader.doc.order.find((x: string) => x.startsWith('+notes')) as string)
+  const n = (await f.locator(`#panel [data-key="${k}"]`).boundingBox())!, to = (await f.locator('#panel [data-key="3"]').boundingBox())!
+  await p.mouse.move(n.x + n.width / 2, n.y + n.height / 2); await p.mouse.down(); await p.mouse.move(n.x + n.width / 2 + 6, n.y + 40, { steps: 4 }); await p.mouse.move(to.x + to.width / 2, to.y + to.height - 4, { steps: 8 }); await pause(150); await p.mouse.up(); await pause(400)
+  const now = await order(), count = (l: string[], x: string) => l.filter(y => y === x).length; assert.equal(count(now, 'n3'), count(was, 'n3') + 1); assert.equal(count(now, 'n1'), count(was, 'n1') - 1); assert.equal(now[now.indexOf('3') + 1], 'n3', 'it follows its new slide')
+  await p.keyboard.press(`${mac}+z`); await pause(400); assert.deepEqual(await order(), was); await f.getByRole('button', { name: 'Pages', exact: true }).click(); await pause(300)
+})
