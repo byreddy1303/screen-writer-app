@@ -81,7 +81,7 @@ function openMain(then?: [string, unknown]) {
   const at = lastPlace(), area = screen.getPrimaryDisplay().workAreaSize
   main = new BrowserWindow({
     width: Math.min(1320, area.width - 40), height: Math.min(880, area.height - 40), ...at, minWidth: 760, minHeight: 520, title: NAME, show: false,
-    backgroundColor: nativeTheme.shouldUseDarkColors ? '#161a2c' : '#e6ece7', ...(isMac ? { titleBarStyle: 'hiddenInset' as const, trafficLightPosition: { x: 18, y: 17 } } : {}), webPreferences,
+    backgroundColor: nativeTheme.shouldUseDarkColors ? '#161a2c' : '#e6ece7', ...(isMac ? { titleBarStyle: 'hiddenInset' as const, trafficLightPosition: { x: 11, y: 17 } } : {}), webPreferences,
   })
   const w = main
   ready = false
@@ -310,7 +310,7 @@ function bar() {
     { label: 'File', submenu: [act('New Note', 'note', 'CommandOrControl+N'), act('New Notebook…', 'book', 'CommandOrControl+Shift+N'), act('Today’s Journal', 'today', 'CommandOrControl+J'), line, act('Open PDF…', 'open', 'CommandOrControl+O'), line, act('Close Tab', 'close', 'CommandOrControl+W'), ...(isMac ? [] : [line, { role: 'quit' } as MenuItemConstructorOptions])] },
     { role: 'editMenu' },
     { label: 'Go', submenu: [act('Library', 'library', 'CommandOrControl+1'), act('Revise', 'revise', 'CommandOrControl+2'), act('Calendar', 'calendar', 'CommandOrControl+3'), act('Journal', 'journal', 'CommandOrControl+4'), act('Tijori', 'tijori', 'CommandOrControl+5'), act('Culture', 'guide', 'CommandOrControl+6'), line, act('Lock Tijori', 'lock', 'CommandOrControl+L'), line, { label: 'Write on the Screen', accelerator: TOGGLE, registerAccelerator: false, click: toggle }] },
-    { label: 'View', submenu: [act('Rough Sheet', 'rough', 'Alt+R'), { label: 'Rough Sheet over Other Apps', accelerator: ROUGH, click: () => roughOver() }, line, { role: 'resetZoom' }, { role: 'zoomIn' }, { role: 'zoomOut' }, line, { role: 'togglefullscreen' }, ...(app.isPackaged ? [] : [line, { role: 'reload' }, { role: 'toggleDevTools' }] as MenuItemConstructorOptions[])] },
+    { label: 'View', submenu: [act('Fold or Open the Side', 'side', 'Control+Command+S'), line, act('Rough Sheet', 'rough', 'Alt+R'), { label: 'Rough Sheet over Other Apps', accelerator: ROUGH, click: () => roughOver() }, line, { role: 'resetZoom' }, { role: 'zoomIn' }, { role: 'zoomOut' }, line, { role: 'togglefullscreen' }, ...(app.isPackaged ? [] : [line, { role: 'reload' }, { role: 'toggleDevTools' }] as MenuItemConstructorOptions[])] },
     { role: 'windowMenu' },
   ]))
 }

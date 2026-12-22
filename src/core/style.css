@@ -73,6 +73,7 @@ button:focus-visible, input:focus-visible { outline: 2.5px solid var(--key); out
 .resting .penb.on .pen { transform: translateY(9px) }
 
 .inks { display: flex; gap: 5px; align-items: center; flex: none }
+.tight { gap: 5px } .tight .b { width: 29px } .tight .penb { width: 26px } .tight .pen { left: -1px } .tight .tray { padding: 0 3px } .tight .inks { gap: 4px } .tight .ink { width: 18px; height: 18px } .tight .group { gap: 1px }
 .ink { width: 20px; height: 20px; border-radius: 50%; background: var(--c); box-shadow: inset 0 0 0 1px rgb(23 33 58 / .25); position: relative; flex: none; cursor: pointer }
 .dark .ink { box-shadow: inset 0 0 0 1px rgb(255 255 255 / .35) }
 .ink::before { content: ""; position: absolute; inset: -6px -2.5px }

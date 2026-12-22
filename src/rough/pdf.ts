@@ -1,7 +1,7 @@
 import { PDFDocument } from 'pdf-lib'
 import { bounds, textFont, textWidth, union } from '../core/geometry'
 import { STILL } from '../core/layers'
-import { loadPictures, setPictures } from '../core/paint'
+import { alsoPictures, loadPictures } from '../core/paint'
 import type { Item, Rect, Stroke, TextItem } from '../core/types'
 import type { Placed } from '../export/compose'
 import { inkOnPage } from '../export/inkpdf'
@@ -39,7 +39,7 @@ async function times(pdf: PDFDocument, title: string, when: string, list: SheetR
 export async function roughPdf(id: string, withTimes: boolean): Promise<{ pdf: Blob; file: string; pages: number }> {
   const set = await loadSet(id)
   if (!set) throw new Error('Nothing is written yet.')
-  setPictures(picture)
+  alsoPictures(picture)
   const pdf = await PDFDocument.create(), when = new Date(set.updated).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }), list = inOrder(set.sheets), timed = list.filter(s => s.q && s.ms > 1500)
   pdf.setTitle(`Rough work, ${set.title}`)
   if (withTimes && timed.length > 1) await times(pdf, set.title.length > 52 ? `${set.title.slice(0, 50)}…` : set.title, when, timed, set)

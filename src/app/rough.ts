@@ -2,7 +2,7 @@ import type { Around } from '../rough/around'
 import { Pad } from '../rough/pad'
 
 /** What differs between Kalam's own window and the glass over other apps. */
-export interface Where { title(): string; view(): Promise<Uint8Array>; save(pdf: Blob, name: string): void | Promise<void>; now?(open: boolean): void; how: string }
+export interface Where extends Pick<Around, 'taking' | 'shut' | 'keep'> { title(): string; view(): Promise<Uint8Array>; save(pdf: Blob, name: string): void | Promise<void>; now?(open: boolean): void; how: string }
 
 /**
  * The same rough sheet as in Chrome, for the Mac app. There is no test
@@ -25,7 +25,7 @@ export async function bringOut(w: Where): Promise<Pad> {
     view: async () => new Blob([(await w.view().catch(e => { throw new Error(String((e as Error).message).replace(/^Error invoking remote method '[^']*': (\w*Error: )?/, '')) })) as BlobPart], { type: 'image/png' }),
     onCall: () => () => {},
     dark: () => document.documentElement.classList.contains('night'),
-    how: w.how,
+    how: w.how, taking: w.taking, shut: w.shut, keep: w.keep,
   }
   const pad = (window.__rough = new Pad(around))
   try { await pad.start() } catch (e) { window.__rough = undefined; throw e }

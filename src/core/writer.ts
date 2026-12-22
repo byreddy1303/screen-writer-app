@@ -35,6 +35,8 @@ export interface Env {
   menu: Action[]
   run(id: string, w: Writer): void
   onMode?(mode: Mode): void
+  /** The tray has come out, moved or been put away. */
+  placed?(): void
   onClose(): void
   /** Pass a scroll on to a frame we can't reach into. True if one took it. */
   wheel?(e: WheelEvent): boolean
@@ -121,7 +123,7 @@ export class Writer {
   private wash = document.createElement('canvas')
   private wctx = this.wash.getContext('2d')!
   private washed = false
-  private bar: Toolbar
+  readonly bar: Toolbar
   private gesture: Gesture | null = null
   private pointer: Pt | null = null
   private laser: { x: number; y: number; t: number }[] = []
@@ -509,7 +511,14 @@ export class Writer {
   }
 
   /** Keep the writing surface clear of our own bars at the top and left. */
-  inset(top: number, left: number) { this.surface.style.top = `${top}px`; this.surface.style.left = `${left}px` }
+  inset(top: number, left: number, right = 0) {
+    this.surface.style.top = `${top}px`; this.surface.style.left = `${left}px`
+    const { margin } = this
+    if (margin.top === top && margin.left === left && margin.right === right) return
+    Object.assign(margin, { top, left, right }); this.bar?.layout()
+  }
+  /** How much of the window belongs to buttons at its top and sides, which the tray must never cover. */
+  readonly margin = { top: 0, left: 0, right: 0 }
 
   /* ---------- layers ---------- */
 

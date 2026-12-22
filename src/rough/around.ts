@@ -24,6 +24,12 @@ export interface Around {
   onCall(flip: () => void): () => void
   /** Whether it is night here, where that isn't left to the pens' own setting. */
   dark?(): boolean
+  /** It is about to take the keyboard from what is underneath. */
+  taking?(): void
+  /** It has been put away. */
+  shut?(): void
+  /** Somewhere a sheet can be kept for good. */
+  keep?(): { label: string; why: string; run(picture: Blob): Promise<string> }
   /** Said under the shortcuts: how to bring it out. */
   how: string
 }

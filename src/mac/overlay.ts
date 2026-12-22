@@ -27,6 +27,7 @@ let solid = true
 let sheet: Promise<Pad> | undefined
 const bring = async () => (await import('../app/rough')).bringOut({
   title: () => 'Kalam', view: () => mac.screenshot(), save: async (pdf, name) => mac.save(name, await bytes(pdf)), now: out => mac.rough(out),
+  keep: () => ({ label: 'Keep this sheet in a new note', why: 'Opens in Kalam', run: async p => { mac.keep(await bytes(p)); return 'Added to a new note.' } }),
   how: '⌃⌥R opens and closes it over any app. In an online test use the one in Chrome, because the test may notice when you click on Kalam.',
 })
 async function rough(out?: boolean) {

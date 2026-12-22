@@ -1,5 +1,6 @@
 import { CLOTHS, clothTile, coverFor, coverSvg, EDGE_OF, edgeTile, groundSvg, tileSvg, WAYS, type Border, type Cloth, type Cover, type Ground } from '../core/cloth'
 import { files, kv } from '../platform/kv'
+import type { Around } from '../rough/around'
 import { dated, fileName, getMeta, putMeta, restore, type Meta, type Paper } from '../platform/library'
 import { drawPaper, PAGE, PAPERS } from '../pages/paper'
 import { fullCopy, takeIn } from './copies'
@@ -31,7 +32,7 @@ type Room = 'library' | 'revise' | 'calendar' | 'journal' | 'tijori' | 'guide' |
 type Place = { at: Room; shelf?: string; kind?: Meta['kind'] }
 let place: Place = { at: 'library' }
 const idOf = (href: string) => new URL(href, location.href).searchParams.get('id') ?? href
-type Inner = Window & { flush?(): Promise<void>; goto?(page: string): void; absorb?(c: Partial<Meta>): Promise<void>; /** Go to a page, a note or a round of recall, as asked for in an address. */ arrive?(q: string): void; amendNote?(key: string, card: string, c: object): Promise<boolean> }
+type Inner = Window & { flush?(): Promise<void>; goto?(page: string): void; absorb?(c: Partial<Meta>): Promise<void>; /** Go to a page, a note or a round of recall, as asked for in an address. */ arrive?(q: string): void; amendNote?(key: string, card: string, c: object): Promise<boolean>; /** Take up a new size at once. */ settle?(): void; /** Where a rough sheet can be kept here. */ takeSheet?(): ReturnType<NonNullable<Around['keep']>> }
 
 async function openTab(href: string) {
   const id = idOf(href), had = tabs.find(t => t.id === id), page = new URL(href, location.href).searchParams.get('page')
@@ -46,6 +47,16 @@ async function openTab(href: string) {
 /* ---------- the rough sheet ---------- */
 
 let sheet: Pad | undefined, bringing = false, flipped = 0
+/** What had the keyboard inside the page before the sheet took it. The page itself forgets. */
+let held: HTMLElement | null = null
+/** Give the page its keyboard back, with the caret where it was. */
+function back() {
+  on?.frame.contentWindow?.focus()
+  if (held?.isConnected && held !== held.ownerDocument.body && held.ownerDocument === on?.frame.contentDocument) held.focus({ preventScroll: true })
+  held = null
+}
+/** Where a sheet can stay for good: in the notes that are open, or in a note of its own. */
+const keep = () => (on?.frame.contentWindow as Inner | null | undefined)?.takeSheet?.() ?? { label: 'Keep this sheet in a new note', why: 'As a picture', run: async (p: Blob) => { await noteOf(p, `Rough work, ${moment()}`); return 'It has a note of its own now.' } }
 /** Out over everything in this window, or away again. It is only loaded when it is first asked for. */
 async function rough() {
   // Its key can reach us twice: from the page, and from the menu.
@@ -55,7 +66,12 @@ async function rough() {
   bringing = true
   try {
     const { bringOut } = await import('./rough')
-    sheet = await bringOut({ title: () => on?.title || `Rough work, ${new Date().toLocaleDateString(undefined, { day: 'numeric', month: 'long' })}`, view: native.view, save: give, how: '⌥R opens and closes it anywhere in Kalam. ⌃⌥R does so over any other app.' })
+    sheet = await bringOut({ title: () => on?.title || `Rough work, ${new Date().toLocaleDateString(undefined, { day: 'numeric', month: 'long' })}`, save: give, keep, taking: () => { const d = on?.frame.contentDocument; held = d?.hasFocus() ? (d.activeElement as HTMLElement) : null }, shut: back,
+      async view() {
+        if (vault.open && (on ? isSafe(on.id) : place.at === 'tijori')) throw new Error('Pages in Tijori can’t be copied onto a rough sheet, because rough sheets aren’t locked.')
+        return native.view()
+      },
+      how: '⌥R opens and closes it anywhere in Kalam. ⌃⌥R does so over any other app.' })
   } catch (e) { console.warn(e); toast('The rough sheet couldn’t be opened. Try again.') } finally { bringing = false }
 }
 
@@ -105,33 +121,72 @@ function glow() { const low = !!on && unsaved.has(on.id), says = low ? 'Saving�
 /* ---------- the side ---------- */
 
 let shelves: string[] = []
+/** The side folded down to a strip of icons. */
+let slim = false
+/** Fold the side, or spread it out again. The cloth is gathered over the words while the icons stay where they are. */
+async function foldSide(to = !slim) {
+  if (to === slim) return
+  void kv.set({ side: to ? 'slim' : 'wide' })
+  const root = document.documentElement, set = () => {
+    slim = to; document.body.classList.toggle('slim', slim); sideTip(null); drawSide()
+    // The page inside takes its new size at once, so that it moves together with the cloth.
+    void $('stage').offsetWidth; (on?.frame.contentWindow as Inner | null | undefined)?.settle?.()
+  }
+  if (!lively() || document.hidden) return set()
+  root.classList.add('folding')
+  const t = document.startViewTransition(set)
+  await t.finished.catch(() => {}).finally(() => root.classList.remove('folding'))
+}
+/** What an icon is for, beside the strip. */
+function sideTip(b: HTMLElement | null) {
+  document.getElementById('sidetip')?.remove()
+  if (!b || !slim) return
+  const r = b.getBoundingClientRect(), t = h('div', { id: 'sidetip', role: 'tooltip', style: `top:${r.top + r.height / 2}px` }, h('b', {}, b.dataset.tip!), ...(b.dataset.te && look.telugu ? [h('i', { lang: 'te' }, b.dataset.te)] : []), ...(b.dataset.key ? [h('kbd', {}, b.dataset.key)] : []))
+  document.body.append(t)
+}
+/** Folded, its buttons have no words of their own, so each says what it is when pointed at. */
+function telling<T extends HTMLElement>(b: T, tip: string, key = '', te = ''): T {
+  Object.assign(b.dataset, { tip, key, te })
+  b.addEventListener('pointerenter', () => sideTip(b)); b.addEventListener('pointerleave', () => sideTip(null)); b.addEventListener('click', () => sideTip(null))
+  b.addEventListener('focus', () => { if (b.matches(':focus-visible')) sideTip(b) }); b.addEventListener('blur', () => sideTip(null))
+  if (slim) { b.removeAttribute('title'); b.setAttribute('aria-label', tip) }
+  return b
+}
+/** Two letters for a shelf, from its first two words or from its only one. One is enough in Telugu, where a letter can carry several signs. */
+function short(s: string) {
+  const w = s.match(/[\p{L}\p{N}\p{M}]+/gu) ?? ['•'], letters = (x: string) => [...new Intl.Segmenter().segment(x)].map(g => g.segment)
+  return /^[\x20-\x7f]+$/.test(w[0]) ? (w.length > 1 ? w[0][0] + w[1][0] : w[0].slice(0, 2)).toUpperCase() : letters(w[0])[0]
+}
 function drawSide() {
   const item = (icon: Icon, label: string, to: Place, key?: string, te = '') => {
     const now = !on && place.at === to.at && place.shelf === to.shelf && place.kind === to.kind
-    return h('button', { type: 'button', class: `go${now ? ' on' : ''}`, 'aria-current': now ? 'page' : undefined, title: key, onclick: () => { if (now && query) query = ''; void go(to) }, html: `${I[icon]}<span>${label}</span>${te ? `<small lang="te">${te}</small>` : ''}` })
+    return telling(h('button', { type: 'button', class: `go${now ? ' on' : ''}`, 'aria-current': now ? 'page' : undefined, title: key, onclick: () => { if (now && query) query = ''; void go(to) }, html: `${I[icon]}<span>${label}</span>${te ? `<small lang="te">${te}</small>` : ''}` }), label, key, te)
   }
   const shelf = (s: string) => {
-    const b = item('shelf', '', { at: 'library', shelf: s }); b.lastElementChild!.textContent = s
+    const b = item('shelf', '', { at: 'library', shelf: s }); b.lastElementChild!.textContent = b.dataset.tip = s; b.prepend(h('i', { class: 'ab', 'aria-hidden': 'true' }, short(s))); if (slim) b.setAttribute('aria-label', s)
     b.addEventListener('contextmenu', e => { e.preventDefault(); menu({ x: e.clientX, y: e.clientY }, shelfMenu(s)) })
     b.addEventListener('dragover', e => { if (e.dataTransfer?.types.includes('application/x-doc')) { e.preventDefault(); b.classList.add('over') } })
     b.addEventListener('dragleave', () => b.classList.remove('over'))
     b.addEventListener('drop', async e => { const id = e.dataTransfer!.getData('application/x-doc'); b.classList.remove('over'); if (id) { e.preventDefault(); e.stopPropagation(); await change(id, { shelf: s }); toast(`Moved to ${s}.`) } })
     return b
   }
+  const says = slim ? 'Open the side' : 'Fold the side away', knob = h('button', { type: 'button', id: 'fold', 'aria-label': says, 'aria-expanded': !slim, title: `${says}  ⌃⌘S`, html: I.side, onclick: () => void foldSide() })
   $('side').replaceChildren(
-    h('div', { class: 'mark' }, h('b', {}, NAME), h('i', { lang: 'te' }, 'కలం')),
+    knob, h('div', { id: 'pleats', 'aria-hidden': 'true' }), h('div', { class: 'mark' }, h('b', {}, NAME), h('i', { lang: 'te' }, 'కలం')),
     item('library', 'Library', { at: 'library' }, '⌘1', 'గ్రంథాలయం'), item('recall', 'Revise', { at: 'revise' }, '⌘2', 'పునశ్చరణ'), item('calendar', 'Calendar', { at: 'calendar' }, '⌘3', 'పంచాంగం'), item('journal', 'Journal', { at: 'journal' }, '⌘4', 'దినచర్య'), item('tijori', vault.open ? 'Tijori, open' : 'Tijori', { at: 'tijori' }, '⌘5', 'తిజోరీ'), item('guide', 'Culture', { at: 'guide' }, '⌘6', 'సంస్కృతి'),
-    h('div', { class: 'heading' }, h('span', {}, 'Shelves '), iconButton('plus', 'New shelf', () => void newShelf())),
+    h('div', { class: 'heading' }, h('span', {}, 'Shelves '), telling(iconButton('plus', 'New shelf', () => void newShelf()), 'New shelf')),
     h('div', { class: 'shelves' }, ...shelves.map(shelf), ...(shelves.length ? [] : [h('p', {}, 'Make a shelf for each subject, then drag things onto it.')])),
-    h('div', { class: 'foot' }, moonToday, h('button', { type: 'button', class: 'go', title: 'For sums, floating over whatever is open  ⌥R', onclick: () => void rough(), html: `${I.rough}<span>Rough sheet</span>` }), h('button', { type: 'button', class: 'go', title: 'Write on top of any app  ⌃⌥W', onclick: () => native.overlay(), html: `${I.screen}<span>Write on screen</span>` }), item('gear', 'Settings', { at: 'settings' }, '⌘,', 'అమరికలు')))
+    h('div', { class: 'foot' }, moonToday, telling(h('button', { type: 'button', class: 'go', title: 'For sums, floating over whatever is open  ⌥R', onmousedown: (e: Event) => e.preventDefault(), onclick: () => void rough(), html: `${I.rough}<span>Rough sheet</span>` }), 'Rough sheet', '⌥R'),
+      telling(h('button', { type: 'button', class: 'go', title: 'Write on top of any app  ⌃⌥W', onclick: () => native.overlay(), html: `${I.screen}<span>Write on screen</span>` }), 'Write on top of any app', '⌃⌥W'), item('gear', 'Settings', { at: 'settings' }, '⌘,', 'అమరికలు')))
 }
 /** Tonight's Moon and today's Telugu date, always in sight. */
-const moonToday = h('button', { type: 'button', class: 'go tonight', title: 'Open the calendar at today', onclick: () => void go({ at: 'calendar' }, false, dayOf()) })
+const moonToday = h('button', { type: 'button', class: 'go tonight', title: 'Open the calendar at today', onclick: () => void go({ at: 'calendar' }, false, dayOf()), onpointerenter: () => sideTip(moonToday), onpointerleave: () => sideTip(null) })
 async function drawMoon() {
   const [{ dateIn, loadKept, placeNow }, { dayAt, dayOf: skyDay, lead }, { moonSvg }, { occasions }] = await Promise.all([import('../calendar/page'), import('../calendar/sky'), import('../calendar/moon'), import('../calendar/festivals')])
   await loadKept()
   const now = Date.now(), today = dayAt(now), d = skyDay(today, placeNow()), t = dateIn(d), feast = occasions(+today.slice(0, 4), placeNow()).find(f => f.day === today && f.what.rank === 1 && f.what.kind !== 'civil')
   moonToday.innerHTML = `${moonSvg(lead(now), 26)}<span><b lang="te">${feast?.what.te ?? t.te}</b><small>${feast ? `${feast.what.en} today` : t.en}</small></span>`
+  Object.assign(moonToday.dataset, { tip: feast ? `${feast.what.en} today` : t.en, te: feast?.what.te ?? t.te })
   // On a great day the doorway is hung with mango leaves.
   $('thoranam').hidden = !feast
 }
@@ -487,6 +542,7 @@ function keys(e: KeyboardEvent) {
   if (e.ctrlKey && k === 'tab') { e.preventDefault(); if (tabs.length) { const i = on ? tabs.indexOf(on) : -1; show(tabs[(i + (e.shiftKey ? tabs.length - 1 : 1) + tabs.length) % tabs.length]) } return }
   // By its place on the keyboard, because with Option held the letter is another one.
   if (e.altKey && !mod && !e.ctrlKey && !e.shiftKey && e.code === 'KeyR') { e.preventDefault(); e.stopPropagation(); if (!e.repeat) void rough(); return }
+  if (e.ctrlKey && e.metaKey && k === 's') { e.preventDefault(); return void foldSide() }
   if (!mod || e.altKey) return
   const does: Record<string, () => void> = {
     n: () => (e.shiftKey ? bookDialog() : void addNote()), o: () => void choosePdf(), j: () => openTab(pageFor(dayId(dayOf()))), w: () => { if (on) void closeTab(on); else window.close() }, ',': () => void go({ at: 'settings' }), '1': () => void go({ at: 'library' }), '2': () => void go({ at: 'revise' }), '3': () => void go({ at: 'calendar' }), '4': () => void go({ at: 'journal' }), '5': () => void go({ at: 'tijori' }), '6': () => void go({ at: 'guide' }), '\\': () => document.body.classList.toggle('bare'),
@@ -503,10 +559,12 @@ function listen(w: Window) {
     for (const t of ['keydown', 'keyup'] as const) w.addEventListener(t, e => sheet?.hear(e), true)
     const mine = (e: Event) => !(e.target as Element).closest?.('[data-screen-writer=rough]')
     w.addEventListener('pointerdown', e => { if (mine(e)) sheet?.left() }, true)
-    w.addEventListener('pointermove', e => { if (mine(e) && sheet?.release()) w.focus() }, { capture: true, passive: true })
+    w.addEventListener('pointermove', e => { if (mine(e) && sheet?.release()) back() }, { capture: true, passive: true })
   }
   for (const t of ['pointerdown', 'pointermove', 'keydown', 'wheel']) w.addEventListener(t, () => { stirred = Date.now() }, { passive: true, capture: true })
   w.addEventListener('dragover', dragging); w.addEventListener('drop', dropped)
+  // Writing on a page holds back the browser's own answer to a press, so after the rough sheet the page has to be given the keyboard here.
+  if (w !== window) w.addEventListener('pointerdown', () => { if (document.activeElement?.localName !== 'iframe') w.focus() }, { passive: true, capture: true })
 }
 const dragging = (e: DragEvent) => { if (e.dataTransfer?.types.includes('Files') && !(e.target as Element).closest?.('.tiptap, #stage.reader')) { e.preventDefault(); $('dropping').hidden = false } }
 const dropped = (e: DragEvent) => { $('dropping').hidden = true; const f = [...(e.dataTransfer?.files ?? [])]; if (f.length && !e.defaultPrevented) { e.preventDefault(); void bringIn(f) } }
@@ -529,6 +587,13 @@ addEventListener('message', e => {
   else if (what === 'new') void (arg === 'book' ? bookDialog() : addNote())
 })
 
+/** A picture becomes a note of its own. */
+async function noteOf(picture: Blob, title: string) {
+  const m = await newNote({ title }), box = boxFor(m.id), src = await box.addFile(picture)
+  await box.save(m, { doc: { type: 'doc', content: [{ type: 'picture', attrs: { src } }, { type: 'paragraph' }] }, items: [] }, m.title)
+  openTab(pageFor(m.id))
+}
+const moment = () => new Date().toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })
 /** Every few days, if anything has changed, set a full copy aside. */
 async function safety() {
   const last = (await kv.get<number>('copied')) ?? 0, newest = Math.max(0, ...(await everything()).map(m => m.updated), ...(await entries()).map(m => m.updated))
@@ -541,6 +606,8 @@ async function safety() {
 }
 
 async function main() {
+  slim = (await kv.get<string>('side')) === 'slim'; document.body.classList.toggle('slim', slim)
+  $('weave').addEventListener('click', () => void foldSide())
   shelves = (await kv.get<string[]>('shelves')) ?? []; away = (await kv.get<number>('away')) ?? 5
   look = await dress(); void weave(); enliven()
   listen(window); addEventListener('dragleave', e => { if (!e.relatedTarget) $('dropping').hidden = true })
@@ -552,10 +619,8 @@ async function main() {
     else if (what === 'closing') { await flushAll(); native.settled() }
     else if (what === 'file') { const f = arg as { name: string; bytes: Uint8Array }; void bringIn([new File([f.bytes as BlobPart], f.name)]) }
     else if (what === 'picture') {
-      const m = await newNote({ title: `Screen, ${new Date().toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}` }), box = boxFor(m.id), src = await box.addFile(new Blob([arg as BlobPart], { type: 'image/png' }))
-      await box.save(m, { doc: { type: 'doc', content: [{ type: 'picture', attrs: { src } }, { type: 'paragraph' }] }, items: [] }, m.title)
-      openTab(pageFor(m.id))
-    } else if (what === 'do') ({ rough: () => void rough(), note: () => void addNote(), book: bookDialog, open: () => void choosePdf(), today: () => openTab(pageFor(dayId(dayOf()))), close: () => { if (on) void closeTab(on) }, library: () => void go({ at: 'library' }), revise: () => void go({ at: 'revise' }), calendar: () => void go({ at: 'calendar' }), journal: () => void go({ at: 'journal' }), tijori: () => void go({ at: 'tijori' }), guide: () => void go({ at: 'guide' }), settings: () => void go({ at: 'settings' }), lock: () => void lock() } as Record<string, () => void>)[arg as string]?.()
+      await noteOf(new Blob([arg as BlobPart], { type: 'image/png' }), `Screen, ${moment()}`)
+    } else if (what === 'do') ({ note: () => void addNote(), book: bookDialog, open: () => void choosePdf(), today: () => openTab(pageFor(dayId(dayOf()))), close: () => { if (on) void closeTab(on) }, library: () => void go({ at: 'library' }), revise: () => void go({ at: 'revise' }), calendar: () => void go({ at: 'calendar' }), journal: () => void go({ at: 'journal' }), tijori: () => void go({ at: 'tijori' }), guide: () => void go({ at: 'guide' }), settings: () => void go({ at: 'settings' }), lock: () => void lock(), rough: () => void rough(), side: () => void foldSide() } as Record<string, () => void>)[arg as string]?.()
   })
   const start = new URLSearchParams(location.search).get('open')
   if (start) openTab(start)

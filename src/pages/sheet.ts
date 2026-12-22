@@ -171,8 +171,20 @@ async function pair(on: boolean, quiet = false) {
   $('notebar').animate([{ opacity: 0, translate: '24px 0' }, { opacity: 1, translate: '0 0' }], { duration: 240, easing: 'cubic-bezier(.2,.7,.2,1)' })
   stack.animate([{ opacity: 0, translate: '40px 0' }, { opacity: 1, translate: '0 0' }], { duration: 280, easing: 'cubic-bezier(.2,.7,.2,1)' })
 }
+/** The tray keeps clear of the bar at the top, the list of pages, and the buttons at the side of the page. */
+const RAIL = 50, clearings = () => { w?.inset(full() ? 0 : HEAD, side(), full() ? 0 : RAIL + (paired() ? wide() : 0)); makeWay() }
+/** A slide shown by itself is laid out in what the tray leaves free, wherever that stands. */
+let way = { top: 0, bottom: 0, left: 0, right: 0 }
+function makeWay() {
+  const at = w && slides() && !paired() && !full() ? w.bar.place : null, next = { top: 0, bottom: 0, left: 0, right: 0, ...(at && { [at.edge]: at.deep }) }
+  if (Object.entries(next).every(([k, v]) => way[k as keyof typeof way] === v)) return
+  way = next
+  for (const [k, v] of Object.entries(way)) if (k !== 'bottom') document.body.style.setProperty(`--tray-${k}`, `${v}px`)
+  if (slides() && !custom && els.get(doc.order[now])?.parentElement === stage) refit()
+}
 /** Share the window out again. */
 function fitPair() {
+  clearings()
   document.body.style.setProperty('--pane', paired() ? `${wide()}px` : '0px'); document.body.classList.toggle('alone', paired() && alone)
   if (!custom) refit(); else setZoom(zoom)
   sync(); w?.relayout(); $('notebar')?.toggleAttribute('hidden', !paired() && !isNotes(doc.order[now])); bar?.look()
@@ -294,7 +306,7 @@ function hide(p: Page) { if (p.about) return desk?.unmount(p.key); turns.set(p.k
 const side = () => (panel?.open && !full() ? SIDE : 0)
 /** The zoom at which a page fills the room there is. In slide view that includes its height. */
 function fitted(p: Page) {
-  const room = Math.max(120, document.documentElement.clientWidth - side() - (paired() ? wide() + (full() ? 20 : 84) : full() ? 24 : 108)), tall = innerHeight - (full() ? 0 : HEAD) - (full() ? 90 : paired() ? 186 : 108)
+  const room = Math.max(120, document.documentElement.clientWidth - side() - way.left - way.right - (paired() ? wide() + (full() ? 20 : 84) : full() ? 24 : 108)), tall = innerHeight - (full() ? 0 : HEAD) - (full() ? 90 : paired() ? 186 : way.top + way.bottom + 32)
   // A note slide that has grown is shown whole as long as it can still be read; past that it scrolls.
   const { w: pw, h: ph } = p.about ? { w: Math.min(p.w, p.own.w * 1.7), h: Math.min(p.h, p.own.h * 1.7) } : p
   if (!slides()) return Math.min(room, 980) / pw
@@ -643,6 +655,7 @@ const env: Env = {
     const r = el.getBoundingClientRect(), k = r.width / p.w, top = p.own.h > 800 ? 112 : 64
     return r.top + (top + Math.round(((y - r.top) / k - top) / 32) * 32) * k
   },
+  placed: () => makeWay(),
   onClose: () => { if (document.fullscreenElement) void document.exitFullscreen(); else { w.setMode('browse'); w.toast('Press P to pick the pen up again.') } },
 }
 
@@ -742,7 +755,7 @@ async function main() {
   zoom = fitted(doc.page(doc.order[0]))
   w = new Writer(env)
   panel = new Panel(pages, $('panel'))
-  const room = () => { document.body.classList.toggle('paneled', side() > 0); w.inset(full() ? 0 : HEAD, side()); document.body.style.setProperty('--pane', paired() ? `${wide()}px` : '0px') }
+  const room = () => { document.body.classList.toggle('paneled', side() > 0); clearings(); document.body.style.setProperty('--pane', paired() ? `${wide()}px` : '0px') }
   { const saved = await kv.get<{ part?: number }>('beside'); if (saved?.part) part = saved.part }
   if (meta.notes || meta.beside) await notes()
   layPages()
@@ -787,6 +800,15 @@ async function main() {
   }
   Object.assign(window, {
     arrive: (s: string) => void arrive(new URLSearchParams(s)),
+    takeSheet: () => ({
+      label: `Put this sheet with the notes for ${slides() ? 'slide' : 'page'} ${doc.numberOf(doc.slideOf(doc.order[now]))}`, why: 'As a picture, on its white note slide',
+      async run(p: Blob) {
+        const d = await notes(), data = new DataTransfer()
+        if (!paired()) await pair(true)
+        data.items.add(new File([p], 'Rough work.png', { type: p.type })); await d.paste(data)
+        return `It’s with the notes for ${slides() ? 'slide' : 'page'} ${doc.numberOf(doc.slideOf(doc.order[now]))} now.`
+      },
+    }),
     async amendNote(key: string, card: string, c: Partial<Card>) { const d = await notes(); if (!doc.boards.has(key)) return false; d.change(key, amend(doc.boardOf(key), card, c)); await d.flush(); return true },
   })
   setTimeout(() => void arrive(q))
@@ -823,6 +845,7 @@ async function main() {
   $('prev').onclick = () => void step(-1); $('next').onclick = () => void step(1)
   $('notes').onclick = () => void pair(!paired())
   $('view').onclick = () => setView(slides() ? 'scroll' : 'slides')
+  $('save').onclick = () => menu($('save'), env.exports.filter(x => x.when?.(w) ?? true).map(x => ({ label: x.label, hint: typeof x.hint === 'function' ? x.hint(w) : x.hint, run: () => void w.bar.saveAs(x.id) })))
   $('present').onclick = () => { if (!slides()) setView('slides'); void document.documentElement.requestFullscreen() }
   $('add').onclick = () => addMenu($('add'), doc.order[now])
   $('pages').onclick = () => { panel.toggle(); $('pages').setAttribute('aria-expanded', String(panel.open)); room(); if (paired()) fitPair(); else if (!custom) refit(); w.relayout() }
@@ -854,7 +877,9 @@ async function main() {
   split.addEventListener('dblclick', () => share(0.5))
   $('tuck-page').onclick = () => share(part > 0.7 ? 0.5 : 0.8); $('tuck-notes').onclick = () => { if (part < 0.35) void pair(false); else share(part > 0.7 ? 0.5 : 0.26) }
   let sizing = 0
-  addEventListener('resize', () => { clearTimeout(sizing); sizing = window.setTimeout(() => { room(); if (paired()) fitPair(); else if (slides() && !custom) refit() }, 120) })
+  const settle = () => { clearTimeout(sizing); room(); if (paired()) fitPair(); else if (slides() && !custom) refit() }
+  Object.assign(window, { settle })
+  addEventListener('resize', () => { clearTimeout(sizing); sizing = window.setTimeout(settle, 120) })
 
   addEventListener('keydown', e => {
     const t = e.composedPath()[0]

@@ -387,6 +387,6 @@ async function main() {
     if (safe) does.l = () => tell('lock')
     if (does[c] && !k.altKey) { k.preventDefault(); k.stopPropagation(); does[c]() }
   }, true)
-  Object.assign(window, { note: { e, w, meta } })
+  Object.assign(window, { note: { e, w, meta }, takeSheet: () => ({ label: 'Put this sheet in the note', why: 'As a picture, where you were typing', async run(p: Blob) { await typing.putPictures([p]); return 'It’s in the note now.' } }) })
 }
 void main()

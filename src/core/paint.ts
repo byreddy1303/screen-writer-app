@@ -201,6 +201,9 @@ const pictures = new Map<string, ImageBitmap | null>()
 let fetchPicture: (src: string) => Promise<Blob | undefined> = async () => undefined
 /** Say where picture files are kept. */
 export const setPictures = (f: typeof fetchPicture) => { fetchPicture = f }
+const places = new Set<typeof fetchPicture>()
+/** Another place to look for what isn't there. Rough sheets keep their own pictures, and can share a page with a PDF that has others. */
+export const alsoPictures = (f: typeof fetchPicture) => { places.add(f) }
 const pictureOf = (src: string) => pictures.get(src) ?? undefined
 /** Reads a typeface's files where the page has no rules for them, as on other people's websites. */
 let fetchFace: ((face: string) => Promise<ArrayBuffer[]>) | null = null
@@ -229,7 +232,8 @@ export async function loadPictures(items: readonly Item[]): Promise<boolean> {
   const need = new Set(items.flatMap(i => (i.type === 'image' && !pictures.has(i.src) ? [i.src] : [])))
   await Promise.all([...need].map(async src => {
     pictures.set(src, null)
-    const blob = await fetchPicture(src).catch(() => undefined)
+    let blob = await fetchPicture(src).catch(() => undefined)
+    for (const f of places) blob ??= await f(src).catch(() => undefined)
     if (blob) pictures.set(src, await createImageBitmap(blob).catch(() => null))
     else pictures.delete(src)
   }))

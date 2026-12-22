@@ -12,6 +12,7 @@ export const I = {
   search: i('M15.5 15.5 20 20', '<circle cx="10.5" cy="10.5" r="6"/>'),
   minus: i('M6 12h12'), plus: i('M12 5.5v13M5.5 12h13'), more: i('', '<g fill="currentColor" stroke="none"><circle cx="5.5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="18.5" cy="12" r="1.5"/></g>'),
   close: i('M7 7l10 10M17 7 7 17'), back: i('M14 6.5 8.5 12l5.5 5.5'), forth: i('M10 6.5 15.5 12 10 17.5'), down: i('M7 10l5 5 5-5'),
+  side: i('M4.5 5.5h15a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1h-15a1 1 0 0 1-1-1v-11a1 1 0 0 1 1-1zM9.5 5.5v13M5.8 8.5h1.6M5.8 11h1.6M5.8 13.5h1.6'),
   screen: i('M4 5h16v11H4zM9 19.5h6M12 16v3.5M8 12.5l5-5 1.5 1.5-5 5H8z'),
   gear: i('M4 7h9M17 7h3M4 17h3M11 17h9M4 12h16', '<circle cx="15" cy="7" r="2" fill="var(--side,transparent)"/><circle cx="9" cy="17" r="2" fill="var(--side,transparent)"/>'),
   lock: i('M6 11h12v9H6zM8.5 11V8a3.5 3.5 0 0 1 7 0v3M12 14.5v2'), finger: i('M7 17c1-2 1.2-3.5 1.2-5a3.8 3.8 0 0 1 7.6 0c0 2.5-.4 5-1.3 7.5M12 12c0 3-.6 5.5-2 8M5 13.5c.3-5.5 3-8.5 7-8.5 4.5 0 7 3.2 7 7.5 0 1.5-.1 3-.4 4.5'),

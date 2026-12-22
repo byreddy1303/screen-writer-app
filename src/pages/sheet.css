@@ -51,8 +51,8 @@ select { border: 0; border-radius: 7px; background: var(--page); padding: 4px 6p
 .sheet { position: relative; scroll-margin-top: 66px; background: #fff; box-shadow: 0 0 0 1px rgb(23 33 58 / .08), 0 8px 26px -10px rgb(23 33 58 / .5); flex: none; overflow: clip }
 .sheet canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block }
 .paneled #stage { padding-left: 228px }
-.slides #stage { padding: 62px 76px 100px 32px }
-.slides.paneled #stage { padding-left: 228px }
+.slides #stage { padding: calc(62px + var(--tray-top, 0px)) calc(76px + var(--tray-right, 0px)) 100px calc(32px + var(--tray-left, 0px)) }
+.slides.paneled #stage { padding-left: calc(228px + var(--tray-left, 0px)) }
 .slides #stage > .sheet:not(.now) { display: none }
 .full > header, .full #panel { display: none }
 .full, .full #stage { background: #000 }
@@ -70,7 +70,7 @@ select { border: 0; border-radius: 7px; background: var(--page); padding: 4px 6p
 /* Words read off a picture. */
 .textLayer > .seen { position: absolute; font-size: 0; transform-origin: 0 0; z-index: 1 } .textLayer > .seen > span { font-family: sans-serif; line-height: 1 }
 .textLayer ::selection { background: rgb(60 102 214 / .28) }
-@media (max-width: 1080px) { #present, #paperbox { display: none } }
+@media (max-width: 1080px) { #paperbox { display: none } } @media (max-width: 940px) { #present { display: none } }
 @media (max-width: 860px) { #view, #add { display: none } body > header { grid-template-columns: auto 1fr auto } }
 
 /* ---------- beside the page ---------- */

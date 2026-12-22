@@ -3,7 +3,7 @@ import { InkDoc } from '../core/doc'
 import { innerDoc, OURS } from '../core/frames'
 import { bounds, union } from '../core/geometry'
 import { makeHost, TOP } from '../core/layers'
-import { atNight, isMarker, loadPictures, luminance, paint, setPictures } from '../core/paint'
+import { alsoPictures, atNight, isMarker, loadPictures, luminance, paint } from '../core/paint'
 import css from '../core/style.css'
 import type { Item, Rect } from '../core/types'
 import { mergePrefs } from '../core/types'
@@ -128,7 +128,7 @@ export class Pad {
       if (!this.prefs.inks.includes(this.prefs.color)) this.prefs.inks = [...this.prefs.inks.slice(0, 4), this.prefs.color]
     }
     this.dark = this.around.dark?.() ?? (feel.theme === 'dark' || (feel.theme === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches))
-    setPictures(picture)
+    alsoPictures(picture)
     this.board = new Board(this.prefs, { pressure: feel.pressure, touch: feel.touch, smooth: feel.smooth }, {
       change: () => this.renderSoon(),
       press: () => { this.mine = this.over = true; this.shutPop(); this.hideTip(); if (!this.prefs.seen) this.keep({ seen: true }); this.hint.hidden = true },
@@ -385,7 +385,7 @@ export class Pad {
       this.mine = true
       if (this.pop && !(e.target as Element).closest('.pop, [aria-expanded]')) this.shutPop()
       // With no test underneath, the keyboard comes along with the pen, so letters pressed next aren't typed into a note.
-      if (!this.around.test) { const a = this.win.document.activeElement; if (a && a !== host && a !== this.win.document.body) { (a as HTMLElement).blur(); this.took = true } }
+      if (!this.around.test) { const a = this.win.document.activeElement; if (a && a !== host && a !== this.win.document.body) { this.around.taking?.(); (a as HTMLElement).blur(); this.took = true } }
     }, true)
   }
 
@@ -531,6 +531,7 @@ export class Pad {
   hide() {
     this.board.settle()
     this.state = 'shut'; this.over = this.mine = false; this.shutPop(); this.hideTip(); this.layout(); void this.flush(); this.remember()
+    if (this.took) { this.took = false; this.around.shut?.() }
     if (window !== top) this.destroy()
   }
   /** The key that brings it out puts it away again. */
@@ -693,6 +694,7 @@ export class Pad {
         break
       }
       case 'more': {
+        const keep = this.around.keep?.()
         kids.push(
           choice('Paper', [['squares', 'Squared'], ['ruled', 'Ruled'], ['dots', 'Dotted'], ['plain', 'Plain']] as [Paper, string][], p.paper, paper => this.keep({ paper })),
           choice('Paper colour', [['light', 'White paper'], ['dark', 'Dark paper']], p.dark ? 'dark' : 'light', v => this.keep({ dark: v === 'dark' })),
@@ -703,6 +705,7 @@ export class Pad {
           flip(this.around.test ? 'Time on each question' : 'Time on each sheet', p.times, times => this.keep({ times })),
           flip('Tidy shapes, scribble to erase', p.shapes && p.scribble, v => this.keep({ shapes: v, scribble: v }), 'Hold still at the end of a stroke'),
           h('hr'),
+          ...(keep ? [item(keep.label, keep.why, () => void this.keepPhoto(keep))] : []),
           item('Save every sheet as a PDF', this.around.test ? 'With the time you spent on each question' : 'In Downloads', () => void this.savePdf()),
           item('Copy this sheet as a picture', undefined, () => void this.copyPhoto()),
           item('Earlier rough work', undefined, () => { this.popKind = 'sets'; this.fill() }),
@@ -782,6 +785,12 @@ export class Pad {
     this.shutPop(); this.board.settle()
     if (!this.board.doc.size) return this.say('Nothing is written yet.')
     try { if (!navigator.clipboard?.write) throw 0; await navigator.clipboard.write([new ClipboardItem({ 'image/png': this.board.photo() })]); this.say('Copied. Paste it anywhere.') } catch { this.say('It can’t be copied here. Save it as a PDF instead.') }
+  }
+  /** Out of the rough work and into the notes, where it stays. */
+  private async keepPhoto(to: { run(picture: Blob): Promise<string> }) {
+    this.shutPop(); this.board.settle()
+    if (!this.board.doc.size) return this.say('Nothing is written yet.')
+    try { this.say(await to.run(await this.board.photo())) } catch (e) { this.say((e as Error).message || 'That didn’t work.') }
   }
   /** Drag round a figure on the page, and it is on the sheet to be written on. */
   private async snip() {

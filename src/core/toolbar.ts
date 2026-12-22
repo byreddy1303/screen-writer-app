@@ -67,7 +67,7 @@ export class Toolbar {
 
   show(show: boolean) {
     this.shown = show; this.el.hidden = !show
-    if (!show) { this.closePopover(); this.hideTip() } else this.layout()
+    if (!show) { this.closePopover(); this.hideTip(); this.w.env.placed?.() } else this.layout()
   }
 
   /* ---------- building ---------- */
@@ -238,25 +238,35 @@ export class Toolbar {
 
   layout() {
     if (!this.shown) return
-    const { edge, pos } = this.w.prefs.dock, el = this.el, side = edge === 'left' || edge === 'right'
+    const { edge, pos } = this.w.prefs.dock, el = this.el, side = edge === 'left' || edge === 'right', { margin } = this.w, off = { top: margin.top + 14, bottom: 14, left: margin.left + 14, right: margin.right + 14 }
     el.dataset.edge = edge
     el.style.cssText = ''
     const m = 14
     this.cramped = false
-    el.classList.toggle('small', this.w.prefs.small)
+    if (side && margin.top) el.style.maxHeight = `calc(100vh - ${off.top + m}px)`
+    el.classList.toggle('small', this.w.prefs.small); el.classList.remove('tight')
     if (side && el.scrollHeight > el.clientHeight + 1) { this.cramped = true; el.classList.add('small') }
+    // Where one row can't hold it, everything stands a little closer before a second is begun.
+    if (!side && el.offsetHeight > 88) el.classList.add('tight')
     const r = el.getBoundingClientRect()
     // Hold the width it chose, or moving it right would squeeze it into wrapping.
     el.style.width = `${Math.ceil(r.width)}px`
     if (side) {
-      const y = Math.max(m, Math.min(innerHeight - r.height - m, pos * innerHeight - r.height / 2))
-      Object.assign(el.style, { top: `${y}px`, [edge]: `${m}px` })
+      const y = Math.max(off.top, Math.min(innerHeight - r.height - m, pos * innerHeight - r.height / 2))
+      Object.assign(el.style, { top: `${y}px`, [edge]: `${off[edge]}px` })
     } else {
-      const x = Math.max(m, Math.min(innerWidth - r.width - m, pos * innerWidth - r.width / 2))
-      Object.assign(el.style, { left: `${x}px`, [edge]: `${m}px` })
+      const x = Math.max(off.left, Math.min(innerWidth - r.width - m, pos * innerWidth - r.width / 2))
+      Object.assign(el.style, { left: `${x}px`, [edge]: `${off[edge]}px` })
     }
     if (this.popFrom) this.placePop()
     this.toastEl.style.bottom = edge === 'bottom' ? `${r.height + m + 14}px` : '24px'
+    this.w.env.placed?.()
+  }
+  /** Where it stands and how much room it takes from that side of the window. Null while it is put away. */
+  get place(): { edge: Prefs['dock']['edge']; deep: number } | null {
+    if (!this.shown) return null
+    const { edge } = this.w.prefs.dock, r = this.el.getBoundingClientRect()
+    return { edge, deep: Math.round((edge === 'top' || edge === 'bottom' ? r.height : r.width) + 14) }
   }
 
   private drag = (e: PointerEvent) => {
@@ -474,7 +484,7 @@ export class Toolbar {
         break
       }
       case 'save':
-        kids.push(...w.env.exports.filter(a => a.when?.(w) ?? true).map(a => item(a.label, a.hint, () => this.runExport(a.id))))
+        kids.push(...w.env.exports.filter(a => a.when?.(w) ?? true).map(a => item(a.label, a.hint, () => this.saveAs(a.id))))
         break
       case 'more': {
         const mac = w.env.kind === 'mac'
@@ -510,7 +520,8 @@ export class Toolbar {
     pop.replaceChildren(...kids)
   }
 
-  private async runExport(id: string) {
+  /** Save a copy in one of the ways there are, and say how it went. */
+  async saveAs(id: string) {
     this.closePopover()
     this.toast('Saving…')
     try { this.toast(await this.w.env.export(id, this.w)) } catch (e) { this.toast((e as Error).message || 'That could not be saved.') }
