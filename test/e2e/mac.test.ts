@@ -6,17 +6,19 @@ import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { PDFDocument } from 'pdf-lib'
+import { PDFDict, PDFDocument, PDFName } from 'pdf-lib'
 import { _electron, type ElectronApplication, type Page } from 'playwright'
 import { inner } from './apprig.ts'
 import { deck } from './deck.ts'
 import { OUT, pause, stroke, wave } from './helpers.ts'
 
 let app: ElectronApplication, page: Page, over: Page, home: string
+/** Anything the pages complained about, such as a picture the app's own rules turned away. */
+const said: string[] = []
 const items = () => over.evaluate(() => window.writer.doc.items.length)
 const start = async () => {
   app = await _electron.launch({ args: ['.', `--user-data-dir=${home}`, ...(process.platform === 'linux' ? ['--no-sandbox'] : [])] })
-  page = await app.firstWindow(); await page.waitForSelector('body.ready')
+  page = await app.firstWindow(); page.on('console', m => { if (m.type() === 'error') said.push(m.text()) }); page.on('pageerror', e => said.push(e.message)); await page.waitForSelector('body.ready')
   await app.evaluate(({ app: a }, dir) => a.setPath('downloads', dir), join(home, 'downloads'))
 }
 before(async () => { await mkdir(OUT, { recursive: true }); home = await mkdtemp(join(tmpdir(), 'kalam-')); await mkdir(join(home, 'downloads')); await start() })
@@ -63,6 +65,26 @@ test('a PDF opened from Finder lands in the library', async () => {
   assert.match(f.url(), /sheet\.html/); assert.equal(await f.locator('#title').inputValue(), 'Lecture 7 Registers')
 })
 
+test('the Go menu has every place, under the keys the side shows', async () => {
+  const menu = await app.evaluate(({ Menu }) => Menu.getApplicationMenu()!.items.find(i => i.label === 'Go')!.submenu!.items.filter(i => i.type !== 'separator').map(i => [i.label, i.accelerator?.replace('CommandOrControl+', '')]))
+  assert.deepEqual(menu.slice(0, 5), [['Library', '1'], ['Calendar', '2'], ['Journal', '3'], ['Tijori', '4'], ['Culture', '5']])
+  await app.evaluate(({ Menu }) => Menu.getApplicationMenu()!.items.find(i => i.label === 'Go')!.submenu!.items.find(i => i.label === 'Culture')!.click()); await pause(900)
+  assert.equal(await page.locator('.head h1').textContent(), 'Cultureసంస్కృతి')
+})
+test('the Telugu calendar prints in its own letters, twelve pages of it', async () => {
+  await page.keyboard.press('Control+2'); await pause(900)
+  await page.locator('#view').getByRole('button', { name: 'More', exact: true }).click(); await page.getByRole('menuitem', { name: /Make a 2027/ }).click()
+  await page.locator('.tab.on', { hasText: 'Telugu calendar 2027' }).waitFor({ timeout: 40000 }); await pause(1200)
+  const f = await inner(page); assert.equal(await f.locator('#total').textContent(), '/ 12')
+  await f.getByRole('button', { name: 'Save a copy' }).click(); await f.getByRole('button', { name: /^PDF with your ink/ }).click()
+  let name: string | undefined
+  for (let i = 0; i < 60 && !name; i++) { await pause(250); name = (await readdir(join(home, 'downloads'))).find(x => x.startsWith('Telugu') && x.endsWith('.pdf')) }
+  assert.ok(name, 'a PDF arrived'); await pause(500); const pdf = await readFile(join(home, 'downloads', name)); await writeFile(`${OUT}/calendar.pdf`, pdf)
+  const fonts = (await PDFDocument.load(pdf)).context.enumerateIndirectObjects().map(([, o]) => (o instanceof PDFDict ? String(o.get(PDFName.of('FontName')) ?? '') : '')).filter(Boolean)
+  assert.ok(fonts.some(x => /AnekTelugu/.test(x)), 'with the Telugu letters inside it'); assert.deepEqual(fonts.filter(x => !/Anek|Eczar/.test(x)), [], 'and nothing borrowed from the system')
+})
+test('nothing was turned away by the app’s own rules', () => { assert.deepEqual(said.filter(x => !/sneaked|script-src/.test(x)), []) })
+
 test('the overlay covers the display, floats above everything, and takes ink', async () => {
   const [w] = await Promise.all([app.waitForEvent('window'), page.getByRole('button', { name: 'Write on screen' }).click()]); over = w
   await over.getByRole('toolbar', { name: 'Screen Writer tools' }).waitFor(); await pause(900)
@@ -71,6 +93,9 @@ test('the overlay covers the display, floats above everything, and takes ink', a
   await over.getByRole('button', { name: 'Fountain pen' }).click(); await stroke(over, wave(200, 200, 300, 14))
   assert.equal(await items(), 1)
   assert.equal(await over.evaluate(() => getComputedStyle(document.body).backgroundColor), 'rgba(0, 0, 0, 0)')
+  // The tray wears the same cloth here as in the app.
+  assert.match(await over.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--edge-s')), /^url\("data:image\/svg/)
+  await over.screenshot({ path: `${OUT}/overlay.png` })
 })
 test('Escape hands the pointer to the app underneath; the ink stays', async () => {
   await over.keyboard.press('Escape'); await pause(150)
