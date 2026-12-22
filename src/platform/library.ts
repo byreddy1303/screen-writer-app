@@ -101,9 +101,10 @@ export async function remove(id: string) {
 
 export const loadPrefs = () => kv.get<Partial<Prefs>>('prefs')
 let prefTimer: ReturnType<typeof setTimeout> | undefined
+/** The mark tells our own change apart from another window's. Preferences have a `stamp` already, which is the block print. */
 export function savePrefs(p: Prefs) {
   clearTimeout(prefTimer)
-  prefTimer = setTimeout(() => { kv.set({ prefs: { ...structuredClone(p), stamp: crypto.randomUUID() } }).catch(() => {}) }, 120)
+  prefTimer = setTimeout(() => { kv.set({ prefs: { ...structuredClone(p), mark: crypto.randomUUID() } }).catch(() => {}) }, 120)
 }
 export const watchPrefs = (cb: (p: Partial<Prefs>) => void) => kv.watch<Partial<Prefs>>('prefs', p => p && cb(p))
 

@@ -158,7 +158,8 @@ export function mergePrefs(saved: Partial<Prefs> | undefined): Prefs {
   const out = { ...base, ...saved }
   out.pens = { ...base.pens, ...saved.pens }
   for (const k of ['shape', 'text', 'note', 'eraser', 'dock', 'stamp'] as const) {
-    Object.assign(out, { [k]: { ...base[k], ...saved[k] } })
+    // Up to 2.0 a marker was saved over `stamp` by mistake, so take only what has the right shape.
+    Object.assign(out, { [k]: { ...base[k], ...(typeof saved[k] === 'object' ? saved[k] : undefined) } })
   }
   return out
 }

@@ -51,7 +51,7 @@ function chromeKV(): KV {
         if (!(key in c)) return
         const v = c[key].newValue
         const own = mine.get(key)
-        // Chrome hands objects back with keys in a different order, so compare by stamp where there is one.
+        // Chrome hands objects back with keys in a different order, so compare by its mark where there is one.
         if (own !== undefined && v !== undefined && same(own, v)) return
         cb(v as never)
       }
@@ -62,8 +62,9 @@ function chromeKV(): KV {
 }
 
 function same(own: string, v: unknown) {
-  const o = JSON.parse(own) as { stamp?: string } | null, stamp = (v as { stamp?: string } | null)?.stamp
-  return o && stamp ? o.stamp === stamp : own === JSON.stringify(v)
+  const markOf = (x: unknown) => { const o = x as { mark?: unknown; stamp?: unknown } | null, m = o?.mark ?? o?.stamp; return typeof m === 'string' ? m : undefined }
+  const mark = markOf(v)
+  return mark ? markOf(JSON.parse(own)) === mark : own === JSON.stringify(v)
 }
 
 const wait = <T>(r: IDBRequest<T>) => new Promise<T>((ok, no) => { r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error) })

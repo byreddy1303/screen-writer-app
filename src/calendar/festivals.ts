@@ -11,7 +11,7 @@ import { DAY, dayAt, dayOf, IST, kartes, monthAt, moonEclipse, moonrise, plus, r
 /** The part of the day a tithi has to be present in. */
 export type Part = 'sunrise' | 'morning' | 'midday' | 'afternoon' | 'dusk' | 'midnight' | 'dawn' | 'moonrise'
 interface Lunar { m: number; t: number; at?: Part | 'fast'; /** Which day to take when two would do. */ of?: 'first' | 'last'; /** Kept in the extra month as well. */ extra?: boolean }
-type Rule = Lunar | { enters: number } | { from: string; plus: number } | { date: string } | ((year: number, p: Place, get: (id: string) => string[]) => (string | { day: string; why: string })[])
+type Rule = Lunar | { enters: number } | { from: string; plus: number } | { date: string } | ((year: number, p: Place, get: (id: string) => string[]) => (string | { day: string; why: string; does?: string })[])
 export type Kind = 'feast' | 'vow' | 'sun' | 'birth' | 'folk' | 'civil' | 'moon'
 export interface Occasion {
   id: string; te: string; en: string; about: string
@@ -88,14 +88,40 @@ const daysOf = (m: number, year: number, p: Place) => { const [a, b] = yearSpan(
 
 const moonEclipses = (y: number, p: Place) => moonEclipse(...yearSpan(y), p).map(e => ({ day: dayAt(e.from), why: `The shadow is on the Moon from ${when(e.from)} to ${when(e.to)}${e.seen > e.from + 6e4 ? `. In ${p.name} the Moon rises already eclipsed, at ${clock(e.seen)}` : ''}${e.gone < e.to - 6e4 ? `. It sets in ${p.name} at ${clock(e.gone)}, before the end` : ''}. ${e.full ? 'The whole Moon is covered at the deepest.' : 'Only part of the Moon is covered.'}` }))
 const sunEclipses = (y: number, p: Place) => sunEclipse(...yearSpan(y), p).map(e => ({ day: dayAt(e.from), why: `Seen from ${p.name}, from ${when(e.from)} to ${clock(e.to)}, with ${Math.round(e.most * 100)}% of the Sun covered at most.` }))
+/** Bathukamma's nine evenings. Each has a name of its own, and something of its own to eat. */
+const EVENINGS: [te: string, en: string, food: string][] = [
+  ['ఎంగిలి పూల బతుకమ్మ', 'Engili Pula', 'sesame with rice flour'], ['అటుకుల బతుకమ్మ', 'Atukula', 'flattened rice with jaggery and lentils'], ['ముద్దపప్పు బతుకమ్మ', 'Muddapappu', 'soft dal, with milk and jaggery'],
+  ['నానబియ్యం బతుకమ్మ', 'Nanabiyyam', 'soaked rice, with milk and jaggery'], ['అట్ల బతుకమ్మ', 'Atla', 'atlu, thin pancakes'], ['అలిగిన బతుకమ్మ', 'Aligina', ''],
+  ['వేపకాయల బతుకమ్మ', 'Vepakayala', 'bites of rice flour fried in the shape of neem fruit'], ['వెన్నముద్దల బతుకమ్మ', 'Vennamuddala', 'sesame, butter and jaggery'], ['సద్దుల బతుకమ్మ', 'Saddula', 'saddulu, rice mixed five ways'],
+]
+const NTH = ['first', 'second', 'third', 'fourth', 'fifth', 'sixth', 'seventh', 'eighth', 'ninth']
+const evenings: Occasion[] = EVENINGS.map(([te, en, food], i) => ({
+  id: `bathukamma${i + 1}`, te, en: `${en} Bathukamma`, rank: i === 8 ? 1 : 2, kind: 'folk',
+  // It opens on Mahalaya Amavasya and closes on Durgashtami. Now and then the moon makes that a day longer, and then an evening goes without a name.
+  rule: (_y, _p, get) => get('petramasa').flatMap((a, k) => { const z = get('durgashtami')[k], day = i === 8 ? z : plus(a, i); return z && (i === 8 || day < z) ? [{ day, why: i === 8 ? 'It is the evening of Durgashtami, the last of the nine.' : i ? `It is the ${NTH[i]} evening, counting from Mahalaya Amavasya.` : 'It opens on the evening of Mahalaya Amavasya.' }] : [] }),
+  about: i === 0 ? `Bathukamma opens: nine evenings of flowers across Telangana. Women stack wild flowers into a small tower, then sing and clap as they go round it. The offering is ${food}.`
+    : i === 5 ? 'The sixth evening of Bathukamma. The goddess is said to be sulking, so nothing is offered to her.'
+    : i === 8 ? `The last and largest evening of Bathukamma. Tall stacks of tangedu, gunugu and marigold are carried to the lake and floated away. The offering is ${food}.` : `The ${NTH[i]} evening of Bathukamma. The offering is ${food}.`,
+}))
+
+/** The four days of the jatara at Medaram, from a Wednesday to a Saturday, in the week of Magha pournami. */
+const medaram = (even: boolean): Rule => (y, _p, get) => ((y % 2 === 0) !== even ? [] : get('maghapournami').flatMap(full => {
+  let d = full; while (weekday(d) !== 3) d = plus(d, -1)
+  const said = y === 2026 || y === 2027 ? 'The priests of the jatara announced these dates.' : 'Worked out from Magha pournami. The priests of the jatara announce the dates.'
+  return ['Saralamma is brought from Kannepalli to her platform, the gadde.', 'Sammakka is brought down from her hill, Chilakalagutta.', 'Both are on their platforms, and the crowds make their offerings.', 'The two go back to the forest.'].map((does, i) => ({ day: plus(d, i), does, why: said }))
+}))
+
 export const OCCASIONS: Occasion[] = [
   // Pushyam and the turn of the Sun
   { id: 'bhogi', te: 'భోగి', en: 'Bhogi', rank: 1, kind: 'feast', rule: { from: 'sankranti', plus: -1 }, about: 'The eve of Sankranti. Before dawn, families burn worn-out things in a bonfire, the bhogi mantalu, and in the evening small children are showered with regi pallu, coins and flowers.' },
   { id: 'sankranti', te: 'మకర సంక్రాంతి', en: 'Makara Sankranti', rank: 1, kind: 'sun', rule: (y, p) => { const s = rasis(startOf(`${y}-01-10`), startOf(`${y}-01-20`)).find(x => x.n === 9)!, d = dayAt(s.from), [r, e] = sun(d, p); const late = s.from > r + (e - r) / 2; return [{ day: late ? plus(d, 1) : d, why: `The Sun enters Makaram at ${when(s.from)}. ${late ? 'That is after midday, so Telugu panchangams keep the festival on the next day.' : 'That is before midday, so the festival is the same day.'}` }] }, about: 'Pedda Panduga, the big festival, when the harvest comes home. Courtyards fill with muggulu and gobbemmalu, Haridasus and Gangireddulu go from door to door, and families remember their elders.', note: { '2026': 'Calendars that go by the moment the Sun changes rasi mark 14 January. Both states keep 15 January.' } },
-  { id: 'kanuma', te: 'కనుమ', en: 'Kanuma', rank: 1, kind: 'feast', rule: { from: 'sankranti', plus: 1 }, about: 'A day of thanks to cattle, who are bathed, decorated and worshipped for their share in the harvest.' },
+  { id: 'kanuma', te: 'కనుమ', en: 'Kanuma', rank: 1, kind: 'feast', rule: { from: 'sankranti', plus: 1 }, about: 'A day of thanks to cattle, who are bathed, decorated and worshipped for their share in the harvest. In Konaseema, tall frames of bamboo and cloth, the prabhalu, are carried through the fields to Jagganna Thota.' },
   { id: 'mukkanuma', te: 'ముక్కనుమ', en: 'Mukkanuma', rank: 2, kind: 'feast', rule: { from: 'sankranti', plus: 2 }, about: 'The fourth day of the festival. Newly married women begin the Savitri Gauri vratam, with nine days of small clay figures.' },
   { id: 'chollangi', te: 'చొల్లంగి అమావాస్య', en: 'Chollangi Amavasya', rank: 2, kind: 'moon', rule: { m: 9, t: NEW }, about: 'Pushya amavasya. People bathe where the Godavari meets the sea at Chollangi, near Kakinada. In the north it is Mauni Amavasya.' },
+  { id: 'nagoba', te: 'నాగోబా జాతర', en: 'Nagoba jatara', rank: 2, kind: 'folk', rule: { m: 9, t: NEW, at: 'midnight' }, about: 'The Mesram clan of the Raj Gonds open the festival of their serpent god at Keslapur, in Adilabad district, at midnight on the new moon of Pushyam, with water carried from the Godavari. New daughters-in-law are presented to him. It lasts five days.' },
   // Magham
+  { id: 'medaram', te: 'మేడారం సమ్మక్క సారలమ్మ జాతర', en: 'Medaram jatara', rank: 1, kind: 'folk', rule: medaram(true), about: 'Every second year millions walk into the forest at Medaram, in Mulugu district, for Sammakka and Saralamma. As the Koyas tell it, mother and daughter stood up to the Kakatiya army when tribute was asked in a year of drought. They have no images. The offering is jaggery, and here it is called bangaram, gold.' },
+  { id: 'medaramchinna', te: 'మేడారం చిన్న జాతర', en: 'Medaram small jatara', rank: 2, kind: 'folk', rule: medaram(false), about: 'In the years between, a smaller jatara for Sammakka and Saralamma is held at Medaram, in the forest of Mulugu district.' },
   { id: 'sripanchami', te: 'శ్రీ పంచమి', en: 'Sri Panchami', rank: 1, kind: 'feast', rule: { m: 10, t: S(5), at: 'morning' }, about: 'Saraswati’s day, also called Vasanta Panchami. Children write their first letters, and thousands come to Basara in Telangana for aksharabhyasam.' },
   { id: 'rathasaptami', te: 'రథ సప్తమి', en: 'Ratha Saptami', rank: 1, kind: 'feast', rule: { m: 10, t: S(7), at: 'dawn' }, about: 'The birthday of the Sun, who turns his chariot north. People bathe at dawn with seven jilledu leaves on the head and shoulders. Arasavalli and Tirumala hold great processions.' },
   { id: 'bhishmashtami', te: 'భీష్మాష్టమి', en: 'Bhishmashtami', rank: 2, kind: 'vow', rule: { m: 10, t: S(8), at: 'midday' }, about: 'The day Bhishma chose to leave his body, having waited for the Sun to turn north. Water is offered to him, even by those whose own fathers are living.' },
@@ -138,13 +164,15 @@ export const OCCASIONS: Occasion[] = [
   { id: 'ananta', te: 'అనంత పద్మనాభ వ్రతం', en: 'Ananta Padmanabha Vratam', rank: 1, kind: 'vow', rule: { m: 5, t: S(14) }, about: 'The vratam of Vishnu on the endless serpent, with a thread of fourteen knots. In Hyderabad it is the day of the great Ganesh immersion, the nimajjanam.' },
   { id: 'mahalaya', te: 'మహాలయ పక్షం', en: 'Mahalaya Paksham begins', rank: 2, kind: 'moon', rule: { m: 5, t: B(1) }, about: 'A fortnight for one’s ancestors, each remembered on the tithi of their passing.' },
   { id: 'undralla', te: 'ఉండ్రాళ్ళ తద్ది', en: 'Undralla Taddi', rank: 2, kind: 'vow', rule: { m: 5, t: B(3), of: 'last' }, about: 'Girls and women worship Gauri and share undrallu, steamed balls of rice.' },
-  { id: 'petramasa', te: 'మహాలయ అమావాస్య', en: 'Mahalaya Amavasya', rank: 1, kind: 'moon', rule: { m: 5, t: NEW, at: 'afternoon' }, about: 'Petramasa in Telangana: the day to remember every ancestor. The same evening the first Bathukamma of the year, Engili Pula Bathukamma, is made.' },
+  { id: 'petramasa', te: 'మహాలయ అమావాస్య', en: 'Mahalaya Amavasya', rank: 1, kind: 'moon', rule: { m: 5, t: NEW, at: 'afternoon' }, about: 'Petramasa in Telangana: the day to remember every ancestor.' },
+  ...evenings,
   // Aswayujam
   { id: 'navaratri', te: 'దేవీ నవరాత్రులు', en: 'Devi Navaratri begins', rank: 1, kind: 'feast', rule: { m: 6, t: S(1), of: 'first' }, about: 'Nine nights of the goddess. Kanaka Durga of Vijayawada is dressed in a different form each day.' },
   { id: 'moola', te: 'మూలా నక్షత్రం, సరస్వతీ పూజ', en: 'Moola Nakshatram', rank: 2, kind: 'feast', rule: (y, p) => daysOf(6, y, p).slice(0, 10).filter(d => { const [r] = sun(d, p); return stars(r, r + 1000)[0].n === 18 }).slice(0, 1).map(day => { const s = stars(sun(day, p)[0], sun(day, p)[0] + 1000)[0]; return { day, why: `The Moon is in Moola from ${when(s.from)} to ${when(s.to)}.` } }), about: 'Saraswati’s birth star, during Navaratri. Kanaka Durga is dressed as Saraswati, and books are placed before her.' },
-  { id: 'durgashtami', te: 'దుర్గాష్టమి', en: 'Durgashtami', rank: 1, kind: 'feast', rule: { m: 6, t: S(8), at: 'midnight', of: 'first' }, about: 'The eighth night of the goddess. In Telangana it is Saddula Bathukamma, the last and largest: tall stacks of tangedu, gunugu and marigold are carried to the lake, with women singing in circles around them.', note: { '2026': 'Ashtami is there at sunrise on 19 October, so some calendars mark that day. Both states keep 18 October.' } },
+  { id: 'durgashtami', te: 'దుర్గాష్టమి', en: 'Durgashtami', rank: 1, kind: 'feast', rule: { m: 6, t: S(8), at: 'midnight', of: 'first' }, about: 'The eighth night of the goddess, and in Telangana the evening Bathukamma comes to its close.', note: { '2026': 'Ashtami is there at sunrise on 19 October, so some calendars mark that day. Both states keep 18 October.' } },
   { id: 'mahanavami', te: 'మహర్నవమి', en: 'Maharnavami', rank: 1, kind: 'feast', rule: { from: 'dasara', plus: -1 }, about: 'The ninth night. Tools, vehicles, instruments and books are worshipped in Ayudha Puja.' },
   { id: 'dasara', te: 'విజయ దశమి', en: 'Vijaya Dasami', rank: 1, kind: 'feast', rule: { m: 6, t: S(10), at: 'afternoon', of: 'first' }, about: 'Dasara. Rama’s victory over Ravana, and Durga’s over Mahishasura. People bow to the jammi tree, exchange its leaves as gold, and look out for the palapitta, the Indian roller.' },
+  { id: 'sirimanu', te: 'పైడితల్లి సిరిమానోత్సవం', en: 'Sirimanotsavam', rank: 2, kind: 'folk', rule: (_y, _p, get) => get('dasara').map(f => { let d = plus(f, 1); while (weekday(d) !== 2) d = plus(d, 1); return { day: d, why: 'It is the first Tuesday after Vijaya Dasami.' } }), about: 'Vizianagaram’s festival of the goddess Pydithalli. Her priest is carried through the streets high on the tip of a long tree trunk, the sirimanu.' },
   { id: 'kojagari', te: 'కోజాగరీ పౌర్ణమి', en: 'Kojagari Pournami', rank: 2, kind: 'moon', rule: { m: 6, t: FULL, at: 'midnight' }, about: 'Lakshmi asks who is awake, ko jagarti. Also the birthday of Valmiki.' },
   { id: 'atlataddi', te: 'అట్ల తద్ది', en: 'Atla Taddi', rank: 1, kind: 'vow', rule: { m: 6, t: B(3), of: 'last' }, about: 'Women fast until moonrise and offer atlu, small dosas, to Gauri. Girls wake before dawn to eat, play and swing.' },
   { id: 'dhanteras', te: 'ధన త్రయోదశి', en: 'Dhana Trayodasi', rank: 2, kind: 'feast', rule: { m: 6, t: B(13), at: 'dusk' }, about: 'Dhanvantari, physician of the gods, rose from the ocean of milk. Lakshmi is worshipped, and gold or metal is bought.' },
@@ -182,11 +210,13 @@ export const OCCASIONS: Occasion[] = [
   { id: 'telangana', te: 'తెలంగాణ ఆవిర్భావ దినోత్సవం', en: 'Telangana Formation Day', rank: 2, kind: 'civil', rule: { date: '06-02' }, about: 'Telangana became a state on this day in 2014.' },
   { id: 'independence', te: 'స్వాతంత్ర్య దినోత్సవం', en: 'Independence Day', rank: 2, kind: 'civil', rule: { date: '08-15' }, about: 'India became independent in 1947. The flag was designed by Pingali Venkayya, from near Machilipatnam.' },
   { id: 'telugu', te: 'తెలుగు భాషా దినోత్సవం', en: 'Telugu Language Day', rank: 2, kind: 'civil', rule: { date: '08-29' }, about: 'The birthday of Gidugu Venkata Ramamurthy, who argued that Telugu should be written as it is spoken.' },
+  { id: 'telanganabhasha', te: 'తెలంగాణ భాషా దినోత్సవం', en: 'Telangana Language Day', rank: 2, kind: 'civil', rule: { date: '09-09' }, about: 'The birthday of the poet Kaloji Narayana Rao, who wrote in the Telugu that Telangana speaks.' },
   { id: 'gandhi', te: 'గాంధీ జయంతి', en: 'Gandhi Jayanti', rank: 2, kind: 'civil', rule: { date: '10-02' }, about: 'Mahatma Gandhi was born on this day in 1869.' },
   { id: 'andhra', te: 'ఆంధ్రప్రదేశ్ అవతరణ దినోత్సవం', en: 'Andhra Pradesh Formation Day', rank: 2, kind: 'civil', rule: { date: '11-01' }, about: 'Andhra Pradesh was formed on this day in 1956, the first state drawn around a language having come three years before.' },
 ]
 
-export interface Found { day: string; what: Occasion; why?: string }
+/** `does` is what happens on this day, for festivals that run over several. */
+export interface Found { day: string; what: Occasion; why?: string; does?: string }
 const years = new Map<string, Found[]>()
 /** Every occasion in a year of the English calendar, in order. */
 export function occasions(year: number, p: Place): Found[] {

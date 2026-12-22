@@ -326,11 +326,13 @@ export function paintTile(x: Ctx, t: Tile, c: Ways) {
 
 /* ---------- block-print stamps ---------- */
 
-export type Motif = 'mango' | 'lotus' | 'marigold' | 'feather' | 'sprig' | 'sun' | 'diya' | 'star' | 'jasmine' | 'gopuram' | 'moon' | 'muggu'
+export type Motif = 'mango' | 'lotus' | 'marigold' | 'feather' | 'sprig' | 'sun' | 'diya' | 'star' | 'jasmine' | 'gopuram' | 'moon' | 'muggu' | 'bathukamma' | 'thoranam' | 'bonam' | 'veena' | 'palapitta' | 'gajjelu'
 export const MOTIFS: { id: Motif; name: string }[] = [
   { id: 'mango', name: 'Mango' }, { id: 'lotus', name: 'Lotus' }, { id: 'marigold', name: 'Marigold' }, { id: 'feather', name: 'Peacock feather' },
   { id: 'jasmine', name: 'Jasmine' }, { id: 'sprig', name: 'Sprig' }, { id: 'diya', name: 'Lamp' }, { id: 'sun', name: 'Sun' }, { id: 'moon', name: 'Moon' },
   { id: 'star', name: 'Star' }, { id: 'gopuram', name: 'Gopuram' }, { id: 'muggu', name: 'Muggu' },
+  { id: 'bathukamma', name: 'Bathukamma' }, { id: 'thoranam', name: 'Kakatiya thoranam' }, { id: 'bonam', name: 'Bonam' }, { id: 'veena', name: 'Bobbili veena' },
+  { id: 'palapitta', name: 'Palapitta, the bird of Dasara' }, { id: 'gajjelu', name: 'Dancer’s bells' },
 ]
 /** Filled with the even-odd rule inside a 100 by 100 box around the origin, like a carved wooden block. */
 const CUT: Record<Motif, () => string> = {
@@ -370,6 +372,64 @@ const CUT: Record<Motif, () => string> = {
       return [x - ((y2 - y) / l) * e, y + ((x2 - x) / l) * e] as [number, number]
     }))
     return line(1.25) + line(-1.25) + beads(0, 0, 4, 31, 2.8) + beads(0, 0, 4, 14, 2.4, Math.PI / 4) + dot(0, 0, 3) + beads(0, 0, 4, 40, 2.2, Math.PI / 4)
+  },
+  // Flowers stacked in rings, one kind to a ring, on a brass plate, with a pumpkin flower on top.
+  bathukamma: () => {
+    let d = 'M-46 37C-28 47 28 47 46 37L43 33.5H-43Z' + 'M-14 44.5C-8 46.5 8 46.5 14 44.5L17 49H-17Z'
+    const rings: [number, number, number][] = [[27, 6, 7], [14.5, 5.4, 6], [3.5, 4.9, 5], [-6.5, 4.4, 4], [-15.5, 3.9, 3]]
+    rings.forEach(([y, r, count], k) => { for (let i = 0; i < count; i++) { const x = (i - (count - 1) / 2) * r * 2.12; d += k % 2 ? ring(x, y, 6, r * 0.34, r * 0.72, r * 0.3, Math.PI / 6, 0.6, 0.9) + dot(x, y, r * 0.24) : dot(x, y, r) + ring(x, y, 6, r * 0.3, r * 0.5, r * 0.17, 0, 0.55, 0.6) } })
+    return d + [[0, 17, 5], [0.62, 14, 4], [-0.62, 14, 4], [1.2, 11, 3.2], [-1.2, 11, 3.2]].map(([a, l, w]) => petal(Math.sin(a) * 3, -21.5 - Math.cos(a) * 3, l, w, a - Math.PI / 2, 0.5)).join('')
+  },
+  // The stone gateway of Warangal: paired pillars, brackets that curl, a carved band, and buds along the top.
+  thoranam: () => {
+    let d = box(-47, 43, 94, 4.4)
+    for (const s of [-1, 1]) {
+      const post = (x: number, w: number, top: number) => { const foot = poly([s * (x - w * 0.85), 41], [s * (x + w * 0.85), 41], [s * (x + w * 0.6), 34], [s * (x - w * 0.6), 34]), cap = box(s * x - w * 0.8, top, w * 1.6, 3.4); return foot + box(s * x - w / 2, top + 5, w, 27 - top) + cap }
+      d += post(22, 8, -14) + post(38, 6, 2) + diamond(s * 22, 8, 1.7, 5) + diamond(s * 22, 22, 1.7, 5) + diamond(s * 38, 18, 1.3, 4.4)
+      d += `M${s * 44} 0L${s * 31} 0L${s * 31}-4L${s * 41}-4C${s * 45}-4 ${s * 47}-7 ${s * 46}-11C${s * 50}-6 ${s * 49} 0 ${s * 44} 0Z` + `M${s * 17}-14C${s * 15}-5 ${s * 9} 0 ${s * 2.5} 2C${s * 6}-3 ${s * 8}-8 ${s * 8}-14Z`
+      d += `M${s * 40}-17C${s * 47}-17 ${s * 50}-22 ${s * 49}-28C${s * 46}-24 ${s * 44}-23 ${s * 40}-23Z` + petal(s * 33, -39, 10, 3, -Math.PI / 2 + s * 0.5, 0.5)
+    }
+    d += box(-39.4, -23, 78.8, 6) + box(-33, -34, 66, 9) + box(-37, -38, 74, 2.8)
+    for (let i = -3; i <= 3; i++) d += petal(i * 8.6, -25.8, 7.4, 2.3, -Math.PI / 2, 0.45)
+    return d + petal(0, -39, 12, 3.8, -Math.PI / 2, 0.5) + petal(-16.5, -39, 9.5, 3, -Math.PI / 2, 0.5) + petal(16.5, -39, 9.5, 3, -Math.PI / 2, 0.5)
+  },
+  // Rice in a painted pot, neem leaves round its neck, and a lamp burning on top.
+  bonam: () => {
+    let d = 'M-31 15C-34 52 34 52 31 15C28-1-28-1-31 15Z' + 'M-15-1.5C-8 1 8 1 15-1.5L17-6.5C8-4.5-8-4.5-17-6.5Z'
+    for (let i = -3; i <= 3; i++) d += diamond(i * 7.6, 16 + Math.abs(i) * -0.5, 2.7, 4.6)
+    for (let i = -3; i <= 3; i++) d += dot(i * 8.2, 27 - Math.abs(i) ** 2 * 0.25, 1.9)
+    for (let i = -2; i <= 2; i++) d += petal(i * 7.4, 39 - Math.abs(i) ** 2 * 0.9, 7.4, 2, -Math.PI / 2, 0.45)
+    for (const s of [-1, 1]) for (let i = 0; i < 5; i++) d += petal(s * (17 + i * 1.6), -4.5 + i * 0.4, 21 - i * 1.4, 3, s > 0 ? -0.62 + i * 0.42 : Math.PI + 0.62 - i * 0.42, 0.42)
+    return d + 'M-15-17C-12-8 12-8 15-17C8-14-8-14-15-17Z' + 'M0-17C-8-23-5-33 0-46C5-33 8-23 0-17Z' + 'M0-20C-3.6-24-2.2-29 0-35C2.2-29 3.6-24 0-20Z'
+  },
+  // Laid as it is played, bowl to the right, with the beast's head curling back at the far end.
+  veena: () => {
+    const k = 1.17, c = Math.cos(0.46), s = Math.sin(0.46), at = (x: number, y: number): [number, number] => [(x * c - y * s) * k + 1, (x * s + y * c) * k + 1]
+    const slab = (x0: number, x1: number, h0: number, h1: number) => poly(at(x0, -h0), at(x1, -h1), at(x1, h1), at(x0, h0))
+    const far = (x: number, y: number) => { const [a, b] = at(-37, 0); return `${n(a + x * k)} ${n(b + y * k)}` }, [bx, by] = at(27, 0), [gx, gy] = at(-19, 15)
+    let d = slab(-33, 11.5, 2.9, 4.4)
+    for (let i = 0; i < 9; i++) d += slab(-29 + i * 4.4, -28 + i * 4.4, 1.9 + i * 0.12, 1.9 + i * 0.12)
+    for (let i = 0; i < 4; i++) d += dot(...at(-29 + i * 4.8, -8.2), 2.1)
+    d += dot(bx, by, 20.2) + dot(bx, by, 17.8) + dot(bx, by, 15.7) + ring(bx, by, 10, 5.8, 8.5, 2.5, 0, 0.55, 0.6) + dot(bx, by, 3.4)
+    d += dot(gx, gy, 12.2) + dot(gx, gy, 10.2) + ring(gx, gy, 8, 2.5, 6.3, 1.7, 0, 0.55, 0.5)
+    return d + `M${far(3, 4)}C${far(-9, 6)} ${far(-13, -9)} ${far(-2, -12)}C${far(7, -14)} ${far(10, -4)} ${far(3, -3)}C${far(5, -7)} ${far(-2, -9)} ${far(-4, -4)}C${far(-5, 0)} ${far(1, 1)} ${far(4, -1)}Z`
+  },
+  // The Indian roller, with its banded wing lifted. Seeing one on Dasara brings luck.
+  palapitta: () => {
+    let d = 'M-38-13C-34-22-24-27-15-24C-5-21 1-10 8-1C17 10 30 20 46 30C34 31 23 29 14 25C12 27 9 28 6 28C-12 27-26 14-27-6C-30-10-34-12-38-13Z' + dot(-19.5, -15.5, 2.3)
+    for (let i = 0; i < 7; i++) d += petal(-2 + i * 2.1, -9 + i * 2.6, 39 - i * 3.2, 4.1 - i * 0.24, -1.46 + i * 0.235, 0.62, 0.5)
+    for (let i = 0; i < 6; i++) d += petal(-1 + i * 2, -21 + i * 4.1 - 5, 9 - i * 0.6, 1.5, -1.46 + i * 0.235, 0.5)
+    for (let i = 0; i < 4; i++) d += petal(-17 + i * 5.4, 1 + i * 4.8, 7, 2, 0.9, 0.5)
+    return d + 'M2 30L1 39L-6 42L-5 43.6L2.6 41.4L8 44.4L8.8 42.8L4 39.4L5 30Z' + 'M-34 45.5C-12 43 14 45 40 42.5C16 48.5-12 48.5-34 45.5Z' + petal(-24, 44.5, 11, 3, -2.3, 0.5) + petal(26, 43, 11, 3, -0.7, 0.5)
+  },
+  // Rows of brass bells sewn to a band and tied round the ankle, for Kuchipudi and Perini alike.
+  gajjelu: () => {
+    const bell = (x: number, y: number, r: number, a: number) => dot(x, y, r) + petal(x - Math.cos(a) * r * 0.12, y - Math.sin(a) * r * 0.12, r * 0.98, r * 0.24, a, 0.62, 0.9)
+    const arc = (R: number, w: number) => { const p: [number, number][] = [], q: [number, number][] = []; for (let i = 0; i <= 40; i++) { const a = -0.12 + (i / 40) * (Math.PI + 0.24); p.push([Math.cos(a) * R, -18 + Math.sin(a) * R]); q.unshift([Math.cos(a) * (R + w), -18 + Math.sin(a) * (R + w)]) } return poly(...p, ...q) }
+    let d = arc(17, 4.4)
+    for (const [R, count, r] of [[26, 8, 4.9], [35.6, 11, 4.9], [45.2, 14, 4.9]] as const) for (let i = 0; i < count; i++) { const a = (Math.PI * (i + 0.5)) / count; d += bell(Math.cos(a) * R, -18 + Math.sin(a) * R, r, a) }
+    for (const s of [-1, 1]) d += `M${s * 17}-20C${s * 16}-32 ${s * 26}-34 ${s * 25}-42C${s * 24}-48 ${s * 16}-47 ${s * 17}-41C${s * 19}-44 ${s * 22}-42 ${s * 21}-39C${s * 19}-33 ${s * 11}-31 ${s * 13}-20Z`
+    return d
   },
 }
 const cuts = new Map<Motif, string>()

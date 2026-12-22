@@ -4,7 +4,8 @@ import { native } from '../app/native'
 import { h, iconButton, menu, toast, type Choice } from '../app/ui'
 import { petals, unroll } from '../app/flourish'
 import { kv } from '../platform/kv'
-import { occasions, type Found } from './festivals'
+import { type Occasion, occasions, type Found } from './festivals'
+import { printOf, printSvg } from './prints'
 import { learn } from './learn'
 import { moonSvg } from './moon'
 import { AYANAS, karana, MONTHS, PAKSHAS, RASIS, SEASONS, SHORT_DAYS, STARS, tithi, WEEKDAYS, YEARS, YOGAS, type Name } from './names'
@@ -126,25 +127,30 @@ function leaf(day: string): Node[] {
     h('button', { type: 'button', class: 'act', 'data-print': 'marigold', onclick: () => host.openDay(day), disabled: day > today() }, day > today() ? 'The journal opens on the day' : wrote.has(day) ? 'Read this day in the journal' : 'Write this day in the journal'),
   ]
 }
-const festival = (x: Found) => { const note = x.what.note?.[x.day.slice(0, 4)]; return h('article', { class: `feast r${x.what.rank}` }, h('h3', {}, h('span', { lang: 'te' }, x.what.te), h('small', {}, x.what.en)), h('p', {}, x.what.about), x.why || note ? h('details', {}, h('summary', {}, 'Why this day?'), x.why ? h('p', {}, x.why) : null, note ? h('p', { class: 'differs' }, note) : null) : null) }
+const print = (o: Occasion) => h('span', { class: 'print', 'aria-hidden': 'true', html: printSvg(printOf(o)) })
+const festival = (x: Found) => { const note = x.what.note?.[x.day.slice(0, 4)]; return h('article', { class: `feast r${x.what.rank}` }, print(x.what), h('h3', {}, h('span', { lang: 'te' }, x.what.te), h('small', {}, x.what.en)), x.does ? h('p', { class: 'does' }, `Today: ${x.does}`) : null, h('p', {}, x.what.about), x.why || note ? h('details', {}, h('summary', {}, 'Why this day?'), x.why ? h('p', {}, x.why) : null, note ? h('p', { class: 'differs' }, note) : null) : null) }
 
 /* ---------- festivals ---------- */
 
 function festivals() {
   const p = placeNow(), all = occasions(year, p), t = today(), next = [...occasions(+t.slice(0, 4), p), ...occasions(+t.slice(0, 4) + 1, p)].find(f => f.day >= t && f.what.rank === 1)
-  const want = (f: Found) => show === 'all' ? f.what.rank < 3 : show === 'great' ? f.what.rank === 1 : show === 'folk' ? f.what.kind === 'folk' || /bathukamma|Bathukamma|Bonalu|muggulu/.test(f.what.about) : f.what.kind === 'vow'
+  const want = (f: Found) => show === 'all' ? f.what.rank < 3 : show === 'great' ? f.what.rank === 1 : show === 'folk' ? f.what.kind === 'folk' || /muggulu/.test(f.what.about) : f.what.kind === 'vow'
   const away = (d: string) => { const n = Math.round((startOf(d) - startOf(t)) / DAY); return n < 0 ? '' : n === 0 ? 'Today' : n === 1 ? 'Tomorrow' : `in ${n} days` }
   const box = h('div', { class: 'feasts' })
   let last = ''
-  for (const f of all.filter(want)) {
+  // A festival that runs for days on end is one entry, and one that comes round every week is explained once.
+  const runs: Found[][] = [], told = new Set<string>()
+  for (const f of all.filter(want)) { const run = runs.find(r => r[0].what === f.what && plus(r[r.length - 1].day, 1) === f.day); if (run) run.push(f); else runs.push([f]) }
+  for (const run of runs) {
+    const [f] = run, z = run[run.length - 1], first = !told.has(f.what.id); told.add(f.what.id)
     const d = dayOf(f.day, p), m = `${d.month.extra ? 'x' : ''}${d.month.n}|${d.year}`
     if (m !== last) { last = m; const name = MONTHS[d.month.n]; box.append(h('h2', {}, h('span', { lang: 'te' }, `${d.month.extra ? 'అధిక ' : ''}${name.te}`), h('small', {}, `${d.month.extra ? 'Adhika ' : ''}${name.en}, from ${long(dayAt(d.month.from + DAY / 2), { day: 'numeric', month: 'short' })} to ${long(dayAt(d.month.to), { day: 'numeric', month: 'short' })}`))) }
     const note = f.what.note?.[String(year)]
-    box.append(h('button', { type: 'button', class: `fest r${f.what.rank}${f.day < t ? ' gone' : ''}`, onclick: () => { picked = f.day; month = +f.day.slice(5, 7); tab = 'month'; draw(); host.view.scrollTop = 0 } }, h('span', { class: 'on' }, h('b', {}, String(+f.day.slice(8))), long(f.day, { month: 'short' }), h('small', {}, long(f.day, { weekday: 'short' }))), h('span', { class: 'what' }, h('strong', { lang: 'te' }, f.what.te), h('span', {}, f.what.en), h('p', {}, f.what.about), note ? h('p', { class: 'differs' }, note) : null), h('span', { class: 'away' }, away(f.day))))
+    box.append(h('button', { type: 'button', class: `fest r${f.what.rank}${z.day < t ? ' gone' : ''}`, onclick: () => { picked = f.day; month = +f.day.slice(5, 7); tab = 'month'; draw(); host.view.scrollTop = 0 } }, h('span', { class: 'on' }, h('b', {}, String(+f.day.slice(8))), long(f.day, { month: 'short' }), h('small', {}, run.length > 1 ? `to ${long(z.day, { day: 'numeric', month: 'short' })}` : long(f.day, { weekday: 'short' }))), h('span', { class: 'what' }, h('strong', { lang: 'te' }, f.what.te), h('span', {}, f.what.en), first ? h('p', {}, f.what.about) : null, ...(run.length > 1 ? run.filter(x => x.does).map(x => h('p', { class: 'does' }, h('b', {}, long(x.day, { weekday: 'long' })), ` ${x.does}`)) : []), note ? h('p', { class: 'differs' }, note) : null), h('span', { class: 'away' }, away(f.day)), print(f.what)))
   }
   const years = h('div', { class: 'kinds', role: 'group', 'aria-label': 'Year' }, ...[...new Set([2026, 2027, year])].sort().map(y => h('button', { type: 'button', 'aria-pressed': y === year, onclick: () => { year = y; redraw() } }, String(y))))
   const which = h('div', { class: 'kinds', role: 'group', 'aria-label': 'Show' }, ...([['great', 'Great festivals'], ['all', 'Everything'], ['fasts', 'Fasts and vows'], ['folk', 'Folk festivals']] as const).map(([k, l]) => h('button', { type: 'button', 'aria-pressed': show === k, onclick: () => { show = k; redraw() } }, l)))
-  return h('div', {}, next ? h('div', { class: 'next' }, h('div', { class: 'face', html: moonSvg(lead(dayOf(next.day, p).rise), 74, true) }), h('div', {}, h('p', {}, 'Next'), h('h2', {}, h('span', { lang: 'te' }, next.what.te), ` ${next.what.en}`), h('p', {}, `${long(next.day)}${away(next.day).startsWith('in') ? `, ${away(next.day)}` : `. ${away(next.day)}`}`))) : null, h('div', { class: 'bar' }, years, which), unchecked(year), box)
+  return h('div', {}, next ? h('div', { class: 'next' }, h('div', { class: 'face', html: moonSvg(lead(dayOf(next.day, p).rise), 74, true) }), h('div', {}, h('p', {}, 'Next'), h('h2', {}, h('span', { lang: 'te' }, next.what.te), ` ${next.what.en}`), h('p', {}, `${long(next.day)}${away(next.day).startsWith('in') ? `, ${away(next.day)}` : `. ${away(next.day)}`}`)), print(next.what)) : null, h('div', { class: 'bar' }, years, which), unchecked(year), box)
 }
 
 /* ---------- a calendar to write on ---------- */

@@ -169,3 +169,30 @@ test('Tijori’s door opens on a password, and the room behind it is private', a
   await p.keyboard.press('Control+l'); await pause(400); assert.equal(await p.locator('.door').count(), 1)
 })
 void stroke; void wave
+
+test('the block that is chosen is the one that prints, and it is remembered', async () => {
+  await p.keyboard.press('Control+n'); await pause(900); await p.keyboard.press('Control+e'); await pause(500)
+  const f = await inner(p), stamps = f.getByRole('button', { name: 'Block prints and borders' })
+  await stamps.click(); await pause(150); if (!(await f.locator('.blocks').count())) { await stamps.click(); await pause(250) }
+  assert.equal(await f.locator('.blocks button').count(), 18)
+  await f.locator('.blocks button[aria-label="Bathukamma"]').click(); await pause(500)
+  assert.equal(await f.locator('.blocks button[aria-pressed=true]').getAttribute('aria-label'), 'Bathukamma', 'still chosen once it has been saved')
+  await p.keyboard.press('Escape'); await pause(200); await stroke(p, [[620, 560], [690, 560]])
+  const items = () => f.evaluate(() => (window as any).note.w.doc.items.map((i: any) => i.motif ?? i.border))
+  assert.deepEqual(await items(), ['bathukamma'])
+  // Another note, and later on, it is still in hand. So is a border, with its colours.
+  await p.keyboard.press('Control+n'); await pause(900); await p.keyboard.press('Control+e'); await pause(500)
+  const g = await inner(p); assert.equal(await g.evaluate(() => (window as any).note.w.prefs.stamp.motif), 'bathukamma')
+  await g.getByRole('button', { name: 'Block prints and borders' }).click(); await pause(150); if (!(await g.locator('.strips').count())) { await g.getByRole('button', { name: 'Block prints and borders' }).click(); await pause(250) }
+  await g.getByRole('button', { name: 'Swans border' }).click(); await pause(500); await g.getByRole('button', { name: 'Peacock and rust' }).click(); await pause(500)
+  assert.deepEqual(await g.evaluate(() => { const { what, border, way } = (window as any).note.w.prefs.stamp; return [what, border, way] }), ['border', 'hamsa', 1])
+})
+
+test('every festival has a block print, and one that runs for days is one entry', async () => {
+  await go(/^Calendar/); await p.locator('.kinds button', { hasText: 'Festivals' }).first().click(); await pause(400); await p.getByRole('button', { name: 'Folk festivals' }).click(); await pause(400)
+  assert.equal(await p.locator('.fest').count(), await p.locator('.fest .print path').count())
+  const jatara = p.locator('.fest', { hasText: 'Medaram small jatara' }); assert.equal(await jatara.count(), 1); assert.match((await jatara.textContent())!, /to 20 Feb/); assert.equal(await jatara.locator('.does').count(), 4)
+  assert.equal(await p.locator('.fest', { hasText: 'Bathukamma' }).count(), 9)
+  // Bonalu comes round every Sunday, and is explained the first time.
+  const bonalu = p.locator('.fest', { hasText: 'Bonalu' }); assert.ok(await bonalu.count() >= 4); assert.equal(await bonalu.nth(1).locator('.what p').count(), 0)
+})

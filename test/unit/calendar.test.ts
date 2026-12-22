@@ -63,3 +63,22 @@ test('tithis follow one another without a gap, and the same dates hold across bo
   const big = (p: typeof HYD) => occasions(2027, p).filter(f => f.what.rank === 1).map(f => f.day + f.what.id).join()
   for (const id of ['vijayawada', 'visakhapatnam', 'tirupati', 'warangal']) assert.equal(big(PLACES.find(p => p.id === id)!), big(HYD), id)
 })
+
+// Dates announced by the jatara's own priests (28 to 31 January 2026, 17 to 20 February 2027), Telangana's holiday
+// orders for both years (Saddula Bathukamma on 18 October 2026 and 7 October 2027), and newspapers for the rest.
+test('Telangana’s own great days, and Vizianagaram’s', () => {
+  assert.deepEqual(on(2026, 'medaram'), ['01-28', '01-29', '01-30', '01-31']); assert.deepEqual(on(2027, 'medaram'), [])
+  assert.deepEqual(on(2027, 'medaramchinna'), ['02-17', '02-18', '02-19', '02-20']); assert.deepEqual(on(2026, 'medaramchinna'), [])
+  assert.deepEqual([2020, 2022, 2024].map(y => on(y, 'medaram')[0]), ['02-05', '02-16', '02-21'], 'and in years gone by')
+  assert.deepEqual(on(2026, 'nagoba'), ['01-18']); assert.deepEqual(on(2026, 'sirimanu'), ['10-27']); assert.deepEqual([2023, 2024, 2025].map(y => on(y, 'sirimanu')[0]), ['10-31', '10-15', '10-07'])
+})
+
+test('Bathukamma has nine evenings, one after another, each with its own name', () => {
+  for (const [y, first, last] of [[2026, '10-10', '10-18'], [2027, '09-29', '10-07']] as const) {
+    const days = [1, 2, 3, 4, 5, 6, 7, 8, 9].map(i => { const d = on(y, `bathukamma${i}`); assert.equal(d.length, 1); return `${y}-${d[0]}` })
+    assert.equal(days[0], `${y}-${first}`); assert.equal(days[8], `${y}-${last}`)
+    days.forEach((d, i) => assert.equal(d, plus(days[0], i)))
+  }
+  // In a year when the moon takes ten days over it, the last evening is still the last.
+  for (const y of [2022, 2023, 2024, 2025, 2028]) { const d = [1, 2, 3, 4, 5, 6, 7, 8, 9].flatMap(i => on(y, `bathukamma${i}`)); assert.deepEqual(d, [...new Set(d)].sort(), String(y)) }
+})

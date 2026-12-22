@@ -423,7 +423,7 @@ async function journalHead() {
   const day = meta.day!, d = dateOf(day), step = (n: number) => { const x = dateOf(day); x.setDate(x.getDate() + n); open(pageFor(dayId(dayOf(x)))) }
   title.hidden = true
   const next = iconButton('forth', 'Next day', () => step(1)); next.disabled = day >= dayOf()
-  const [{ dateIn, loadKept, placeNow }, sky, { occasions }, { moonSvg }] = await Promise.all([import('../calendar/page'), import('../calendar/sky'), import('../calendar/festivals'), import('../calendar/moon')])
+  const [{ dateIn, loadKept, placeNow }, sky, { occasions }, { moonSvg }, { printOf, printSvg }] = await Promise.all([import('../calendar/page'), import('../calendar/sky'), import('../calendar/festivals'), import('../calendar/moon'), import('../calendar/prints')])
   await loadKept()
   const sd = sky.dayOf(day, placeNow()), td = dateIn(sd), feasts = occasions(+day.slice(0, 4), placeNow()).filter(f => f.day === day && f.what.rank < 3)
   const wash = h('div', { id: 'wash', 'aria-hidden': 'true', hidden: true }); $('band').after(wash)
@@ -448,7 +448,7 @@ async function journalHead() {
   $('when').hidden = false
   $('when').replaceChildren(h('div', { class: 'date' }, iconButton('back', 'Previous day', () => step(-1)), h('h1', {}, d.toLocaleDateString('en-IN', { weekday: 'long' }), h('span', {}, d.toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' }))), next),
     h('button', { type: 'button', class: 'tdate', title: 'Open this day in the calendar', onclick: () => tell('calendar', day) }, h('span', { html: moonSvg(sky.lead(sd.rise), 22) }), h('b', { lang: 'te' }, td.te), h('span', {}, td.en)),
-    ...(feasts.length ? [h('div', { class: 'fetes' }, ...feasts.map(f => h('p', {}, h('b', { lang: 'te' }, f.what.te), f.what.en)))] : []), feel, says)
+    ...(feasts.length ? [h('div', { class: 'fetes' }, ...feasts.map(f => h('p', { title: f.does ?? f.what.about }, h('span', { class: 'print', 'aria-hidden': 'true', html: printSvg(printOf(f.what)) }), h('b', { lang: 'te' }, f.what.te), f.what.en)))] : []), feel, says)
   const same = (await entries()).filter(m => m.day !== day && m.day!.slice(5) === day.slice(5) && m.peek).sort((a, b) => b.day!.localeCompare(a.day!))
   if (same.length) $('after').prepend(h('section', {}, h('h2', {}, 'On this day'), ...same.map(m => h('button', { type: 'button', class: 'back', style: `--c:${rasa(m.rasa)?.c ?? 'var(--rule)'}`, onclick: () => open(pageFor(m.id)) }, h('b', {}, m.day!.slice(0, 4)), m.peek!.split('\n')[0]))))
 }
