@@ -21,7 +21,11 @@ const slides = async () => {
     const p = d.addPage([960, 540]), ink = dark ? rgb(1, 1, 1) : rgb(0, 0, 0)
     p.drawRectangle({ x: 0, y: 0, width: 960, height: 540, color: dark ? rgb(0, 0, 0) : rgb(1, 1, 1) })
     p.drawText('A process is a program in execution.', { x: 60, y: 420, size: 30, font: f, color: ink })
-    if (dark) p.drawRectangle({ x: 620, y: 80, width: 280, height: 180, color: rgb(1, 1, 1) })
+    if (dark) {
+      p.drawRectangle({ x: 620, y: 80, width: 280, height: 180, color: rgb(1, 1, 1) })
+      // A table on it, below where the highlighter goes. Its lines cut the paper into pieces, and must still be there afterwards.
+      for (let i = 0; i <= 4; i++) { p.drawLine({ start: { x: 640 + i * 60, y: 95 }, end: { x: 640 + i * 60, y: 165 }, color: rgb(0, 0, 0), thickness: 1.5 }); if (i < 4) p.drawLine({ start: { x: 640, y: 95 + i * 23.3 }, end: { x: 880, y: 95 + i * 23.3 }, color: rgb(0, 0, 0), thickness: 1.5 }) }
+    }
   }
   return d.save()
 }
@@ -81,7 +85,8 @@ test('a handout turns the slide white and keeps the highlighter on it', async ()
   // The first slide fills the top of the sheet. Somewhere on it there is yellow, and nowhere is there much black.
   let yellow = 0, black = 0, all = 0
   for (let x = 40; x < c.width - 40; x += 3) for (let y = 40; y < c.height * 0.28; y += 3) { const q = at(x, y); all++; if (q[0] > 225 && q[2] < 150 && q[1] > 190) yellow++; if (light(q) < 50) black++ }
-  assert.ok(yellow > 40, `yellow: ${yellow} of ${all}`); assert.ok(black < all * 0.12, `black: ${black} of ${all}`)
+  // The white figure on the slide stays white, instead of turning black with everything else changing over.
+  assert.ok(yellow > 40, `yellow: ${yellow} of ${all}`); assert.ok(black < all * 0.03, `black: ${black} of ${all}`)
 })
 
 test('in a note at night, ink turns pale and highlighter stays bright, but not over a white picture', async () => {

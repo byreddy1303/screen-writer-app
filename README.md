@@ -13,7 +13,7 @@ It comes with **Screen Writer**, a Chrome extension that writes on any web page.
 | | |
 |---|---|
 | **Library** గ్రంథాలయం | Notes, notebooks and PDFs, on shelves you name. Search looks inside every PDF, page by page |
-| **Calendar** పంచాంగం | Telugu and English dates side by side, with festivals, fasts and the day's timings for 15 cities. Includes a way to learn to read it |
+| **Calendar** పంచాంగం | Telugu and English dates side by side, with festivals, fasts and the day's timings for 15 cities. Ugadi and Deepavali, and also Medaram, Bonalu, the nine evenings of Bathukamma and Sirimanotsavam. Includes a way to learn to read it |
 | **Journal** దినచర్య | A page a day, with its Telugu date, its festival, and one of the nine rasas for how it felt |
 | **Tijori** తిజోరీ | Private notes, encrypted, opened with a password or Touch ID |
 | **Culture** సంస్కృతి | 44 arts of the two Telugu states: how each is made, how to recognise it, and where it comes from |
@@ -33,7 +33,7 @@ To revise, select words and press the striped button to cover them, then press t
 
 - Add a page after any page: ruled, squared, dotted, Cornell, graph, isometric, muggu and more, a picture, a copy, or pages chosen from another PDF.
 - Make room for notes beside or below a page. Turn, copy, star, reorder or remove pages. Removed pages can be put back, and the PDF you brought in is never changed.
-- Save a PDF of everything, of the pages you wrote on, or a handout with several to a sheet. Text stays selectable, and dark slides can be printed light.
+- Save a PDF of everything, of the pages you wrote on, or a handout with several to a sheet. Text stays selectable. Dark slides can be printed light, with white figures on them left as they are.
 - Pick several documents in the library to combine their written pages into one PDF.
 
 ### The Telugu calendar
@@ -86,7 +86,8 @@ Open any page and press **⌥W**, or click the pen. Press it again to put the pe
 Where a page has its own slide viewer, with a page-number box and "/ 49" after it, Screen Writer notices and:
 
 - keeps separate ink for each slide, and for each lecture even when they all share one address
-- moves and scales ink with the slide as you scroll and zoom, and works in the viewer's full screen
+- moves and scales ink with the slide as you scroll and zoom, and works in full screen, over videos too
+- keeps highlighter as bright on black slides as on paper
 - adds slide buttons to the tray. **←** and **→** turn slides with the pen still in hand
 - lets you press **X** to leave a slide out of your PDF. Press it again to put it back
 
@@ -111,6 +112,7 @@ In Chrome, **⌥W** takes the pens out and **⌥Q** switches between writing and
 
 - Hold still at the end of a stroke and a rough line, circle, box or triangle becomes a clean one.
 - Click the pen you're holding to change its thickness, smoothing, pressure, and how much to neaten your handwriting.
+- Eighteen block prints and twelve woven borders can be stamped anywhere, from a mango to a Bathukamma.
 - Right-click, or the second button on your pen, erases while held.
 
 ## Setting up a writing pad
@@ -127,7 +129,7 @@ If line width doesn't change with pressure, the driver isn't sending pressure. T
 - A web page's PDF and HTML copies are pictures, so their text can't be selected.
 - If a site rewrites the text you wrote on, that ink goes back to its original position on the page.
 - Slides are told apart by a page-number box you can type in. A viewer without one is treated as a single page.
-- If a viewer from a *different* site goes full screen, Chrome won't let the pens be used on top of it. Leave full screen to write.
+- A picture that a page loads from another site is private to that site, so the pens can't tell whether it is dark. Highlighter on it goes by the page around it.
 
 ## Working on it
 

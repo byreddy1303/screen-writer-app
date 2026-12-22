@@ -24,7 +24,9 @@ Ink on a slide or picture is measured against that picture, so it scales with th
 
 **Lessons.** Course players show every lesson at one address and swap a frame inside it. Ink is therefore filed under the address plus the frame's own address (`lessonId` in `src/platform/library.ts`).
 
-**Full screen.** Chrome makes everything outside a full-screen element unclickable, even what is drawn above it. When a viewer in a readable frame goes full screen, the pens move into that frame's page and move back afterwards.
+**Full screen.** Chrome makes everything outside a full-screen element unclickable, even what is drawn above it. When a viewer in a readable frame goes full screen, the pens move into that frame's page and move back afterwards. A video or another site's frame can't take them in. The one thing Chrome still lets be used then is a modal dialog, so the tray and the writing surface go into one, for as long as a pen is out or the pointer is on the tray. The rest of the time the page has the screen to itself. Over another site's frame the pointer can't be heard, so our script inside it says when the pointer reaches the tray.
+
+**Updates.** When the extension is updated, Chrome cuts off the copy of it in every open tab: that copy still looks alive but can't save. So a cut-off copy takes itself away, and the new background worker gives each open tab a working one. Only one copy is ever live on a page. `test/e2e/reload.test.ts` presses the real reload button to check this.
 
 ## Slides to PDF
 
@@ -40,7 +42,13 @@ Pencil, chalk and brush are filled with tileable noise fixed to the paper, so th
 
 **Neaten** (`src/core/tidy.ts`) does what a careful writer would have done anyway: words sit on the line, lean the same way, and are about the same size. Every letter keeps its own shape, and it can be undone.
 
-Every point the pad reports is used, including those the browser bundles between frames (`getCoalescedEvents`). Highlighter has its own layers blended with the page, so it tints text instead of covering it. Darkening does nothing on a black slide, so the brightness under each stroke is checked first, and on dark ones it lightens instead.
+Every point the pad reports is used, including those the browser bundles between frames (`getCoalescedEvents`). Highlighter has its own layers blended with the page, so it tints text instead of covering it.
+
+**On something dark** a tint does nothing, and brightening the colour drowns white text. So there the highlighter goes on in two coats: white, blended with `difference`, which turns the paper over, and then the colour, blended with `multiply`, as on a light page. Black becomes yellow and white words become black. All the white is one shape, or paper would be turned back where strokes cross. White handwriting under or over it is written dark, just there.
+
+What is dark is judged from a small map of the slide, picture or video, at nine places along the stroke (`src/core/dark.ts`), because slides often have white figures pasted on black. It is looked at again every second, since slides load late, sites have a day and a night, and videos move on. Light paper is never turned over, or it would show a black bar. Anything saved is judged afresh from the finished page.
+
+In a note at night the same judgement decides which ink is shown pale: on the dark page, but not on a white picture in it.
 
 ## Saving
 

@@ -3,7 +3,7 @@ import * as pdfjs from 'pdfjs-dist'
 import { loadPictures, setPictures } from '../core/paint'
 import { transform } from '../core/geometry'
 import type { Item, SavedInk } from '../core/types'
-import { tonesOf } from '../core/dark'
+import { lightFigures, tonesOf } from '../core/dark'
 import { isMarker } from '../core/paint'
 import { blobOf, drawInk, judge, type Placed } from '../export/compose'
 import { inkOnPage, paperPage, roomOnPage, type Matrix } from '../export/inkpdf'
@@ -378,7 +378,10 @@ export async function handout(doc: Doc, items: readonly Item[], keys: string[]):
       if (dark) {
         // Swap light for dark but keep each colour's hue, so yellow text is still yellow. Highlighter goes on after that, as on any light page.
         const light = new OffscreenCanvas(c.width, c.height), g = light.getContext('2d')!
-        g.filter = 'invert(1) hue-rotate(180deg)'; g.drawImage(c, 0, 0); g.filter = 'none'; c = light
+        g.filter = 'invert(1) hue-rotate(180deg)'; g.drawImage(c, 0, 0); g.filter = 'none'
+        // A white figure pasted on a black slide is as it should be already. Found on the slide itself, before there was any ink on it.
+        for (const r of lightFigures(await doc.picture([], keys[i], scale, false))) g.drawImage(c, r.x, r.y, r.w, r.h, r.x, r.y, r.w, r.h)
+        c = light
         drawInk(g, judge(doc.inkFor(items.filter(marker), keys[i]), c, scale), scale)
       }
       const jpg = await pdf.embedJpg(await (await blobOf(c, 'image/jpeg', 0.9)).arrayBuffer())
