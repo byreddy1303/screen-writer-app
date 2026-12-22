@@ -1,7 +1,7 @@
 import { chooseHome, darkAt, homesOf, makeAnchor, pathTo, scrollerAt, thingOf, viewOf } from './anchor'
 import { above, meet, windowOf } from './frames'
 import { InkDoc } from './doc'
-import { innerDoc } from './frames'
+import { innerDoc, setCovered } from './frames'
 import { bounds, dist, inPolygon, layText, rub, samples, textFont, touches, transform, union, LINE, NOTE_FONT, NOTE_PAD } from './geometry'
 import { Bars, BLEND, elementFor, Layer, makeHost, STILL, TOP, type Sight, type Tf } from './layers'
 import { shape, type Sample } from './hand'
@@ -46,6 +46,8 @@ export interface Env {
   picture?(): void
   /** Leaves out ink that belongs to something not on show, such as a removed page. */
   shows?(item: Item): boolean
+  /** Another site's frame fills the screen. Have it say when the pointer reaches one of these parts of it. */
+  watchFor?(frame: Element, parts: Rect[]): void
   /** For a typed note: its paper is dark now, so ink meant for white paper is shown pale. */
   night?(): boolean
 }
@@ -139,7 +141,7 @@ export class Writer {
   }
 
   onChange(cb: () => void) { this.listeners.add(cb) }
-  private emit() { this.listeners.forEach(l => l()) }
+  private emit() { this.listeners.forEach(l => l()); this.stage() }
 
   /**
    * Keep our layers where they can be seen and used. In full screen only what
@@ -163,15 +165,58 @@ export class Writer {
       this.keysFrom = home.ownerDocument.defaultView as Window
       if (this.keysFrom !== window) this.keysFrom.addEventListener('keydown', this.key, true)
     }
-    if (over === this.over && !(over && again)) return
-    this.over = over
-    for (const { host } of this.hosts) {
-      if (host.hasAttribute('popover')) { try { host.hidePopover() } catch { /* already down */ } host.removeAttribute('popover') }
-      if (over) { host.setAttribute('popover', 'manual'); try { host.showPopover() } catch { host.removeAttribute('popover') } }
+    if (over !== this.over || (over && again)) {
+      this.over = over
+      if (!over) this.near = false
+      this.unstage()
+      for (const { host } of this.hosts) {
+        if (host.hasAttribute('popover')) { try { host.hidePopover() } catch { /* already down */ } host.removeAttribute('popover') }
+        if (over) { host.setAttribute('popover', 'manual'); try { host.showPopover() } catch { host.removeAttribute('popover') } }
+      }
     }
+    this.stage()
   }
   private keysFrom: Window = window
+  /** The video or other site's frame that fills the screen, if one does. */
   private over: Element | null = null
+
+  /** The pointer is on the tray. */
+  private near = false
+  private glass: HTMLDialogElement | null = null
+  /** Where the tray, its menus and the text box live: normally straight in our own root. */
+  get holder(): ParentNode & Node { return this.glass ?? this.ui.root }
+  /**
+   * While a video or another site's frame fills the screen, nothing outside it
+   * can be clicked or typed into, except a modal dialog. So the tray and the
+   * writing surface go into one: for as long as the pen is out, or the pointer
+   * is on the tray. The rest of the time the page has the screen to itself.
+   */
+  private stage() {
+    const { over, bar } = this, want = !!over && bar.shown && (this.mode === 'draw' || this.near)
+    if (want && !this.glass) {
+      const d = document.createElement('dialog')
+      d.className = 'glass'; d.tabIndex = -1; d.setAttribute('aria-label', 'Screen Writer')
+      d.addEventListener('cancel', e => e.preventDefault())
+      d.append(...[...this.ui.root.children].filter(c => c.localName !== 'style'))
+      this.ui.root.append(d); this.glass = d
+      // It takes the focus itself, or the browser would give it to the first button on the tray.
+      try { d.showModal(); d.focus({ preventScroll: true }); setCovered(over) } catch { this.unstage() }
+    } else if (!want) this.unstage()
+    if (over?.localName === 'iframe') this.env.watchFor?.(over, this.glass ? [] : bar.zone)
+  }
+  private unstage() {
+    const d = this.glass
+    if (!d) return
+    this.glass = null; setCovered(null)
+    this.ui.root.append(...d.children); d.close(); d.remove()
+  }
+  /** The frame that fills the screen says the pointer has come to the tray. */
+  approach() { if (this.over && !this.near) { this.near = true; this.stage() } }
+  private hover = (e: PointerEvent) => {
+    if (!this.over) return
+    const near = this.bar.open || this.bar.zone.some(r => e.clientX > r.x && e.clientX < r.x + r.w && e.clientY > r.y && e.clientY < r.y + r.h)
+    if (near !== this.near) { this.near = near; this.stage() }
+  }
 
   private listen() {
     const on = <T extends EventTarget>(t: T, type: string, f: (e: never) => void, o?: AddEventListenerOptions) => {
@@ -185,6 +230,7 @@ export class Writer {
     on(s, 'dblclick', this.dbl)
     on(s, 'wheel', this.wheel, { passive: false })
     on(window, 'scroll', this.scrolled, { capture: true, passive: true })
+    on(window, 'pointermove', this.hover, { capture: true, passive: true }); on(window, 'pointerdown', this.hover, { capture: true, passive: true })
     on(window, 'resize', () => { this.bar.layout(); this.relayoutSoon() })
     on(window, 'keydown', this.key, { capture: true })
     on(document, 'fullscreenchange', () => { this.attach(true); this.bar.layout(); this.relayoutSoon(); setTimeout(() => { this.attach(true); this.bar.layout(); this.refresh() }, 300) })
@@ -207,6 +253,7 @@ export class Writer {
 
   destroy() {
     void this.flush()
+    this.unstage()
     for (const f of this.stops) try { f() } catch { /* an update cut us off from it already */ }
     this.stops = []
     if (this.keysFrom !== window) try { this.keysFrom.removeEventListener('keydown', this.key, true) } catch { /* that page has gone */ }
@@ -300,8 +347,8 @@ export class Writer {
     this.emit()
   }
 
-  showBar(show: boolean) { this.bar.show(show); if (!show) this.setMode('browse') }
-  toast(msg: string, action?: { label: string; run(): void }, stay?: number) { this.bar.toast(msg, action, stay) }
+  showBar(show: boolean) { this.bar.show(show); if (!show) this.setMode('browse'); this.stage() }
+  toast(msg: string, action?: { label: string; run(): void }, stay?: number) { this.bar.toast(msg, action, stay); this.stage() }
 
   clear() {
     const here = this.doc.items.filter(i => this.visible(i)), what = this.slide === null ? 'page' : 'slide'
@@ -1165,7 +1212,7 @@ export class Writer {
       ev.stopPropagation()
       if (t === 'keydown' && (ev.key === 'Escape' || (ev.key === 'Enter' && (ev.metaKey || ev.ctrlKey)))) { ev.preventDefault(); done() }
     })
-    this.ui.root.append(el)
+    this.holder.append(el)
     this.editor = { el, place, done }
     place()
     // The press that opened this is still going; focusing now would be undone when it ends.

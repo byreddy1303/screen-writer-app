@@ -2,7 +2,7 @@ import { ICON, penSvg, SHAPE_ICON } from './art'
 import { BORDERS, edgeTile, motifPath, MOTIFS, tileSvg, WAYS, type Border } from './cloth'
 import { luminance, paint } from './paint'
 import { isPen, PENS } from './types'
-import type { FontKind, PenKind, Prefs, ShapeKind, Tool } from './types'
+import type { FontKind, PenKind, Prefs, Rect, ShapeKind, Tool } from './types'
 import type { Action, Writer } from './writer'
 
 const NAMES: Record<Tool, [string, string?]> = {
@@ -38,6 +38,10 @@ export class Toolbar {
   private tip = h('div', { class: 'tip', 'aria-hidden': 'true' })
   private acts = h('div', { class: 'acts', role: 'toolbar', 'aria-label': 'Selection', hidden: true })
   private toastEl = h('div', { class: 'toast', role: 'status' })
+  /** The parts of the window where the pointer is meant for us: the tray, and a message while it shows. */
+  get zone(): Rect[] {
+    return [this.el, this.toastEl].filter(e => (e === this.el ? this.shown : e.classList.contains('on'))).map(e => e.getBoundingClientRect()).map(r => ({ x: r.left - 6, y: r.top - 6, w: r.width + 12, h: r.height + 12 }))
+  }
   private pop: HTMLElement | null = null
   private popKind: Pop | null = null
   private popFrom: HTMLElement | null = null
@@ -47,7 +51,7 @@ export class Toolbar {
   private count = h('output', { class: 'count' })
   private toastTimer = 0
   private tipTimer = 0
-  private shown = false
+  shown = false
   /** The window is too short for the whole tray, so it shows the small one. */
   private cramped = false
 
@@ -312,6 +316,8 @@ export class Toolbar {
 
   /* ---------- popovers ---------- */
 
+  get open() { return !!this.pop }
+
   closePopover(): boolean {
     if (!this.pop) return false
     this.pop.remove(); this.pop = null; this.popKind = null; this.popFrom = null; this.w.ui.host.toggleAttribute('data-popped', false)
@@ -330,7 +336,7 @@ export class Toolbar {
     this.pop.addEventListener('keydown', e => { if (e.key === 'Escape') { e.stopPropagation(); this.closePopover(); from.focus() } })
     this.popKind = kind; this.popFrom = from
     from.setAttribute('aria-expanded', 'true')
-    this.w.ui.root.append(this.pop); this.w.ui.host.toggleAttribute('data-popped', true)
+    this.w.holder.append(this.pop); this.w.ui.host.toggleAttribute('data-popped', true)
     this.fill(); this.placePop()
   }
   private placePop() { if (this.pop && this.popFrom) this.beside(this.pop, this.popFrom.getBoundingClientRect(), 12) }

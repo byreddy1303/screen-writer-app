@@ -48,8 +48,22 @@ export function rectOf(el: Element): Rect {
   return { x: r.x + o.x, y: r.y + o.y, w: r.width, h: r.height }
 }
 
+let covered: Element | null = null
+/** Say what fills the screen beneath our own dialog. While that is open the browser won't tell what is under a point. */
+export const setCovered = (el: Element | null) => { covered = el }
+
+/** Where the picture inside a video or image is. A video that fills the screen usually has black bars beside it, which are no part of it. */
+export function within(el: Element, r: Rect): Rect {
+  const v = el as HTMLVideoElement & HTMLImageElement, w = el.localName === 'video' ? v.videoWidth : el.localName === 'img' ? v.naturalWidth : 0, h = el.localName === 'video' ? v.videoHeight : v.naturalHeight
+  if (!w || !h || Math.abs(r.w / r.h - w / h) < 0.004 || getComputedStyle(el).objectFit !== 'contain') return r
+  const k = Math.min(r.w / w, r.h / h)
+  return { x: r.x + (r.w - w * k) / 2, y: r.y + (r.h - h * k) / 2, w: w * k, h: h * k }
+}
+export const pictureOf = (el: Element): Rect => within(el, rectOf(el))
+
 /** Everything of the page's own under a point, topmost first, looking into frames and web components. */
 export function stackAt(x: number, y: number, doc: Document | ShadowRoot = document): Element[] {
+  if (covered && doc === covered.ownerDocument) return [covered]
   return doc.elementsFromPoint(x, y).filter(el => el.getRootNode() === doc && !el.hasAttribute(OURS)).flatMap(el => {
     const shadow = shadowOf(el)
     if (shadow) return [...stackAt(x, y, shadow), el]

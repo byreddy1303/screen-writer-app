@@ -1,5 +1,5 @@
 import { darkSpot, toneOf, tonesHere } from './dark'
-import { above, artOf, findPath, foreign, inFrame, joinPath, joinShadow, meet, rectOf, reported, reportOf, stackAt, windowOf } from './frames'
+import { above, artOf, findPath, foreign, inFrame, joinPath, joinShadow, meet, pictureOf, rectOf, reported, reportOf, stackAt, windowOf } from './frames'
 import type { Anchor, Pt, Rect } from './types'
 
 export { OURS } from './frames'
@@ -114,7 +114,7 @@ export function darkAt(x: number, y: number): boolean {
   const art = told?.tones && artOf(frame)
   if (art) return darkSpot(told.tones!, art, x, y)
   const pic = graphicAt(x, y, true) ?? all.map(e => e.closest('[data-sheet]')).find(Boolean)?.querySelector('canvas'), seen = pic && tonesHere(pic)
-  if (seen) return darkSpot(seen, rectOf(pic), x, y)
+  if (seen) return darkSpot(seen, pictureOf(pic), x, y)
   for (const el of [...all, document.body, document.documentElement]) {
     const c = el && toneOf(getComputedStyle(el).backgroundColor)
     if (c && c.solid >= 0.5) return c.light < 0.4
@@ -149,7 +149,7 @@ export function makeAnchor(x: number, y: number, origin: Pt, slides = false, aro
   // Long PDF viewers throw canvases away when they scroll off, but keep the page around them.
   const pic = top?.closest('.page[data-page-number]') ?? top
   if (pic) {
-    const r = rectOf(pic)
+    const r = pictureOf(pic)
     return { path: pathTo(pic), x: r.x - origin.x, y: r.y - origin.y, w: r.w, h: r.h }
   }
   const el = elementsAt(x, y)[0], told = el && reportOf(el)
@@ -204,7 +204,7 @@ export function locate(a: Anchor, origin: Pt, home: Element | null = null): { x:
     if (a.text) {
       const node = el.childNodes[a.text[0]], c = node instanceof Text ? charRect(node, a.text[1]) : null
       r = c && { x: c.x, y: c.y, w: c.width, h: c.height }
-    } else r = rectOf(el)
+    } else r = a.h === undefined ? rectOf(el) : pictureOf(el)
     if (r && !r.w && !r.h && !r.x && !r.y) r = null
   }
   if (!r) return null

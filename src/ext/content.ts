@@ -136,6 +136,7 @@ const env: Env = {
     toFrame(f, { screenWriter: 'roll', x: e.clientX - r.x, y: e.clientY - r.y, dx: e.deltaX * k, dy: e.deltaY * k })
     return true
   },
+  watchFor: (f, parts) => toFrame(f, { screenWriter: 'tray', parts }),
   onMode: mode => void ask({ type: 'mode', mode }).catch(fail),
   onClose: () => void ask({ type: 'close' }).catch(fail),
 }
@@ -213,7 +214,8 @@ async function main() {
   }
 
   hear(window, 'message', (e: MessageEvent) => {
-    const m = e.data as FromFrame
+    const m = e.data as FromFrame | { screenWriter: 'near' }
+    if (m?.screenWriter === 'near') return w.approach()
     if (m?.screenWriter !== 'frame' || !m.scroll) return
     // The page could forge this, so take numbers only, and only from a frame that is really here.
     const f = frames().find(x => x.contentWindow === e.source), num = (v: unknown) => (Number.isFinite(v) ? (v as number) : 0)

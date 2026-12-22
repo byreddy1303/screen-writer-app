@@ -13,7 +13,7 @@
     "watch": "node scripts/build.mjs --watch",
     "typecheck": "tsc --noEmit",
     "test": "node --test --import tsx test/unit/*.test.ts",
-    "test:e2e": "npm run build && node --test --test-concurrency=1 --import tsx test/e2e/web.test.ts test/e2e/panes.test.ts test/e2e/save.test.ts test/e2e/slides.test.ts test/e2e/frames.test.ts test/e2e/course.test.ts test/e2e/marker.test.ts test/e2e/reload.test.ts",
+    "test:e2e": "npm run build && node --test --test-concurrency=1 --import tsx test/e2e/web.test.ts test/e2e/panes.test.ts test/e2e/save.test.ts test/e2e/slides.test.ts test/e2e/frames.test.ts test/e2e/course.test.ts test/e2e/marker.test.ts test/e2e/reload.test.ts test/e2e/full.test.ts",
     "check": "npm run typecheck && npm test && npm run test:e2e && npm run test:app",
     "mac": "npm run build && electron .",
     "mac:package": "npm run build && electron-builder --mac --publish never",
