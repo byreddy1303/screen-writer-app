@@ -5,6 +5,12 @@ interface Pages {
   order(): string[]; now(): number; page(key: string): Page; go(i: number): void | Promise<void>
   inkFor(key: string): Placed[]; gone(): string[]
   remove(keys: string[]): void; restore(): void; move(keys: string[], before: number): void; insert(after: string, at?: HTMLElement): void
+  /** "12", or "12 notes" for a white slide belonging to page 12. */
+  name(key: string): string; notes(key: string): boolean; knows(key: string): string | undefined
+  /** Whether there is anything of yours on a page or in its notes. */
+  written(key: string): boolean
+  /** Changes whenever what is on a page does, apart from ink. */
+  stamp(key: string): unknown
   starred(key: string): boolean; menu(key: string, at: { x: number; y: number }, picked: string[]): void
 }
 const WIDE = 300
@@ -17,6 +23,7 @@ export class Panel {
   private rows = new Map<string, HTMLLIElement>()
   private bases = new Map<string, OffscreenCanvas>()
   private inks = new Map<string, unknown[]>()
+  private stamps = new Map<string, unknown>()
   private picked = new Set<string>()
   private from: string | null = null
   private timer = 0
@@ -33,7 +40,7 @@ export class Panel {
     on('remove', () => this.remove())
     on('insert', () => { const k = this.chosen(); p.insert(k[k.length - 1], this.bar.querySelector<HTMLElement>('[data-do=insert]')!) })
     on('stars', () => { this.stars = !this.stars; this.render() })
-    on('empty', () => { this.picked = new Set(p.order().filter(k => !p.inkFor(k).length)); this.paintPicked() })
+    on('empty', () => { this.picked = new Set(p.order().filter(k => !p.notes(k) && !p.written(k))); this.paintPicked() })
     on('restore', () => p.restore())
     this.box = el.querySelector('input')!; this.note = el.querySelector('output')!
     this.box.addEventListener('input', () => void this.search())
@@ -70,7 +77,7 @@ export class Panel {
       const li = this.rows.get(k)
       if (li) li.hidden = !yes
     }
-    this.note.textContent = !want ? '' : !any ? 'These pages are pictures, so there is no text to find.' : hits ? `On ${hits} page${hits === 1 ? '' : 's'}` : 'Not on any page.'
+    this.note.textContent = !want ? '' : !any && !hits ? 'These pages are pictures, so there is no text to find.' : hits ? `On ${hits} page${hits === 1 ? '' : 's'}` : 'Not on any page.'
   }
 
   /** What a button acts on: the picked pages, or the current one. */
@@ -85,8 +92,10 @@ export class Panel {
     order.forEach((k, i) => {
       let li = this.rows.get(k)
       if (!li) this.rows.set(k, (li = this.row(k)))
-      li.querySelector('span')!.textContent = String(i + 1)
-      li.querySelector('button')!.setAttribute('aria-label', `Page ${i + 1}`)
+      const mine = this.p.notes(k), name = this.p.name(k)
+      li.classList.toggle('mine', mine); li.dataset.knows = this.p.knows(k) ?? ''
+      li.querySelector('span')!.textContent = mine ? '' : name
+      li.querySelector('button')!.setAttribute('aria-label', mine ? `Notes for page ${name.split(' ')[0]}` : `Page ${name}`)
       if (this.list.children[i] !== li) this.list.insertBefore(li, this.list.children[i] ?? null)
       if (fresh) { this.inks.delete(k); this.seen.unobserve(li); li.querySelector('canvas')!.height = Math.round((WIDE * this.p.page(k).h) / this.p.page(k).w) }
       this.seen.observe(li)
@@ -148,7 +157,9 @@ export class Panel {
   private async draw(key: string) {
     const li = this.rows.get(key)
     if (!li) return
-    const ink = this.p.inkFor(key), items = ink.map(i => i.item), was = this.inks.get(key)
+    const ink = this.p.inkFor(key), items = ink.map(i => i.item), stamp = this.p.stamp(key)
+    if (this.stamps.get(key) !== stamp) { this.stamps.set(key, stamp); this.bases.delete(key); this.inks.delete(key) }
+    const was = this.inks.get(key)
     if (was && was.length === items.length && was.every((x, i) => x === items[i])) return
     this.inks.set(key, items)
     const s = this.p.page(key), c = li.querySelector('canvas')!, k = WIDE / s.w

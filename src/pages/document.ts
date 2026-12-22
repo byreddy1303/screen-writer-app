@@ -12,7 +12,7 @@ import { files, kv } from '../platform/kv'
 import { getMeta, inkKey, metaKey, putMeta, type Added, type Meta, type Paper, type Room } from '../platform/library'
 import { drawPaper, PAGE } from './paper'
 import { ACROSS, copyOut, EMPTY, freshSize, sheetFor, sizeIn, type Board } from '../notes/graph'
-import { boardKey, loadBoards } from '../notes/keep'
+import { boardKey, loadBoards, wordsOf } from '../notes/keep'
 
 pdfjs.GlobalWorkerOptions.workerSrc = 'pdf.worker.min.mjs'
 const pdfOptions = { cMapUrl: 'pdf/cmaps/', cMapPacked: true, standardFontDataUrl: 'pdf/standard_fonts/', wasmUrl: 'pdf/wasm/', iccUrl: 'pdf/iccs/' }
@@ -44,7 +44,10 @@ export interface Page {
   shift?: { x: number; y: number }
 }
 /** Lays out what is on note slides, which takes a page to do. */
-export interface Artist { face(key: string, scale: number): Promise<CanvasImageSource | null>; print(keys: string[], scale: number): Promise<Uint8Array | null> }
+export interface Artist {
+  /** How tall everything on a changed note slide turns out, with room made for it. */ settle(key: string, b: Board): Promise<Board>
+  /** A page written as HTML, drawn as a picture. */ picture_(html: string, w: number, h: number, scale: number): Promise<OffscreenCanvas | null>
+  /** A note slide written out as HTML. */ html(key: string): Promise<string>; /** Loose notes, one after another on A4. */ sheet(title: string, parts: string[]): string; face(key: string, scale: number): Promise<CanvasImageSource | null>; print(keys: string[], scale: number): Promise<Uint8Array | null> }
 
 export const pathOf = (key: string) => `[data-sheet="${key}"]`
 export const keyOf = (i: Item) => i.anchor?.path.match(/^\[data-sheet="(.+)"\]$/)?.[1]
@@ -115,7 +118,7 @@ export class Doc {
   readonly boards = new Map<string, Board>()
   private artist: Artist | null = null
   /** Lays note slides out. It needs everything a note can hold, so it is only loaded when there is one. */
-  private async press(): Promise<Artist> { return (this.artist ??= new (await import('../notes/face')).Press(this)) }
+  async press(): Promise<Artist> { return (this.artist ??= new (await import('../notes/face')).Press(this)) }
   /** This PDF, and any others pages were brought in from. */
   private pdfs = new Map<string, { bytes: Uint8Array; pdf: pdfjs.PDFDocumentProxy }>()
 
@@ -241,7 +244,7 @@ export class Doc {
     let of: Board | null = null, box = { x: 0, y: 0, ...base }
     const rect = () => { const b = doc.boardOf(key); if (b !== of) { of = b; box = sheetFor(b, sizeIn(b), base) } return box }
     this.pages.set(key, {
-      key, own, about, get w() { return rect().w * u }, get h() { return rect().h * u }, get shift() { const r = rect(); return { x: -r.x * u, y: -r.y * u } },
+      key, own, about, text: async () => doc.boardOf(key).cards.map(c => wordsOf(c.doc)).join(' '), get w() { return rect().w * u }, get h() { return rect().h * u }, get shift() { const r = rect(); return { x: -r.x * u, y: -r.y * u } },
       async paint(c, scale) {
         c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.fillStyle = '#fff'; c.fillRect(0, 0, c.canvas.width, c.canvas.height)
         const pic = doc.boardOf(key).cards.length ? await (await doc.press()).face(key, scale).catch(() => null) : null
@@ -507,17 +510,7 @@ export async function handout(doc: Doc, items: readonly Item[], keys: string[]):
     const x = edge + (n % cols) * (cw + gap) + (cw - w) / 2, y = H - edge - Math.floor(n / cols) * (ch + gap) - (ch - h) / 2 - h
     const dark = await isDark(doc, keys[i])
     if (turned || dark) {
-      const scale = Math.min(4, 1900 / p.w), marker = (i: Item) => isMarker(i)
-      let c = await doc.picture(dark ? items.filter(i => !marker(i)) : items, keys[i], scale, true)
-      if (dark) {
-        // Swap light for dark but keep each colour's hue, so yellow text is still yellow. Highlighter goes on after that, as on any light page.
-        const light = new OffscreenCanvas(c.width, c.height), g = light.getContext('2d')!
-        g.filter = 'invert(1) hue-rotate(180deg)'; g.drawImage(c, 0, 0); g.filter = 'none'
-        // A white figure pasted on a black slide is as it should be already. Found on the slide itself, before there was any ink on it.
-        for (const r of lightFigures(await doc.picture([], keys[i], scale, false))) g.drawImage(c, r.x, r.y, r.w, r.h, r.x, r.y, r.w, r.h)
-        c = light
-        drawInk(g, judge(doc.inkFor(items.filter(marker), keys[i]), c, scale), scale)
-      }
+      const c = await inLight(doc, items, keys[i], Math.min(4, 1900 / p.w), dark)
       const jpg = await pdf.embedJpg(await (await blobOf(c, 'image/jpeg', 0.9)).arrayBuffer())
       page.drawImage(jpg, { x, y, width: w, height: h })
     } else page.drawPage(shape, { x, y, width: w, height: h })
@@ -525,7 +518,19 @@ export async function handout(doc: Doc, items: readonly Item[], keys: string[]):
   }
   return pdf.save()
 }
-async function isDark(doc: Doc, key: string) {
+/** A page with its ink as a picture, and if it is dark, turned light so that printing it doesn't empty the ink. */
+export async function inLight(doc: Doc, items: readonly Item[], key: string, scale: number, dark: boolean): Promise<OffscreenCanvas> {
+  const c = await doc.picture(dark ? items.filter(i => !isMarker(i)) : items, key, scale, true)
+  if (!dark) return c
+  // Swap light for dark but keep each colour's hue, so yellow text is still yellow. Highlighter goes on after that, as on any light page.
+  const light = new OffscreenCanvas(c.width, c.height), g = light.getContext('2d')!
+  g.filter = 'invert(1) hue-rotate(180deg)'; g.drawImage(c, 0, 0); g.filter = 'none'
+  // A white figure pasted on a black slide is as it should be already. Found on the slide itself, before there was any ink on it.
+  for (const r of lightFigures(await doc.picture([], key, scale, false))) g.drawImage(c, r.x, r.y, r.w, r.h, r.x, r.y, r.w, r.h)
+  drawInk(g, judge(doc.inkFor(items.filter(isMarker), key), c, scale), scale)
+  return light
+}
+export async function isDark(doc: Doc, key: string) {
   const p = doc.page(key), c = await doc.picture([], key, 48 / p.w, false), d = c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data, light: number[] = []
   for (let i = 0; i < d.length; i += 4) light.push(d[i] * 0.2126 + d[i + 1] * 0.7152 + d[i + 2] * 0.0722)
   return light.sort((a, b) => a - b)[light.length >> 1] < 90

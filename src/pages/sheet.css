@@ -3,6 +3,7 @@
 @import "katex/dist/katex.min.css";
 @import "../app/text.css";
 @import "../notes/desk.css";
+@import "./maker.css";
 /* The shared parts are named after the app's own colours; here they take the reader's. */
 :root { --wall: #e6ece7; --wall2: #dae3dc; --paper: #fdfefc; --go: #b0135a; --go-ink: #fff; --soft: #f6e6ee; --shade: rgb(27 33 66 / .28) }
 @media (prefers-color-scheme: dark) { :root { --wall: #161a2c; --wall2: #1f2439; --paper: #1d2135; --go: #f0609b; --go-ink: #22081a; --soft: #3a2036; --shade: rgb(0 0 0 / .5) } }
@@ -38,13 +39,16 @@ select { border: 0; border-radius: 7px; background: var(--page); padding: 4px 6p
 #panel li button { border: 0; padding: 0; background: #fff; border-radius: 4px; overflow: hidden; box-shadow: 0 0 0 1px rgb(23 33 58 / .2); cursor: grab }
 #panel li canvas { display: block; width: 100% }
 #panel li.inked span::after { content: ""; display: block; width: 6px; height: 6px; border-radius: 50%; background: #e0445a; margin-top: 2px }
+/* A white slide sits in under its page, a little smaller. */
+#panel li.mine { padding: 0 0 7px; grid-template-columns: 58px 1fr } #panel li.mine button { box-shadow: 0 0 0 1px rgb(23 33 58 / .16) } #panel li.mine::after { content: ""; position: absolute; left: 40px; top: -5px; bottom: 50%; width: 10px; border: solid var(--rule); border-width: 0 0 2px 2px; border-radius: 0 0 0 6px }
+#panel li[data-knows]:not([data-knows=""]) button::after { content: ""; position: absolute; right: 5px; top: 10px; width: 11px; height: 11px; border-radius: 50%; box-shadow: 0 0 0 2px #fff; background: #2f7d43 } #panel li[data-knows=shaky] button::after { background: #e9a21b } #panel li[data-knows=missed] button::after { background: #c0282d }
 #panel li.picked button { box-shadow: 0 0 0 3px var(--blue) }
 #panel li.now span { color: var(--ink); font-weight: 700 }
 #panel li.above::before, #panel li.below::after { content: ""; position: absolute; left: 26px; right: 0; height: 3px; border-radius: 2px; background: var(--blue) }
 #panel li.above::before { top: -1.5px } #panel li.below::after { bottom: -1.5px }
 
 #stage { display: flex; flex-direction: column; align-items: center; gap: 22px; padding: 68px 76px 150px 32px; width: fit-content; min-width: 100% }
-.sheet { position: relative; background: #fff; box-shadow: 0 0 0 1px rgb(23 33 58 / .08), 0 8px 26px -10px rgb(23 33 58 / .5); flex: none; overflow: clip }
+.sheet { position: relative; scroll-margin-top: 66px; background: #fff; box-shadow: 0 0 0 1px rgb(23 33 58 / .08), 0 8px 26px -10px rgb(23 33 58 / .5); flex: none; overflow: clip }
 .sheet canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block }
 .paneled #stage { padding-left: 228px }
 .slides #stage { padding: 62px 76px 100px 32px }
@@ -82,8 +86,8 @@ select { border: 0; border-radius: 7px; background: var(--page); padding: 4px 6p
 /* ---------- woven edges ---------- */
 /* Between one page and the next lies a woven border, with the next page's number on it. */
 body:not(.slides) #stage { gap: 58px } .sheet { overflow-clip-margin: 60px }
-body:not(.slides) .sheet:not(:first-child)::before { content: ""; position: absolute; inset: -37px 0 auto; height: 16px; background: var(--edge-m) 50% 0 / var(--edge-m-size) repeat-x; border-radius: 3px; box-shadow: 0 6px 14px -8px var(--shade) }
-body:not(.slides) .sheet:not(:first-child)::after { content: attr(data-n); position: absolute; left: 50%; top: -42px; translate: -50% 0; padding: 4px 14px; border-radius: 14px; background: var(--paper); box-shadow: 0 0 0 1px var(--rule); font: 600 13.5px/18px var(--ui); color: var(--dim); font-variant-numeric: tabular-nums }
+body:not(.slides) #stage > .sheet:not(:first-child)::before { content: ""; position: absolute; inset: -37px 0 auto; height: 16px; background: var(--edge-m) 50% 0 / var(--edge-m-size) repeat-x; border-radius: 3px; box-shadow: 0 6px 14px -8px var(--shade) }
+body:not(.slides) #stage > .sheet:not(:first-child)::after { content: attr(data-n); position: absolute; left: 50%; top: -42px; translate: -50% 0; padding: 4px 14px; border-radius: 14px; background: var(--strip); box-shadow: 0 0 0 1px var(--strip-rule); font: 600 13.5px/18px var(--ui); color: var(--strip-dim); font-variant-numeric: tabular-nums }
 #rail { padding: 14px 4px 4px; border-radius: 4px 4px 12px 12px; background: var(--edge-s, none) 0 0 / var(--edge-s-size) repeat-x, var(--tray) }
 .does button { background: var(--zari-dim, none) 0 calc(100% + 6px) / 8px 6px repeat-x, var(--page); transition: background-position .22s } .does button:hover { background-position: 0 100%, 0 0 }
 #panel li.now button { outline: 2px solid var(--go); outline-offset: 2px }

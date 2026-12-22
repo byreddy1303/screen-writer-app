@@ -24,7 +24,7 @@ export function wordsOf(n: JSONContent | null | undefined, sep = ' '): string {
 }
 /** The line a note goes by when it is shrunk, or listed. */
 export function titleOf(c: Card): string {
-  for (const n of c.doc?.content ?? []) { const t = wordsOf(n).replace(/\s+/g, ' ').trim(); if (t) return t.length > 90 ? `${t.slice(0, 88).trimEnd()}…` : t }
+  for (const n of c.doc?.content ?? []) { const t = wordsOf(n.type === 'table' ? { type: 'doc', content: (n.content?.[0]?.content ?? []).flatMap((x, i, l) => [x, ...(i < l.length - 1 && wordsOf(x).trim() ? [{ type: 'text', text: ', ' }] : [])]) } : n.type === 'codeBlock' ? { type: 'text', text: wordsOf(n).split('\n').find(l => l.trim()) ?? '' } : n, n.type === 'table' ? '' : ' ').replace(/\s+/g, ' ').trim(); if (t) return t.length > 90 ? `${t.slice(0, 88).trimEnd()}…` : t }
   const kinds = new Set((c.doc?.content ?? []).map(n => n.type))
   return kinds.has('picture') ? 'Picture' : kinds.has('diagram') ? 'Diagram' : kinds.has('table') ? 'Table' : markOf(c.mark)?.name ?? 'Note'
 }

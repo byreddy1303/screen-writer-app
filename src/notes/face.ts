@@ -4,7 +4,7 @@ import { native } from '../app/native'
 import { h } from '../app/ui'
 import type { Artist, Doc } from '../pages/document'
 import { files } from '../platform/kv'
-import { ACROSS, pinsOf, type Pin } from './graph'
+import { ACROSS, pinsOf, type Board, type Pin } from './graph'
 import { NoteSlide, type Hand } from './slide'
 
 const asUrl = (b: Blob) => new Promise<string>(ok => { const r = new FileReader(); r.onload = () => ok(r.result as string); r.readAsDataURL(b) })
@@ -73,6 +73,13 @@ export class Press implements Artist {
     } finally { s.destroy(); apart.remove() }
   }
 
+  async html(key: string) { return (await this.copy(key)).html }
+  sheet(title: string, parts: string[]) {
+    return `<!doctype html><html lang="en" class="plainly"><meta charset="utf-8"><base href="${new URL('.', location.href).href}"><title>${title.replace(/</g, '&lt;')}</title><link rel="stylesheet" href="faces.css"><link rel="stylesheet" href="sheet.css"><style>@page{size:A4;margin:14mm 13mm 15mm}
+      html,body{background:#fff!important;min-height:0;margin:0;color:#1b2142} h1{font:600 24px/1.25 var(--book);margin:0 0 14px} .ones{columns:2;column-gap:16px} .one{break-inside:avoid;margin:0 0 14px} .one .card{position:relative;box-shadow:none!important;outline:1px solid color-mix(in srgb,var(--c) 30%,#fff);width:auto!important} .one small{display:block;text-align:right;color:#59617d;font-size:12.5px;padding-top:3px} .one .card .tiptap{font-size:15px}</style>
+      <body><h1>${title.replace(/</g, '&lt;')}</h1><div class="ones noted">${parts.join('')}</div></body></html>`
+  }
+
   /* ---------- as a picture ---------- */
 
   private file(url: string) { let f = this.fonts.get(url); if (!f) this.fonts.set(url, (f = fetch(url).then(r => r.blob()).then(asUrl).catch(() => ''))); return f }
@@ -88,9 +95,11 @@ export class Press implements Artist {
     }
     return kept.join('') + rest
   }
-  async face(key: string, scale: number): Promise<CanvasImageSource | null> {
-    const c = await this.copy(key), css = await this.css(c.html), w = Math.max(1, Math.round(c.w * scale)), h2 = Math.max(1, Math.round(c.h * scale))
-    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h2}" viewBox="0 0 ${c.w} ${c.h}"><foreignObject width="${c.w}" height="${c.h}"><div xmlns="http://www.w3.org/1999/xhtml" class="faced"><style>${css.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</style>${c.html}</div></foreignObject></svg>`
+  async face(key: string, scale: number) { const c = await this.copy(key); return this.picture_(c.html, c.w, c.h, scale) }
+  /** Any page written as HTML, drawn as a picture. */
+  async picture_(html: string, wide: number, tall: number, scale: number): Promise<OffscreenCanvas | null> {
+    const css = await this.css(html), w = Math.max(1, Math.round(wide * scale)), h2 = Math.max(1, Math.round(tall * scale))
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h2}" viewBox="0 0 ${wide} ${tall}"><foreignObject width="${wide}" height="${tall}"><div xmlns="http://www.w3.org/1999/xhtml" class="faced"><style>${css.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</style>${html}</div></foreignObject></svg>`
     const img = new Image()
     img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`
     try { await img.decode() } catch { return null }
@@ -98,6 +107,22 @@ export class Press implements Artist {
     const canvas = new OffscreenCanvas(w, h2), x = canvas.getContext('2d')!
     x.drawImage(img, 0, 0); await pause(60); x.clearRect(0, 0, w, h2); x.drawImage(img, 0, 0, w, h2)
     return canvas
+  }
+
+  /** Find out how tall everything really is on a note slide that has been changed, such as one with all its notes opened, and make room for it. */
+  async settle(key: string, b: Board): Promise<Board> {
+    let now = b
+    const { doc } = this, p = doc.page(key), apart = h('div', { style: 'position:fixed;left:-30000px;top:0', 'aria-hidden': 'true' }), root = apart.attachShadow({ mode: 'open' }), css = new CSSStyleSheet(), el = h('section', { class: 'sheet noted', style: `width:${p.w}px;height:${p.h}px` })
+    css.replaceSync((await this.styles()).rest); root.adoptedStyleSheets = [css]; root.append(el); document.body.append(apart)
+    const host: Host = { white: true, openDoc() {}, editMath() {}, takePen() {}, borderMenu() {}, picture: this.picture }
+    const s: NoteSlide = new NoteSlide(key, el, { boardOf: () => now, scaleOf: () => 1, picked: () => ({ cards: new Set(), line: null }), pins: () => [], list: false, quiet: (_k, x) => { now = x }, press() {}, editor: () => ({ extensions: blocks(host, () => '') }) as Partial<ConstructorParameters<typeof Editor>[0]> })
+    s.fit({ w: ACROSS, h: ACROSS }, { x: 0, y: 0 }, 1)
+    try {
+      await document.fonts.ready; for (let i = 0; i < 160 && el.querySelector('.coming'); i++) await pause(50)
+      await Promise.all([...el.querySelectorAll('img')].map(i => (i.src && !i.complete ? new Promise(ok => { i.onload = i.onerror = ok; setTimeout(ok, 5000) }) : null)))
+      for (let i = 0; i < 6; i++) { const was = now; s.settle(); s.draw(); if (now === was) break }
+      return now
+    } finally { s.destroy(); apart.remove() }
   }
 
   /* ---------- as real words ---------- */

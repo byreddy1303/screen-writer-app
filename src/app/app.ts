@@ -294,7 +294,7 @@ async function library(keep: boolean) {
   // Read new PDFs while nothing else is going on, so search is ready before it is wanted.
   for (const m of all) { if (m.kind === 'pdf') await index(m).catch(() => {}); if (place.at !== 'library') break }
 }
-const hit = (f: Found) => h('button', { type: 'button', class: 'hit', onclick: () => openTab(pageFor(f.meta.id, f.meta.kind === 'pdf' ? f.page : undefined)) }, h('strong', {}, nameOf(f.meta), f.meta.kind === 'pdf' ? h('span', {}, `page ${f.page}${f.more ? `, and ${f.more} more` : ''}`) : null), h('small', {}, f.before, h('mark', {}, f.hit), f.after))
+const hit = (f: Found) => h('button', { type: 'button', class: 'hit', onclick: () => openTab(pageFor(f.meta.id, f.meta.kind === 'pdf' || f.notes ? f.page : undefined)) }, h('strong', {}, nameOf(f.meta), f.meta.kind === 'pdf' || f.notes ? h('span', {}, `${f.notes ? 'your notes on ' : ''}${/^\d/.test(f.page) ? `page ${f.page}` : 'an added page'}${f.more ? `, and ${f.more} more` : ''}`) : null), h('small', {}, f.before, h('mark', {}, f.hit), f.after))
 
 function welcome() {
   const big = (icon: Icon, label: string, text: string, run: () => void) => h('button', { type: 'button', class: 'start', onclick: run, html: I[icon] }, h('span', {}, h('b', {}, label), text))

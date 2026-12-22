@@ -227,7 +227,7 @@ const size = (p: Page) => {
 /** A shrunk page: its number, how it begins, and a way to open it. */
 function stripe(p: Page, el: HTMLElement) {
   if (el.querySelector('.stripe')) return
-  const say = h('span'), n = doc.boardOf(p.key).cards.length, b = h('button', { type: 'button', class: 'stripe', title: 'Open it again', onclick: () => shrinkPages([p.key], false) }, h('b', {}, p.about ? `${doc.nameOf(p.key)}` : `${slides() ? 'Slide' : 'Page'} ${doc.numberOf(p.key)}`), say)
+  const say = h('span'), n = doc.boardOf(p.key).cards.length, b = h('button', { type: 'button', class: 'stripe', title: 'Open it again', onclick: () => shrinkPages([p.key], false) }, h('b', {}, p.about ? `Notes for page ${doc.numberOf(p.key)}` : `Page ${doc.numberOf(p.key)}`), say)
   b.insertAdjacentHTML('beforeend', I.big); el.append(b)
   if (p.about) say.textContent = n ? `${n} note${n === 1 ? '' : 's'}` : ''
   else void p.text?.().then(t => { say.textContent = t.slice(0, 90) })
@@ -241,7 +241,7 @@ function layPages() {
     const el = elOf(k), name = doc.nameOf(k)
     if (el.parentElement !== stage) el.closest('.leaf')?.remove()
     size(doc.page(k))
-    el.setAttribute('aria-label', isNotes(k) ? `Notes for page ${doc.numberOf(k)}` : `Page ${name}`); el.dataset.n = name
+    el.setAttribute('aria-label', isNotes(k) ? `Notes for page ${doc.numberOf(k)}` : `Page ${name}`); el.dataset.n = isNotes(k) ? `Notes for ${doc.numberOf(k)}` : name
     if (stage.children[i] !== el) stage.insertBefore(el, stage.children[i] ?? null)
     seen.observe(el)
   })
@@ -294,12 +294,18 @@ function setZoom(z: number, at = { x: innerWidth / 2, y: innerHeight / 2 }) {
 }
 const refit = () => setZoom(fitted(slides() ? doc.page(doc.order[now]) : doc.slides().map(k => doc.page(k)).reduce((a, b) => (b.w > a.w ? b : a))))
 
+/** A page pressed on is the one being read, until the pages are scrolled on from it. */
+let held: { key: string; y: number } | null = null
 function scrolledTo(): number {
+  if (held && Math.abs(scrollY - held.y) < 90 && doc.order.includes(held.key)) return doc.order.indexOf(held.key)
+  held = null
+  // With notes beside them the pages are small and several show at once: the one near the top is being read.
+  const line = paired() ? HEAD + (innerHeight - HEAD) * 0.27 : innerHeight / 2
   let best = 0, near = Infinity
   doc.order.forEach((k, i) => {
     const el = elOf(k)
     if (el.parentElement !== stage) return
-    const r = el.getBoundingClientRect(), d = Math.abs((Math.max(r.top, 0) + Math.min(r.bottom, innerHeight)) / 2 - innerHeight / 2) + (r.bottom < 0 || r.top > innerHeight ? 1e5 : 0)
+    const r = el.getBoundingClientRect(), d = (paired() ? (r.top <= line && r.bottom >= line ? 0 : Math.min(Math.abs(r.top - line), Math.abs(r.bottom - line))) : Math.abs((Math.max(r.top, 0) + Math.min(r.bottom, innerHeight)) / 2 - line)) + (r.bottom < 0 || r.top > innerHeight ? 1e5 : 0)
     if (d < near) { near = d; best = i }
   })
   return best
@@ -417,7 +423,8 @@ export const pages = {
     if (!all) { const b = $('rail').querySelector('[aria-label^="Take the star"]')?.getBoundingClientRect(); if (b) petals(b.left + b.width / 2, b.top + b.height / 2, 8, ['#f2c230', '#e9a21b', '#ffd76a']) }
   },
   menu: (k: string, at: HTMLElement | { x: number; y: number }, picked: string[]) => menu(at, isNotes(k) && !(picked.includes(k) && picked.length > 1) ? noteMenu(k) : pageMenu(k, picked)),
-  name: (k: string) => doc.nameOf(k), notes: isNotes, knows: (k: string) => meta.knows?.[k]?.how,
+  name: (k: string) => doc.nameOf(k), notes: isNotes, knows: (k: string) => meta.knows?.[k]?.how, stamp: (k: string) => (isNotes(k) ? doc.boardOf(k) : null),
+  written: (k: string) => pages.inkFor(k).length > 0 || doc.notesOf(k).length > 0,
 }
 
 /* ---------- adding to the document ---------- */
@@ -760,6 +767,7 @@ async function main() {
     })
   }
 
+  stage.addEventListener('pointerdown', e => { const k = (e.target as Element).closest<HTMLElement>('.sheet[data-sheet]')?.dataset.sheet; if (!slides() && paired() && k && doc.order[now] !== k) { held = { key: k, y: scrollY }; now = doc.order.indexOf(k); mark() } })
   addEventListener('scroll', () => { if (!slides()) { const i = scrolledTo(); if (i !== now) { now = i; mark() } } }, { passive: true })
   const zoomBy = (k: number) => { custom = true; setZoom(zoom * k) }
   $('in').onclick = () => zoomBy(1.2); $('out').onclick = () => zoomBy(1 / 1.2)

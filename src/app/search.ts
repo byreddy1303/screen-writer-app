@@ -2,8 +2,10 @@ import { files, kv } from '../platform/kv'
 import { wordsKey, type Meta } from '../platform/library'
 
 /** Words on every page of everything, read once and kept in memory while the app is open. */
-const read = new Map<string, { at: number; pages: string[] }>()
-export interface Found { meta: Meta; page: number; before: string; hit: string; after: string; more: number }
+const read = new Map<string, { at: number; pages: Said[] }>()
+/** What one page says, or the notes about it. */
+interface Said { page: string; text: string; notes?: true }
+export interface Found { meta: Meta; /** The page's key, which for a page the PDF came with is its number. */ page: string; notes?: true; before: string; hit: string; after: string; more: number }
 
 /** Work out what a PDF says, page by page, the first time it is needed. */
 export async function index(meta: Meta) {
@@ -16,8 +18,8 @@ export async function index(meta: Meta) {
 
 async function wordsOf(metas: Meta[]) {
   const need = metas.filter(m => (read.get(m.id)?.at ?? -1) < m.updated)
-  const got = await kv.getMany<string[]>(need.map(m => wordsKey(m.id)))
-  for (const m of need) read.set(m.id, { at: m.updated, pages: got[wordsKey(m.id)] ?? [] })
+  const got = await kv.getMany<string[]>(need.map(m => wordsKey(m.id))), own = await kv.getMany<Record<string, string>>(need.map(m => `${wordsKey(m.id)}|notes`))
+  for (const m of need) read.set(m.id, { at: m.updated, pages: [...Object.entries(own[`${wordsKey(m.id)}|notes`] ?? {}).map(([page, text]): Said => ({ page, text, notes: true })), ...(got[wordsKey(m.id)] ?? []).map((text, i): Said => ({ page: String(i + 1), text }))] })
   return read
 }
 
@@ -28,14 +30,14 @@ export async function search(metas: Meta[], query: string): Promise<Found[]> {
   const all = await wordsOf(metas)
   for (const meta of metas) {
     let first: Found | null = null, hits = 0
-    all.get(meta.id)?.pages.forEach((text, i) => {
+    all.get(meta.id)?.pages.forEach(({ text, page, notes }) => {
       const low = text.toLowerCase()
       if (!want.every(w => low.includes(w))) return
       hits++
       if (first) return
       const exact = low.indexOf(query.toLowerCase().trim()), at = exact >= 0 ? exact : low.indexOf(want[0]), len = exact >= 0 ? query.trim().length : want[0].length
       const from = Math.max(0, at - 46)
-      first = { meta, page: i + 1, before: (from ? '…' : '') + text.slice(from, at), hit: text.slice(at, at + len), after: text.slice(at + len, at + len + 90), more: 0 }
+      first = { meta, page, notes, before: (from ? '…' : '') + text.slice(from, at), hit: text.slice(at, at + len), after: text.slice(at + len, at + len + 90), more: 0 }
     })
     if (first) out.push({ ...(first as Found), more: hits - 1 })
   }

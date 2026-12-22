@@ -254,7 +254,7 @@ export class DeskBar {
       const key = d.notesOf(slide)[0]
       for (let i = 0; i < 40 && !d.slides.has(key); i++) await new Promise(r => setTimeout(r, 25))
       if (!spot.w) return void d.add('free', key, null, undefined, {}, spot)
-      const src = await d.addFile(await blobOf(await this.piece(slide, spot))), wide = Math.max(180, Math.min(420, Math.round((spot.w * 800 * 0.62) / 4) * 4))
+      const src = await d.addFile(await blobOf(await this.piece(slide, spot))), wide = Math.max(200, Math.min(440, Math.round((spot.w * 800 * 0.86) / 4) * 4))
       const [id] = await d.put_([{ type: 'doc', content: [{ type: 'picture', attrs: { src } }] }], key, { spot })
       d.quiet(key, { ...d.boardOf(key), cards: d.boardOf(key).cards.map(c => (c.id === id ? { ...c, w: wide } : c)) })
       this.w.toast('That part is a note now. Press ⇥ to write beside it.')
