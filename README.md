@@ -40,7 +40,7 @@ To revise, select words and press the striped button to cover them, then press t
 
 ![December 2026, in Telugu and English](docs/calendar.png)
 
-Tithi, star, yoga and karana are worked out from the positions of the Sun and Moon, using [Astronomy Engine](https://github.com/cosinekitty/astronomy) and the Lahiri ayanamsa. For 2026 and 2027 they were checked against the Swiss Ephemeris, a published Hyderabad panchangam, and the holiday lists of both states. Where published lists disagree about a festival, the calendar says so and says why. For a ritual that depends on the exact moment, ask your own priest or panchangam.
+Tithi, star, yoga and karana are worked out from the positions of the Sun and Moon, using [Astronomy Engine](https://github.com/cosinekitty/astronomy) and the Lahiri ayanamsa. For 2026 and 2027 they were checked against the Swiss Ephemeris, a month of a published Hyderabad panchangam, and the holiday lists of both states. Where published lists disagree about a festival, the calendar says so and says why. For a ritual that depends on the exact moment, ask your own priest or panchangam.
 
 **Learn it** has a dial of the sky to turn, twelve short lessons, and practice that brings back what you miss. The calendar can also be made into a twelve-page PDF with room to write on each day.
 

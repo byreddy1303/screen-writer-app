@@ -291,6 +291,7 @@ else {
   app.on('window-all-closed', () => { /* keep living in the menu bar */ })
   app.on('will-quit', () => globalShortcut.unregisterAll())
   void app.whenReady().then(() => {
+    app.setAboutPanelOptions({ applicationName: NAME, applicationVersion: app.getVersion(), version: '', copyright: 'Notes, notebooks, a journal and a Telugu calendar.\nEverything stays on this Mac.' })
     serve(); wire(); bar()
     tray = new Tray(nativeImage.createFromPath(join(ROOT, 'icons/menuTemplate.png')))
     tray.setToolTip(NAME)

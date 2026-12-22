@@ -29,7 +29,9 @@ export async function app(o: { width?: number; height?: number; dpr?: number; da
   if (o.now) await page.clock.setFixedTime(new Date(o.now))
   page.on('pageerror', e => errors.push(e.message)); page.on('console', m => { if (m.type() === 'error' && !/favicon|404/.test(m.text())) errors.push(m.text()) })
   await page.goto(`${base}app.html`); await page.waitForSelector('body.ready', { timeout: 8000 })
-  await new Promise(r => setTimeout(r, 500)) // Chrome ignores keys until a page has been painted
+  // Chrome ignores keys until a page has been painted, which takes longer on a busy machine. Wait until one is heard.
+  await page.evaluate(`window.heard = false; addEventListener('keydown', () => { window.heard = true }, { once: true, capture: true })`)
+  for (let i = 0; i < 60 && !(await page.evaluate('window.heard')); i++) { await page.keyboard.press('Shift'); await new Promise(r => setTimeout(r, 100)) }
   return { browser, page, base, errors, async close() { await browser.close(); server.close() } }
 }
 /** The page inside the tab that is showing. */
