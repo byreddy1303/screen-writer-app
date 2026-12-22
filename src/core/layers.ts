@@ -21,6 +21,7 @@ export const kindOf = (i: Item): Kind => (i.type !== 'stroke' || i.pen !== 'mark
 
 export interface Tf { s: number; dx: number; dy: number; clip?: Rect }
 const STILL: Tf = { s: 1, dx: 0, dy: 0 }
+const GONE: Tf = { s: 1, dx: 0, dy: 0, clip: { x: 0, y: 0, w: 0, h: 0 } }
 
 interface Sheet { wrap: HTMLElement; mover: HTMLElement; canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D; slide?: Animation }
 
@@ -80,11 +81,13 @@ export class Layer {
       const at = locate(it.anchor, o), was = this.tfs.get(k)
       // If the page dropped that element, leave the ink where it last was.
       let t = was ?? STILL
+      // ...unless it was on a slide or in a frame, which may be loading something else entirely.
+      if (!at && restless(it.anchor)) t = GONE
       if (at) {
         const s = it.anchor.w && at.w ? at.w / it.anchor.w : 1
         t = { s, dx: at.x - it.anchor.x * s, dy: at.y - it.anchor.y * s, clip: at.clip }
       }
-      if (!was ? t !== STILL && (Math.abs(t.dx) > 0.4 || Math.abs(t.dy) > 0.4 || t.s !== 1)
+      if (!was ? t !== STILL && (Math.abs(t.dx) > 0.4 || Math.abs(t.dy) > 0.4 || t.s !== 1 || !!t.clip)
         : Math.abs(t.dx - was.dx) > 0.4 || Math.abs(t.dy - was.dy) > 0.4 || Math.abs(t.s - was.s) > 1e-4 || shifted(t.clip, was.clip)) moved = true
       else if (was) t = was
       next.set(k, t)
@@ -144,6 +147,8 @@ export class Layer {
 
   private extent() {
     if (this.key === 'screen') return { w: innerWidth, h: innerHeight }
+    // In full screen the page behind may be smaller than the window.
+    if (document.fullscreenElement) return { w: scrollX + innerWidth, h: scrollY + innerHeight }
     const el = this.key === 'page' ? document.documentElement : this.scroller!
     return { w: Math.max(el.scrollWidth, el.clientWidth), h: Math.max(el.scrollHeight, el.clientHeight) }
   }

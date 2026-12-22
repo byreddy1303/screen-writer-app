@@ -53,11 +53,13 @@ The app isn't signed with a paid Apple certificate. A copy you build yourself op
 | L | Laser pointer | | F | Fading ink |
 | O | Spotlight | | 1 to 6 | Colours |
 | [ and ] | Thinner, thicker | | ⌘Z, ⇧⌘Z | Undo, redo |
-| Esc | Use the page | | ⌘D, Delete | Copy, delete the selection |
+| ← and → | Turn slides | | X | Leave this slide out |
+| M | Smaller tray | | ⌘D, Delete | Copy, delete the selection |
+| Esc | Use the page | | | |
 
 - Hold still at the end of a stroke and a rough line, circle, box or triangle becomes a clean one.
 - Click the pen you're already holding to change its thickness, strength, smoothing and pressure.
-- Drag the dotted grip to move the tray to any edge.
+- Drag the dotted grip to move the tray to any edge. It fades while you write beneath it, and **M** shrinks it to the essentials.
 - Right-click, or the second button on your pen, erases while held.
 
 ## Setting up a writing pad
@@ -68,15 +70,36 @@ If line width doesn't change with pressure, the driver isn't sending pressure to
 
 ## Lecture slides and PDFs
 
-**On a course site.** Where a page has its own slide viewer, with a page-number box and "/ 49" beside it, each slide keeps its own ink. The ink grows, shrinks and scrolls with the slide.
+### On a course site
 
-**As a PDF, to remove slides or save your notes.** With the pens out, press the site's own download button. When the PDF arrives, press **Write on it**: it opens in Screen Writer with the ink you wrote on the site already in place. Any other PDF can be dragged into the library.
+Where a page has its own slide viewer, with a page-number box and "/ 49" after it, Screen Writer notices and:
 
-- **Pages** opens the strip at the side. ⌘-click or Shift-click to pick several, drag to reorder, press Delete to remove. **Pick pages without ink** selects everything you haven't written on.
-- Removed slides can be put back at any time. The original PDF is never changed.
-- **Add blank** puts an empty page after the current one, for working things out.
-- Arrow keys turn slides. **Present** fills the screen.
-- **PDF with your ink** saves the pages you kept. **PDF of written pages only** saves just those with ink.
+- keeps separate ink for each slide, and for each lecture even when they all share one address
+- moves and scales ink with the slide as you scroll and zoom, and works in the viewer's full screen
+- adds slide buttons to the tray. **←** and **→** turn slides with the pen still in hand
+- lets you press **X** to leave a slide out of your PDF. Press it again to put it back
+
+The save button then offers:
+
+| | |
+|---|---|
+| **Download PDF with my ink** | Every slide except the ones you left out |
+| **Download only slides I wrote on** | A short version for revision |
+| **Open as a PDF to edit** | Remove, restore, reorder or add slides first |
+
+These use the site's own download link. If it can't be fetched directly, press the site's download button with the pens out, then **Write on it**.
+
+### In the PDF reader
+
+- **X** or **Remove** takes out the page you're on. **Pages** opens the strip at the side: ⌘-click or Shift-click to pick several, drag to reorder, Delete to remove. **Pick pages without ink** selects everything you haven't written on.
+- Removed pages can be put back at any time. The original PDF is never changed.
+- **⌘F** shows only the pages with certain words on them.
+- **Add blank** puts an empty page after the current one, for working things out. **Present** fills the screen.
+- Saving gives a PDF of the pages you kept, a PDF of written pages only, or a **handout**: several to an A4 sheet, with dark slides turned light so they don't drink ink.
+
+### In the library
+
+Each lecture is listed under its own name. Tick several in the margin and press **Combine written pages into one PDF** to get one revision file, with a title page before each lecture.
 
 ## Saving
 
@@ -96,6 +119,7 @@ Chrome's copies go to Downloads, in the Screen Writer folder. Nothing leaves you
 - A web page's PDF and HTML copies are pictures, so their text can't be selected.
 - Ink is found by a page's address. If a site rewrites the text you wrote on, that ink goes back to its original position on the page.
 - Slides are told apart by a page-number box you can type in. A viewer without one is treated as a single page.
+- If a viewer from a *different* site goes full screen, Chrome won't let the pens be used on top of it. Leave full screen to write.
 - Ink passes in front of headers that stay fixed while a page scrolls.
 
 ## Working on it

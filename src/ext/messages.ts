@@ -24,15 +24,17 @@ export type ToBackground =
   | { type: 'shot'; job: string; from: Rect; at: { x: number; y: number }; viewWidth: number; progress: string }
   | { type: 'finish'; job: string; spec: CaptureSpec }
   | { type: 'cancel'; job: string }
-  | { type: 'slide'; slide: Slide | null }
+  | { type: 'slide'; slide: Slide | null; where: string; download: string | null }
   | { type: 'askFrames' }
+  | { type: 'openPdf'; url: string; from: string; title: string; within?: string }
+  | { type: 'savePdf'; url: string; from: string; title: string; within?: string; only: boolean }
   | { type: 'openDownload'; id: number; from: string | null }
   | { type: 'text'; file: string; text: string; mime: string }
 
 /** Background to page. */
 export type ToPage =
   | { type: 'state'; state: State }
-  | { type: 'slide'; slide: Slide | null }
+  | { type: 'slide'; slide: Slide | null; where: string; download: string | null }
   | { type: 'whichSlide' }
   | { type: 'downloaded'; id: number; name: string }
 
@@ -41,6 +43,7 @@ export type ToComposer =
   | { to: 'composer'; type: 'shot'; job: string; url: string; from: Rect; at: { x: number; y: number }; viewWidth: number }
   | { to: 'composer'; type: 'finish'; job: string; spec: CaptureSpec }
   | { to: 'composer'; type: 'cancel'; job: string }
+  | { to: 'composer'; type: 'deck'; url: string; from: string; title: string; within?: string; only: boolean }
   | { to: 'composer'; type: 'blob'; text: string; mime: string }
   | { to: 'composer'; type: 'free'; url: string }
 

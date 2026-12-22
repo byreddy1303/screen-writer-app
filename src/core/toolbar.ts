@@ -2,7 +2,7 @@ import { ICON, penSvg, SHAPE_ICON } from './art'
 import { luminance, paint } from './paint'
 import { isPen, PENS } from './types'
 import type { FontKind, PenKind, Prefs, ShapeKind, Tool } from './types'
-import type { Writer } from './writer'
+import type { Action, Writer } from './writer'
 
 const NAMES: Record<Tool, [string, string?]> = {
   fountain: ['Fountain pen', 'P'], ball: ['Ballpoint'], pencil: ['Pencil'], brush: ['Brush'], nib: ['Calligraphy pen'], chalk: ['Chalk'],
@@ -35,9 +35,13 @@ export class Toolbar {
   private popFrom: HTMLElement | null = null
   private btn = new Map<string, HTMLButtonElement>()
   private inks = h('div', { class: 'inks' })
+  private slides = h('div', { class: 'group slides', role: 'group', 'aria-label': 'Slides' })
+  private count = h('output', { class: 'count' })
   private toastTimer = 0
   private tipTimer = 0
   private shown = false
+  /** The window is too short for the whole tray, so it shows the small one. */
+  private cramped = false
 
   constructor(private w: Writer) {
     this.build()
@@ -83,12 +87,19 @@ export class Toolbar {
     const tray = h('div', { class: 'tray' },
       ...PENS.map(p => this.toolButton(p, penSvg(p), 'penb', 'pen')),
       this.toolButton('eraser', penSvg('eraser'), 'penb', 'eraser'))
+    grip.addEventListener('dblclick', () => this.resize())
     const group = (...b: HTMLElement[]) => h('div', { class: 'group' }, ...b)
+    const keep = (g: HTMLElement) => { g.classList.add('keep'); return g }
+    this.slides.append(
+      this.button('back', 'Previous slide', '←', ICON.back, () => w.env.step?.(-1)), this.count,
+      this.button('forth', 'Next slide', '→', ICON.forth, () => w.env.step?.(1)),
+      this.button('skip', 'Leave this slide out of my PDF', 'X', ICON.skip, () => w.env.skip?.()))
     this.el.append(
       grip,
-      group(this.button('browse', 'Use the page', 'Esc', ICON.browse, () => w.setMode(w.mode === 'browse' ? 'draw' : 'browse'))),
+      keep(group(this.button('browse', 'Use the page', 'Esc', ICON.browse, () => w.setMode(w.mode === 'browse' ? 'draw' : 'browse')))),
       tray,
       this.inks,
+      keep(this.slides),
       group(
         this.toolButton('select', ICON.select),
         this.toolButton('shape', SHAPE_ICON.arrow, undefined, 'shape'),
@@ -101,13 +112,38 @@ export class Toolbar {
         this.button('redo', 'Redo', '⇧⌘Z', ICON.redo, () => w.redo())),
       group(
         this.button('save', 'Save a copy', undefined, ICON.save, () => this.toggle('save', this.btn.get('save')!)),
-        this.button('more', 'More', undefined, ICON.more, () => this.toggle('more', this.btn.get('more')!)),
-        this.button('close', 'Put the pens away', undefined, ICON.close, () => w.env.onClose())),
+        this.button('more', 'More', undefined, ICON.more, () => this.toggle('more', this.btn.get('more')!))),
+      keep(group(
+        this.button('size', 'Smaller tray', 'M', ICON.shrink, () => this.resize()),
+        this.button('close', 'Put the pens away', undefined, ICON.close, () => w.env.onClose()))),
     )
+  }
+
+  private resize() { this.closePopover(); this.hideTip(); this.w.setPrefs({ small: !this.w.prefs.small }); this.layout() }
+
+  /** Fade while a stroke passes beneath, so the tray never hides what is being written. */
+  stepAside(x: number | null, y = 0) {
+    for (const el of [this.el, this.toastEl]) {
+      const r = x === null ? null : el.getBoundingClientRect(), m = 20
+      el.classList.toggle('ghost', !!r && x! > r.left - m && x! < r.right + m && y > r.top - m && y < r.bottom + m)
+    }
   }
 
   render() {
     const { w } = this, { prefs: p } = w, drawing = w.mode === 'draw'
+    this.el.classList.toggle('small', p.small || this.cramped)
+    this.slides.hidden = !w.pager
+    if (w.pager) {
+      this.count.textContent = `${w.pager.n} / ${w.pager.total}`
+      this.count.classList.toggle('skipped', !!w.pager.skipped)
+      const x = this.btn.get('skip')!, out = !!w.pager.skipped
+      x.hidden = !w.env.skip; x.classList.toggle('on', out); x.setAttribute('aria-pressed', String(out))
+      x.setAttribute('aria-label', w.env.kind === 'sheet' ? 'Remove this slide' : out ? 'Put this slide back in my PDF' : 'Leave this slide out of my PDF')
+      this.btn.get('back')!.disabled = w.pager.n <= 1; this.btn.get('forth')!.disabled = w.pager.n >= w.pager.total
+    }
+    const s = this.btn.get('size')!
+    s.innerHTML = p.small ? ICON.grow : ICON.shrink; s.setAttribute('aria-label', p.small ? 'Full tray' : 'Smaller tray')
+    for (const k of PENS) this.btn.get(k)!.classList.toggle('last', k === p.pen || k === 'marker')
     const dark = p.theme === 'dark' || (p.theme === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches)
     for (const el of [this.el, this.tip, this.toastEl, this.pop]) el?.classList.toggle('dark', dark)
     for (const [id, b] of this.btn) {
@@ -173,8 +209,13 @@ export class Toolbar {
     const { edge, pos } = this.w.prefs.dock, el = this.el, side = edge === 'left' || edge === 'right'
     el.dataset.edge = edge
     el.style.cssText = ''
-    const r = el.getBoundingClientRect(), m = 14
-    // Everything can't fit on a short edge of a small window, so let it wrap there.
+    const m = 14
+    this.cramped = false
+    el.classList.toggle('small', this.w.prefs.small)
+    if (side && el.scrollHeight > el.clientHeight + 1) { this.cramped = true; el.classList.add('small') }
+    const r = el.getBoundingClientRect()
+    // Hold the width it chose, or moving it right would squeeze it into wrapping.
+    el.style.width = `${Math.ceil(r.width)}px`
     if (side) {
       const y = Math.max(m, Math.min(innerHeight - r.height - m, pos * innerHeight - r.height / 2))
       Object.assign(el.style, { top: `${y}px`, [edge]: `${m}px` })
@@ -225,6 +266,7 @@ export class Toolbar {
 
   private showTip(b: HTMLElement, label: string, key?: string) {
     if (this.pop) return
+    label = b.getAttribute('aria-label') ?? label
     clearTimeout(this.tipTimer)
     this.tipTimer = window.setTimeout(() => {
       this.tip.replaceChildren(label, ...(key ? [h('kbd', {}, key)] : []))
@@ -283,8 +325,10 @@ export class Toolbar {
     const toggle = (label: string, on: boolean, set: (v: boolean) => void, hint?: string) =>
       h('button', { type: 'button', class: 'switch', role: 'switch', 'aria-checked': on, onclick: () => { set(!on); this.fill() } },
         h('span', {}, label, ...(hint ? [h('small', {}, hint)] : [])), h('i'))
-    const item = (label: string, hint: string | undefined, run: () => void) =>
-      h('button', { type: 'button', class: 'item', onclick: run }, h('span', {}, label, ...(hint ? [h('small', {}, hint)] : [])))
+    const item = (label: string, why: Action['hint'], run: () => void) => {
+      const hint = typeof why === 'function' ? why(w) : why
+      return h('button', { type: 'button', class: 'item', onclick: run }, h('span', {}, label, ...(hint ? [h('small', {}, hint)] : [])))
+    }
     const pc = (v: number) => `${Math.round(v * 100)}%`
     let preview: (() => void) | undefined
     const kids: Node[] = []
@@ -295,7 +339,9 @@ export class Toolbar {
         const c = h('canvas', { width: 520, height: 128, class: 'sample' })
         preview = () => sample(c, kind, p)
         preview()
-        kids.push(h('h2', {}, NAMES[kind][0]), c,
+        const inks = p.small || this.cramped ? h('div', { class: 'inks' }, ...(kind === 'marker' ? p.markerInks : p.inks).map(col =>
+          h('button', { class: 'ink' + (col === s.color ? ' on' : ''), type: 'button', style: `--c:${col}`, 'aria-label': `Colour ${col}`, 'aria-pressed': col === s.color, onclick: () => { w.setColor(col); this.fill() } }))) : ''
+        kids.push(h('h2', {}, NAMES[kind][0]), c, ...(inks ? [inks] : []),
           slider('Thickness', 1, kind === 'marker' ? 60 : 40, 0.5, s.size, v => w.setSize(v), v => `${v}`),
           slider('Strength', 0.1, 1, 0.05, s.alpha, v => { s.alpha = v; w.setPrefs({}) }, pc),
           slider('Smoothing', 0, 1, 0.05, p.smooth, v => w.setPrefs({ smooth: v }), pc),
@@ -320,7 +366,7 @@ export class Toolbar {
           slider('Size', 10, 96, 1, p.text.size, v => w.setSize(v), v => `${v}`))
         break
       case 'save':
-        kids.push(...w.env.exports.map(a => item(a.label, a.hint, () => this.runExport(a.id))))
+        kids.push(...w.env.exports.filter(a => a.when?.(w) ?? true).map(a => item(a.label, a.hint, () => this.runExport(a.id))))
         break
       case 'more': {
         const mac = w.env.kind === 'mac'
@@ -342,7 +388,7 @@ export class Toolbar {
         kids.push(h('h2', {}, 'While a pen is in hand'), h('dl', {}, ...([
           ['P', 'Last pen'], ['H', 'Highlighter'], ['E', 'Eraser'], ['S', 'Select'], ['G', 'Shapes'], ['T', 'Text'], ['N', 'Sticky note'],
           ['C', 'Cover'], ['L', 'Laser'], ['F', 'Fading ink'], ['O', 'Spotlight'], ['1 – 6', 'Colours'], ['[  ]', 'Thinner, thicker'],
-          ['⌘Z', 'Undo'], ['⇧⌘Z', 'Redo'], ['Esc', 'Use the page'],
+          ['⌘Z', 'Undo'], ['⇧⌘Z', 'Redo'], ['M', 'Smaller tray'], ['Esc', 'Use the page'], ...(w.pager ? [['←  →', 'Turn slides'] as const, ['X', 'Leave slide out'] as const] : []),
         ] as const).flatMap(([k, v]) => [h('dt', {}, h('kbd', {}, k)), h('dd', {}, v)])))
     }
     pop.dataset.kind = this.popKind!
@@ -359,6 +405,8 @@ export class Toolbar {
 /** A looping scribble showing the pen as it is set now. */
 function sample(c: HTMLCanvasElement, pen: PenKind, p: Prefs) {
   const ctx = c.getContext('2d')!, s = p.pens[pen], pts: number[] = []
+  // Pale ink is meant for dark pages, so show it on one.
+  c.classList.toggle('night', pen !== 'marker' && luminance(s.color) > 0.75)
   ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, c.width, c.height); ctx.scale(2, 2)
   if (pen === 'marker') {
     ctx.font = '500 17px "Avenir Next", system-ui, sans-serif'; ctx.fillStyle = '#17213a'; ctx.textBaseline = 'middle'

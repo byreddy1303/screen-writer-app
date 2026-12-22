@@ -1,3 +1,4 @@
+import { kv, type KVCall } from '../platform/kv'
 import { ask, type Reply, type State, type ToBackground, type ToPage } from './messages'
 
 const OFF: State = { on: false, mode: 'browse' }
@@ -148,9 +149,20 @@ async function handle(m: ToBackground, sender: chrome.runtime.MessageSender): Pr
       void badge('', tab?.id)
       return ask({ to: 'composer', type: 'cancel', job: m.job }).catch(() => {})
     case 'slide':
-      return tab?.id && chrome.tabs.sendMessage(tab.id, { type: 'slide', slide: m.slide } satisfies ToPage, { frameId: 0 }).then(() => true, () => false)
+      return tab?.id && chrome.tabs.sendMessage(tab.id, m satisfies ToPage, { frameId: 0 }).then(() => true, () => false)
     case 'askFrames':
       return tab?.id && chrome.tabs.sendMessage(tab.id, { type: 'whichSlide' } satisfies ToPage).then(() => true, () => false)
+    case 'savePdf': {
+      await composer()
+      const { type: _, ...deck } = m, made = await ask<{ url: string; file: string; pages: number }>({ to: 'composer', type: 'deck', ...deck })
+      await download(made.url, made.file)
+      setTimeout(() => void ask({ to: 'composer', type: 'free', url: made.url }).catch(() => {}), 20000)
+      return made.pages
+    }
+    case 'openPdf': {
+      const { url, from, title, within } = m, q = new URLSearchParams({ src: url, from, title, ...(within && { within }) })
+      return void chrome.tabs.create({ url: chrome.runtime.getURL(`sheet.html?${q}`), index: (tab?.index ?? 0) + 1 })
+    }
     case 'openDownload': {
       const q = new URLSearchParams({ download: String(m.id), ...(m.from && { from: m.from }) })
       return void chrome.tabs.create({ url: chrome.runtime.getURL(`sheet.html?${q}`), index: (tab?.index ?? 0) + 1 })
@@ -162,8 +174,14 @@ async function handle(m: ToBackground, sender: chrome.runtime.MessageSender): Pr
   }
 }
 
-chrome.runtime.onMessage.addListener((m: ToBackground & { to?: string }, sender, reply: (r: Reply) => void) => {
+chrome.runtime.onMessage.addListener((m: (ToBackground | KVCall) & { to?: string }, sender, reply: (r: Reply) => void) => {
   if (m.to || sender.id !== chrome.runtime.id) return
+  if (m.type === 'kv') {
+    // Only for our own hidden page. Web pages reach storage through their own script.
+    if (sender.tab || !ours(sender.url)) return
+    ;(kv[m.op] as (a: unknown) => Promise<unknown>)(m.arg).then(value => reply({ ok: true, value }), e => reply({ ok: false, error: friendly(e) }))
+    return true
+  }
   handle(m, sender).then(value => reply({ ok: true, value }), e => { console.error(e); reply({ ok: false, error: friendly(e) }) })
   return true
 })

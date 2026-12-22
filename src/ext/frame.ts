@@ -5,7 +5,7 @@ import type { ToPage } from './messages'
 import { Pager } from './pager'
 
 export interface FromFrame { screenWriter: 'frame'; art: Rect | null; dark: boolean; scroll: { x: number; y: number } }
-export interface ToFrame { screenWriter: 'wheel'; x: number; y: number; dx: number; dy: number }
+export type ToFrame = { screenWriter: 'wheel'; x: number; y: number; dx: number; dy: number } | { screenWriter: 'step'; d: number }
 
 const reachable = () => { try { return !!window.frameElement } catch { return false } }
 
@@ -39,7 +39,7 @@ function start() {
     if (now - looked > 250) {
       looked = now; el = biggest(); dark = isDark(el)
       const slide = pager.read(now), s = JSON.stringify(slide)
-      if (s !== saidSlide) { saidSlide = s; void chrome.runtime.sendMessage({ type: 'slide', slide }).catch(() => {}) }
+      if (s !== saidSlide) { saidSlide = s; void chrome.runtime.sendMessage({ type: 'slide', slide, where: location.origin + location.pathname, download: pager.download }).catch(() => {}) }
     }
     const r = el?.getBoundingClientRect(), box = document.scrollingElement
     const m: FromFrame = { screenWriter: 'frame', art: r ? { x: r.x, y: r.y, w: r.width, h: r.height } : null, dark, scroll: { x: box?.scrollLeft ?? 0, y: box?.scrollTop ?? 0 } }
@@ -49,7 +49,9 @@ function start() {
   step()
   addEventListener('message', e => {
     const m = e.data as ToFrame
-    if (e.source !== window.top || m?.screenWriter !== 'wheel') return
+    if (e.source !== window.top || !m) return
+    if (m.screenWriter === 'step') return void pager.step(m.d)
+    if (m.screenWriter !== 'wheel') return
     for (let t: Element | null = document.elementFromPoint(m.x, m.y); t; t = t.parentElement) {
       const x = t.scrollLeft, y = t.scrollTop
       if (t !== document.scrollingElement && !/auto|scroll/.test(getComputedStyle(t).overflow)) continue

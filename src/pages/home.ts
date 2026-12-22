@@ -1,12 +1,10 @@
-import * as pdfjs from 'pdfjs-dist'
 import { paint } from '../core/paint'
 import type { PenKind } from '../core/types'
-import { uid } from '../core/writer'
 import { files, inExtension, kv } from '../platform/kv'
-import { backup, fileName, getMeta, inkKey, list, putMeta, remove, restore, type Meta } from '../platform/library'
+import { backup, fileName, inkKey, list, pageOf, putMeta, remove, restore, type Meta } from '../platform/library'
+import { combine, keepPdf } from './document'
 import { drawPaper, PAPERS } from './paper'
 
-pdfjs.GlobalWorkerOptions.workerSrc = 'pdf.worker.min.mjs'
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T
 
 let toastTimer = 0
@@ -20,11 +18,13 @@ function toast(msg: string, action?: { label: string; run(): void }) {
 
 /* ---------- list ---------- */
 
-const link = (m: Meta) => (m.kind === 'web' ? m.id : `sheet.html?id=${encodeURIComponent(m.id)}`)
+const link = (m: Meta) => (m.kind === 'web' ? pageOf(m.id) : `sheet.html?id=${encodeURIComponent(m.id)}`)
+const count = (n: number, what: string) => `${n} ${what}${n === 1 ? '' : 's'}`
 const place = (m: Meta) => {
-  if (m.kind === 'book') return `Notebook, ${m.pages ?? 1} page${m.pages === 1 || !m.pages ? '' : 's'}`
-  if (m.kind === 'pdf') return `PDF, ${m.pages ?? 1} page${m.pages === 1 || !m.pages ? '' : 's'}`
-  try { return new URL(m.id).host || 'File on this Mac' } catch { return '' }
+  const kept = m.order?.length ?? m.pages ?? 1
+  if (m.kind === 'book') return `Notebook, ${count(kept, 'page')}`
+  if (m.kind === 'pdf') return `PDF, ${count(kept, 'page')}${m.within ? `, ${m.within}` : ''}`
+  try { const host = new URL(m.id).host.replace(/^www\./, '') || 'File on this Mac'; return m.within ? `${m.within}, ${host}` : host } catch { return '' }
 }
 const when = (t: number) => {
   const days = Math.floor((new Date().setHours(0, 0, 0, 0) - new Date(t).setHours(0, 0, 0, 0)) / 864e5)
@@ -33,39 +33,77 @@ const when = (t: number) => {
 }
 const DOT = { book: '#e0445a', pdf: '#3c66d6', web: '#0f8a5f' }
 
-let all: Meta[] = []
+let all: Meta[] = [], kind: Meta['kind'] | 'all' = 'all', last: string | null = null
+const picked = new Set<string>()
+
 function render() {
   const q = $<HTMLInputElement>('find').value.trim().toLowerCase()
-  const show = all.filter(m => !q || `${m.title} ${m.id}`.toLowerCase().includes(q))
+  const show = all.filter(m => (kind === 'all' || m.kind === kind) && (!q || `${m.title} ${m.within ?? ''} ${m.id}`.toLowerCase().includes(q)))
+  for (const id of picked) if (!all.some(m => m.id === id)) picked.delete(id)
   $('list').replaceChildren(...show.map(m => {
-    const li = document.createElement('li'), a = document.createElement('a'), small = document.createElement('small')
-    a.href = link(m); a.textContent = m.title; a.style.setProperty('--dot', DOT[m.kind]); small.textContent = place(m); a.append(small)
+    const li = document.createElement('li'), a = document.createElement('a'), small = document.createElement('small'), tick = document.createElement('input')
+    tick.type = 'checkbox'; tick.checked = picked.has(m.id); tick.setAttribute('aria-label', `Pick ${m.title}`); tick.style.setProperty('--dot', DOT[m.kind])
+    tick.onclick = e => {
+      const ids = show.map(x => x.id), from = last ? ids.indexOf(last) : -1, to = ids.indexOf(m.id)
+      const run = e.shiftKey && from >= 0 ? ids.slice(Math.min(from, to), Math.max(from, to) + 1) : [m.id]
+      for (const id of run) if (tick.checked) picked.add(id); else picked.delete(id)
+      last = m.id; render()
+      $('list').querySelectorAll('input')[to]?.focus()
+    }
+    a.href = link(m); a.textContent = m.title; a.title = m.title; small.textContent = place(m)
     const n = document.createElement('span'), d = document.createElement('span'), del = document.createElement('button')
-    n.textContent = m.count ? `${m.count} mark${m.count === 1 ? '' : 's'}` : 'Blank'
+    n.textContent = m.count ? count(m.count, 'mark') : 'Blank'
     d.textContent = when(m.updated)
     del.textContent = 'Delete'; del.setAttribute('aria-label', `Delete ${m.title}`)
-    del.onclick = () => void drop(m)
-    li.append(a, n, d, del)
+    del.onclick = () => void drop([m])
+    li.classList.toggle('picked', picked.has(m.id))
+    li.append(tick, a, small, n, d, del)
     return li
   }))
   const e = $('empty')
   e.hidden = show.length > 0
-  e.textContent = q ? 'Nothing matches that.' : 'Pages you write on will be listed here, ready to open again.'
+  e.textContent = q ? 'Nothing matches that.' : kind !== 'all' && all.length ? 'Nothing of this kind yet.' : 'Pages you write on will be listed here, ready to open again.'
   $('export').toggleAttribute('disabled', !all.length)
+  const mine = all.filter(m => picked.has(m.id)), papers = mine.filter(m => m.kind !== 'web')
+  $('bulk').hidden = !mine.length
+  $('kinds').hidden = !!mine.length || all.length < 4
+  $('picked').textContent = `${mine.length} picked`
+  const c = $<HTMLButtonElement>('combine')
+  c.disabled = papers.length < 1
+  c.textContent = papers.length === mine.length || !papers.length ? 'Combine written pages into one PDF' : `Combine ${papers.length} of them into one PDF`
+  c.title = papers.length ? '' : 'Web pages can’t be combined. Open the slides as a PDF first.'
+  for (const b of $('kinds').querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.kind === kind))
 }
 async function refresh() { all = await list(); render() }
 
-async function drop(m: Meta) {
-  const ink = await kv.get(inkKey(m.id)), file = m.kind === 'pdf' ? await files.get(m.id) : undefined
-  await remove(m.id)
-  if (file) await files.del(m.id)
+async function together() {
+  const mine = all.filter(m => picked.has(m.id) && m.kind !== 'web').sort((a, b) => a.title.localeCompare(b.title, undefined, { numeric: true }))
+  const b = $<HTMLButtonElement>('combine')
+  b.disabled = true
+  try {
+    const { bytes, pages, skipped } = await combine(mine, 'Revision notes', i => { b.textContent = `Adding ${i + 1} of ${mine.length}…` })
+    const a = document.createElement('a')
+    a.href = URL.createObjectURL(new Blob([bytes as BlobPart], { type: 'application/pdf' }))
+    a.download = fileName('Revision notes', 'pdf'); a.click()
+    toast(`Saved ${count(pages, 'written page')} in Downloads.${skipped ? ` ${skipped} without ink ${skipped === 1 ? 'was' : 'were'} left out.` : ''}`)
+    picked.clear()
+  } catch (e) { toast((e as Error).message) }
+  render()
+}
+
+async function drop(list: Meta[]) {
+  const kept = await Promise.all(list.map(async m => ({ m, ink: await kv.get(inkKey(m.id)), file: m.kind === 'pdf' ? await files.get(m.id) : undefined })))
+  for (const { m, file } of kept) { await remove(m.id); if (file) await files.del(m.id) }
   await refresh()
-  toast(`Deleted “${m.title.slice(0, 40)}”.`, {
+  toast(list.length > 1 ? `Deleted ${list.length}.` : `Deleted “${list[0].title.slice(0, 40)}”.`, {
     label: 'Undo',
     async run() {
-      if (ink) await kv.set({ [inkKey(m.id)]: ink })
-      if (file) await files.put(m.id, file)
-      await putMeta(m); await refresh()
+      for (const { m, ink, file } of kept) {
+        if (ink) await kv.set({ [inkKey(m.id)]: ink })
+        if (file) await files.put(m.id, file)
+        await putMeta(m)
+      }
+      await refresh()
     },
   })
 }
@@ -73,34 +111,41 @@ async function drop(m: Meta) {
 /* ---------- opening and importing ---------- */
 
 async function openPdf(f: File) {
-  const bytes = new Uint8Array(await f.arrayBuffer())
-  let doc
-  try { doc = await pdfjs.getDocument({ data: bytes.slice(), cMapUrl: 'pdf/cmaps/', cMapPacked: true }).promise }
-  catch (e) {
-    return toast(/Password/i.test((e as Error).name) ? 'That PDF needs a password. Save a copy without one, then open the copy.' : 'That file is damaged or isn’t really a PDF.')
+  try {
+    const m = await keepPdf(new Uint8Array(await f.arrayBuffer()), f.name.replace(/\.pdf$/i, ''))
+    location.href = `sheet.html?id=${encodeURIComponent(m.id)}`
+  } catch (e) {
+    toast(/Password/i.test((e as Error).name) ? 'That PDF needs a password. Save a copy without one, then open the copy.' : 'That file is damaged or isn’t really a PDF.')
   }
-  const id = `pdf:${doc.fingerprints[0] ?? uid()}`
-  await files.put(id, new Blob([bytes as BlobPart], { type: 'application/pdf' }))
-  if (!(await getMeta(id))) await putMeta({ id, kind: 'pdf', title: f.name.replace(/\.pdf$/i, ''), count: 0, updated: Date.now(), pages: doc.numPages })
-  location.href = `sheet.html?id=${encodeURIComponent(id)}`
+}
+/** Several at once go into the library without opening. */
+async function keepAll(list: File[]) {
+  let n = 0
+  for (const f of list) { toast(`Adding ${n + 1} of ${list.length}…`); await keepPdf(new Uint8Array(await f.arrayBuffer()), f.name.replace(/\.pdf$/i, '')).then(() => n++, () => {}) }
+  await refresh(); toast(`Added ${count(n, 'PDF')}.${n < list.length ? ` ${list.length - n} couldn’t be read.` : ''}`)
 }
 async function bringIn(f: File) {
   try { const n = await restore(await f.text()); await refresh(); toast(`Imported ${n} page${n === 1 ? '' : 's'}.`) }
   catch (e) { toast((e as Error).message) }
 }
-function take(f: File | undefined | null) {
-  if (!f) return
-  if (/\.json$/i.test(f.name)) void bringIn(f)
-  else if (/\.pdf$/i.test(f.name) || f.type === 'application/pdf') void openPdf(f)
-  else toast('Drop a PDF to write on, or an ink file to import.')
+function take(list: File[]) {
+  const pdfs = list.filter(f => /\.pdf$/i.test(f.name) || f.type === 'application/pdf'), ink = list.find(f => /\.json$/i.test(f.name))
+  if (ink) void bringIn(ink)
+  else if (pdfs.length === 1) void openPdf(pdfs[0])
+  else if (pdfs.length) void keepAll(pdfs)
+  else if (list.length) toast('Drop a PDF to write on, or an ink file to import.')
 }
 
 $('drop').onclick = () => $('pdf').click()
 $('import').onclick = () => $('backup').click()
-for (const id of ['pdf', 'backup']) $<HTMLInputElement>(id).onchange = e => { const i = e.target as HTMLInputElement; take(i.files?.[0]); i.value = '' }
+$('combine').onclick = () => void together()
+$('discard').onclick = () => void drop(all.filter(m => picked.has(m.id)))
+$('unpick').onclick = () => { picked.clear(); render() }
+$('kinds').onclick = e => { const k = (e.target as HTMLElement).dataset.kind; if (k) { kind = k as typeof kind; render() } }
+for (const id of ['pdf', 'backup']) $<HTMLInputElement>(id).onchange = e => { const i = e.target as HTMLInputElement; take([...(i.files ?? [])]); i.value = '' }
 addEventListener('dragover', e => { e.preventDefault(); document.body.classList.add('over') })
 addEventListener('dragleave', e => { if (!e.relatedTarget) document.body.classList.remove('over') })
-addEventListener('drop', e => { e.preventDefault(); document.body.classList.remove('over'); take(e.dataTransfer?.files[0]) })
+addEventListener('drop', e => { e.preventDefault(); document.body.classList.remove('over'); take([...(e.dataTransfer?.files ?? [])]) })
 $('find').oninput = render
 $('export').onclick = async () => {
   const a = document.createElement('a')

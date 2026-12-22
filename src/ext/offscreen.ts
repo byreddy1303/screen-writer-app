@@ -1,4 +1,6 @@
 import { blobOf, drawInk, fitScale, html, picturePdf, stitch, type Shot } from '../export/compose'
+import { bring, Doc, isPdf, keepPdf } from '../pages/document'
+import { fileName, loadInk, saveInk } from '../platform/library'
 import type { CaptureSpec, Reply, ToComposer } from './messages'
 
 const jobs = new Map<string, Shot[]>()
@@ -13,6 +15,24 @@ async function build(shots: Shot[], s: CaptureSpec): Promise<Blob> {
   }
   drawInk(base.getContext('2d')!, s.placed, scale)
   return s.format === 'pdf' ? picturePdf(base, s.title, s.url) : blobOf(base)
+}
+
+/** Fetch a course's slides, put the ink on them, take out the ones left out, and hand back a finished PDF. */
+async function deck(m: Extract<ToComposer, { type: 'deck' }>) {
+  const own = 'Press the site’s own download button instead. Screen Writer will offer to open the PDF with your ink on it.'
+  const res = await fetch(m.url, { credentials: 'include' }).catch(() => null)
+  if (!res?.ok) throw new Error(`The site didn’t hand over this PDF. ${own}`)
+  const bytes = new Uint8Array(await res.arrayBuffer())
+  if (!isPdf(bytes)) throw new Error(`The site sent something that isn’t a PDF. ${own}`)
+  const doc = await Doc.open(await keepPdf(bytes, m.title, { within: m.within }))
+  try {
+    const have = (await loadInk(doc.meta.id))?.items ?? [], { add } = await bring(doc, have, m.from), items = [...have, ...add]
+    await saveInk(doc.meta, items)
+    const keys = m.only ? doc.written(items) : doc.order
+    if (!keys.length) throw new Error('You haven’t written on any slide yet.')
+    const pdf = await doc.toPdf(items, keys)
+    return { url: URL.createObjectURL(new Blob([pdf as BlobPart], { type: 'application/pdf' })), file: fileName(m.only ? `${m.title} my notes` : m.title, 'pdf'), pages: keys.length }
+  } finally { doc.close() }
 }
 
 async function handle(m: ToComposer): Promise<unknown> {
@@ -30,6 +50,7 @@ async function handle(m: ToComposer): Promise<unknown> {
       jobs.delete(m.job)
       return URL.createObjectURL(await build(shots, m.spec))
     }
+    case 'deck': return deck(m)
     case 'cancel': jobs.get(m.job)?.forEach(s => s.image.close()); jobs.delete(m.job); return
     case 'blob': return URL.createObjectURL(new Blob([m.text], { type: m.mime }))
     case 'free': URL.revokeObjectURL(m.url)

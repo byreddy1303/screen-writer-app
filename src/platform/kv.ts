@@ -9,7 +9,21 @@ export interface KV {
   watch<T>(key: string, cb: (value: T | undefined) => void): () => void
 }
 
-export const inExtension = typeof chrome !== 'undefined' && !!chrome.storage?.local
+export const inExtension = typeof chrome !== 'undefined' && !!chrome.runtime?.id
+
+/** Chrome gives its hidden helper page no storage, so there the background worker fetches and carries. */
+export interface KVCall { type: 'kv'; op: 'get' | 'getMany' | 'set' | 'del' | 'keys'; arg: unknown }
+function carriedKV(): KV {
+  const call = async (op: KVCall['op'], arg: unknown) => {
+    const r = (await chrome.runtime.sendMessage({ type: 'kv', op, arg } satisfies KVCall)) as { ok: boolean; value?: unknown; error?: string }
+    if (!r?.ok) throw new Error(r?.error ?? 'Storage didn’t answer.')
+    return r.value
+  }
+  return {
+    get: k => call('get', k) as never, getMany: k => call('getMany', k) as never, keys: p => call('keys', p) as never,
+    set: e => call('set', e) as never, del: k => call('del', k) as never, watch: () => () => {},
+  }
+}
 
 function chromeKV(): KV {
   const area = chrome.storage.local
@@ -88,7 +102,7 @@ function idbKV(): KV {
   }
 }
 
-export const kv: KV = inExtension ? chromeKV() : idbKV()
+export const kv: KV = !inExtension ? idbKV() : chrome.storage?.local ? chromeKV() : carriedKV()
 
 /** PDFs the person opened, kept so the library can reopen them. Extension and Mac app pages only. */
 export const files = {

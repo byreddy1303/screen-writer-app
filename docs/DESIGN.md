@@ -20,6 +20,16 @@ Ink on a slide or picture is measured against that picture, so it scales with th
 
 **Frames.** Viewers often live in an embedded page. One from the same site is read directly (`src/core/frames.ts`). One from another site is private, so a script inside it (`src/ext/frame.ts`) reports where the slide is and passes scrolling on.
 
+**Lessons.** Course players show every lesson at one address and swap a frame inside it. Ink is therefore filed under the address plus the frame's own address (`lessonId` in `src/platform/library.ts`).
+
+**Full screen.** Chrome makes everything outside a full-screen element unclickable, even what is drawn above it. When a viewer in a readable frame goes full screen, the pens move into that frame's page and move back afterwards.
+
+## Slides to PDF
+
+Ink on a website's slide is stored as a position on that slide, so it can be placed on the matching page of the site's PDF (`bring` in `src/pages/document.ts`), provided the shapes match. Ink and left-out marks are each carried over once: something erased or put back in the reader isn't overruled by the website later.
+
+`Doc` holds a document's pages, order and saving, and knows nothing about the screen. The reader, the library's combine button and the extension's hidden page all use it. The hidden page has no storage of its own, so the background worker fetches for it (`carriedKV`).
+
 ## Handwriting
 
 `perfect-freehand` turns points and pressure into an outline. Pens differ in how much pressure changes the width, how the ends taper, and what fills the outline: pencil, chalk and brush use tileable noise fixed to the paper, so the grain doesn't crawl. The calligraphy pen is separate: it sweeps a flat nib held at 40 degrees. If a pad reports the same pressure for a whole stroke, the width follows speed instead.

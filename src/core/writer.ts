@@ -1,5 +1,6 @@
 import { darkAt, makeAnchor, pathTo, scrollerAt, spaceAt } from './anchor'
 import { InkDoc } from './doc'
+import { innerDoc } from './frames'
 import { bounds, dist, inPolygon, rub, samples, textFont, touches, transform, union, LINE, NOTE_FONT, NOTE_PAD } from './geometry'
 import { Layer, makeHost, scrollerFor, TOP } from './layers'
 import { DARK_MARKER, luminance, paint, paintStroke, strokePath } from './paint'
@@ -10,7 +11,7 @@ import css from './style.css'
 import { Toolbar } from './toolbar'
 
 export type Mode = 'draw' | 'browse'
-export interface Action { id: string; label: string; hint?: string; when?(w: Writer): boolean }
+export interface Action { id: string; label: string; hint?: string | ((w: Writer) => string); when?(w: Writer): boolean }
 
 /** What the surroundings (Chrome tab, PDF page, Mac overlay) have to provide. */
 export interface Env {
@@ -30,6 +31,10 @@ export interface Env {
   onClose(): void
   /** Pass a scroll on to a frame we can't reach into. True if one took it. */
   wheel?(e: WheelEvent): boolean
+  /** Turn slides, when `setPager` has said there are some. */
+  step?(d: number): void
+  /** Leave the slide on show out of the PDF, or put it back in. */
+  skip?(): void
   /** Leaves out ink that belongs to something not on show, such as a removed page. */
   shows?(item: Item): boolean
 }
@@ -56,6 +61,8 @@ export class Writer {
   hidden = false
   /** The slide on show, when the page is a slide viewer. */
   slide: number | null = null
+  /** Slide buttons on the tray. */
+  pager: { n: number; total: number; skipped?: boolean } | null = null
   readonly layers = new Map<LayerKey, Layer>()
   selection = new Set<string>()
 
@@ -111,11 +118,37 @@ export class Writer {
   onChange(cb: () => void) { this.listeners.add(cb) }
   private emit() { this.listeners.forEach(l => l()) }
 
-  private attach() {
+  /**
+   * Keep our layers where they can be seen and used. In full screen only what
+   * is inside the full-screen element can be clicked, so they move into it.
+   */
+  private attach(again = false) {
     const full = document.fullscreenElement
-    const home = full && !/^(video|iframe|img|canvas)$/i.test(full.localName) ? full : document.documentElement
-    for (const h of this.hosts) if (h.host.parentNode !== home) home.append(h.host)
+    let home: Element = document.documentElement, over: Element | null = null
+    for (let f = full; f; ) {
+      const inner = innerDoc(f)
+      if (inner) { home = inner.documentElement; f = inner.fullscreenElement; continue }
+      // A video or another site's frame can't hold anything. Ink can still be shown above it.
+      if (/^(video|iframe|img|canvas)$/i.test(f.localName)) over = f
+      else home = f
+      break
+    }
+    for (const { host } of this.hosts) if (host.parentNode !== home) home.append(host)
+    if (home.ownerDocument.defaultView !== this.keysFrom) {
+      // The keyboard goes to whichever page is full screen.
+      if (this.keysFrom !== window) this.keysFrom.removeEventListener('keydown', this.key, true)
+      this.keysFrom = home.ownerDocument.defaultView as Window
+      if (this.keysFrom !== window) this.keysFrom.addEventListener('keydown', this.key, true)
+    }
+    if (over === this.over && !(over && again)) return
+    this.over = over
+    for (const { host } of this.hosts) {
+      if (host.hasAttribute('popover')) { try { host.hidePopover() } catch { /* already down */ } host.removeAttribute('popover') }
+      if (over) { host.setAttribute('popover', 'manual'); try { host.showPopover() } catch { host.removeAttribute('popover') } }
+    }
   }
+  private keysFrom: Window = window
+  private over: Element | null = null
 
   private listen() {
     const on = <T extends EventTarget>(t: T, type: string, f: (e: never) => void, o?: AddEventListenerOptions) => {
@@ -131,7 +164,7 @@ export class Writer {
     on(window, 'scroll', this.scrolled, { capture: true, passive: true })
     on(window, 'resize', () => { this.bar.layout(); this.relayoutSoon() })
     on(window, 'keydown', this.key, { capture: true })
-    on(document, 'fullscreenchange', () => { this.attach(); this.relayoutSoon() })
+    on(document, 'fullscreenchange', () => { this.attach(true); this.bar.layout(); this.relayoutSoon(); setTimeout(() => { this.attach(true); this.bar.layout(); this.refresh() }, 300) })
     on(window, 'pagehide', () => this.flush())
     on(document, 'visibilitychange', () => { if (document.hidden) this.flush(); else this.relayoutSoon() })
     const ro = new ResizeObserver(() => this.relayoutSoon())
@@ -143,13 +176,8 @@ export class Writer {
     }, 1000)
     this.stops.push(() => clearInterval(tick))
     // Viewers scroll, drag and re-centre their slide in ways that send no event we can hear, so watch the slide itself.
-    let frame = 0
-    const follow = () => {
-      frame = requestAnimationFrame(follow)
-      for (const l of this.layers.values()) if (l.restless && l.measure()) { if (!l.sync()) l.redraw(); this.editor?.place(); this.drawLiveSoon() }
-    }
-    follow()
-    this.stops.push(() => cancelAnimationFrame(frame))
+    // This runs only while such ink is on show.
+    this.stops.push(() => { cancelAnimationFrame(this.following); this.following = 0 })
     this.stops.push(this.env.watchInk(saved => this.doc.merge(saved?.items ?? [])))
     this.stops.push(this.env.watchPrefs(p => { if (!this.gesture) { this.prefs = mergePrefs(p); this.emit() } }))
   }
@@ -170,7 +198,7 @@ export class Writer {
     if (mode === 'draw') {
       // Shortcuts are single letters, so make sure they aren't typed into the page.
       const a = document.activeElement
-      if (a instanceof HTMLElement && a !== document.body && a !== this.ui.host) a.blur()
+      if (a instanceof HTMLElement && a !== document.body && a !== this.ui.host) { if (a.localName !== 'iframe') a.blur(); else if (this.keysFrom === window) { a.blur(); window.focus() } }
       if (this.hidden) this.setHidden(false)
     } else { this.selection.clear(); this.pointer = null }
     this.env.onMode?.(mode)
@@ -310,6 +338,12 @@ export class Writer {
     for (const ms of [120, 400, 1000]) setTimeout(() => this.relayout(), ms)
   }
 
+  /** Show slide buttons on the tray, or take them away. */
+  setPager(p: { n: number; total: number; skipped?: boolean } | null) {
+    if (p?.n === this.pager?.n && p?.total === this.pager?.total && !p?.skipped === !this.pager?.skipped) return
+    this.pager = p; this.emit(); this.bar.layout()
+  }
+
   /** What is on show has changed: repaint from scratch. */
   refresh() {
     this.spread()
@@ -332,11 +366,23 @@ export class Writer {
     return l
   }
 
+  private following = 0
+  private follow = () => {
+    this.following = 0
+    let any = false
+    for (const l of this.layers.values()) if (l.restless) {
+      any = true
+      if (l.measure()) { if (!l.sync()) l.redraw(); this.editor?.place(); this.drawLiveSoon() }
+    }
+    if (any) this.following = requestAnimationFrame(this.follow)
+  }
+
   private spread() {
     const by = new Map<LayerKey, Item[]>()
     for (const i of this.doc.items) { if (!this.visible(i)) continue; const a = by.get(i.layer); if (a) a.push(i); else by.set(i.layer, [i]) }
     for (const l of this.layers.values()) if (!by.has(l.key)) l.items = []
     for (const [key, items] of by) { const l = this.layer(key); if (l) l.items = items }
+    if (!this.following && [...this.layers.values()].some(l => l.restless)) this.following = requestAnimationFrame(this.follow)
   }
 
   private changed(step: { del: Item[]; add: Item[] }) {
@@ -412,6 +458,8 @@ export class Writer {
 
   private down = (e: PointerEvent) => {
     if (this.gesture) return
+    // A click inside a frame earlier would leave the keyboard there.
+    if (this.keysFrom === window && document.activeElement?.localName === 'iframe') { (document.activeElement as HTMLElement).blur(); window.focus() }
     this.bar.closePopover()
     if (this.editor) { this.editor.done(); return }
     // The pad's second button, and right-click with a mouse, erase for as long as they are held.
@@ -448,6 +496,7 @@ export class Writer {
     this.pointer = { x: e.clientX, y: e.clientY }
     const g = this.gesture
     if (g) {
+      this.bar.stepAside(e.clientX, e.clientY)
       const steps = e.getCoalescedEvents?.() ?? []
       const all = steps.length ? steps : [e]
       if (g.kind === 'pen') this.extend(g.live, all, e.shiftKey)
@@ -509,8 +558,9 @@ export class Writer {
   private up = (e: PointerEvent) => {
     const g = this.gesture
     this.gesture = null
+    this.bar.stepAside(null)
     if (!g) return
-    if (g.kind === 'pen') this.commitPen(g.live)
+    if (g.kind === 'pen') { this.commitPen(g.live); this.checkContrast(g.live, e) }
     else if (g.kind === 'erase' || g.kind === 'move' || g.kind === 'scale') this.doc.end()
     else if (g.kind === 'lasso') this.closeLasso(g)
     else if (g.kind === 'shape' || g.kind === 'cover') {
@@ -543,6 +593,21 @@ export class Writer {
     if (l.fade) { if (s.type === 'stroke') this.fading.push({ layer: l.layer, item: s, t: performance.now() }); return }
     const b = this.base(l.layer, bounds(s), l.style.color)
     this.doc.change([], [{ ...s, ...b }])
+  }
+
+  private judged = new Set<string>()
+  /** Say so when the ink can barely be seen, such as black on a black slide. Once for each colour and slide. */
+  private checkContrast(l: Live, e: PointerEvent) {
+    const key = `${this.slide}|${l.style.color}`
+    if (l.pen === 'marker' || l.fade || this.judged.has(key) || (this.env.kind === 'mac' && !document.body.className)) return
+    this.judged.add(key)
+    const dark = this.under(() => darkAt(e.clientX, e.clientY)), light = luminance(l.style.color)
+    if (dark ? light > 0.2 : light < 0.92) return
+    const it = this.doc.items[this.doc.items.length - 1], color = dark ? '#ffffff' : '#1d2f8f'
+    this.toast(dark ? 'Dark ink hardly shows here.' : 'White ink hardly shows here.', {
+      label: dark ? 'Use white' : 'Use blue',
+      run: () => { this.selection.clear(); this.setColor(color); if (it && this.doc.has(it.id)) this.doc.change([it], [{ ...it, color }]) },
+    })
   }
 
   private flip(id: string) {
@@ -724,8 +789,9 @@ export class Writer {
   private key = (e: KeyboardEvent) => {
     if (this.mode !== 'draw' || this.editor) return
     const t = e.composedPath()[0]
-    if (t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)) && !this.ui.root.contains(t)) return
-    if (t instanceof HTMLInputElement && t.type !== 'range') return
+    // Compared by name: in full screen this may come from the page inside a frame.
+    const el = t as Partial<HTMLInputElement>, typing = el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName ?? '')
+    if (typing && !(this.ui.root.contains(t as Node) && el.type === 'range')) return
     if (this.shortcut(e)) { e.preventDefault(); e.stopImmediatePropagation() }
   }
 
@@ -734,6 +800,10 @@ export class Writer {
     if (mod && k === 'z') { if (e.shiftKey) this.redo(); else this.undo(); return true }
     if (mod && k === 'd' && this.selection.size) { this.duplicateSelection(); return true }
     if (mod || e.altKey) return false
+    const turn = this.pager && { arrowright: 1, pagedown: 1, arrowleft: -1, pageup: -1 }[k]
+    if (turn) { this.env.step?.(turn); return true }
+    if (k === 'x' && this.pager && this.env.skip) { this.env.skip(); return true }
+    if (k === 'm') { this.setPrefs({ small: !this.prefs.small }); this.bar.layout(); return true }
     if (k === 'escape') {
       if (this.bar.closePopover()) return true
       if (this.selection.size) { this.selection.clear(); this.drawLiveSoon(); this.emit() } else this.setMode('browse')

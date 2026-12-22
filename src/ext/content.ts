@@ -1,115 +1,221 @@
-import { Writer, type Env } from '../core/writer'
-import { backup, fileName, loadInk, loadPrefs, pageId, saveInk, savePrefs, watchPrefs, inkKey } from '../platform/library'
-import { kv } from '../platform/kv'
+import { elementsAt, find, graphicAt, pathTo } from '../core/anchor'
+import { innerDoc, rectOf, reportOf, setReport } from '../core/frames'
 import type { SavedInk } from '../core/types'
+import { Writer, type Env } from '../core/writer'
+import { kv } from '../platform/kv'
+import { backup, fileName, getMeta, inkKey, lessonId, loadInk, loadPrefs, pageId, saveInk, savePrefs, watchPrefs, type Meta } from '../platform/library'
 import { copyView, savePage } from './capture'
+import type { FromFrame, ToFrame } from './frame'
 import { ask, type State, type ToPage } from './messages'
 import { Pager, type Slide } from './pager'
-import type { FromFrame, ToFrame } from './frame'
-import { reportOf, setReport } from '../core/frames'
-import { elementsAt } from '../core/anchor'
 
 declare global { interface Window { __screenWriter?: Writer } }
 
-function env(): Env & { moved(): void } {
-  let id = pageId(location.href), heard: (s: SavedInk | undefined) => void = () => {}, stop = () => {}
-  const title = () => document.title || location.hostname || 'Page'
-  const listen = () => { stop(); stop = kv.watch<SavedInk>(inkKey(id), s => heard(s)) }
-  const fail = (e: unknown) => console.warn('Screen Writer:', e)
-  return {
-    kind: 'web',
-    loadInk: () => loadInk(id),
-    saveInk: items => saveInk({ id, kind: 'web', title: title() }, items),
-    watchInk(cb) { heard = cb; listen(); return () => stop() },
-    moved() { id = pageId(location.href); listen() },
-    loadPrefs, savePrefs, watchPrefs,
-    exports: [
-      { id: 'view', label: 'Picture of this screen', hint: 'PNG' },
-      { id: 'copy', label: 'Copy picture of this screen' },
-      { id: 'png', label: 'Picture of the whole page', hint: 'PNG' },
-      { id: 'pdf', label: 'PDF of the whole page', hint: 'A4 pages, ready to print' },
-      { id: 'html', label: 'HTML of the whole page', hint: 'Opens in any browser. Ink can be switched off' },
-      { id: 'backup', label: 'Editable copy of the ink', hint: 'Bring it back from the library' },
-    ],
-    async export(what, w) {
-      switch (what) {
-        case 'view':
-          await w.clean(false, () => ask({ type: 'view', file: fileName(title(), 'png') }))
-          return 'Saved a picture in Downloads.'
-        case 'copy': return copyView(w)
-        case 'backup':
-          if (!w.doc.size) throw new Error('There is no ink on this page yet.')
-          await saveInk({ id, kind: 'web', title: title() }, [...w.doc.items])
-          await ask({ type: 'text', file: fileName(title(), 'ink.json'), text: JSON.stringify(await backup([id])), mime: 'application/json' })
-          return 'Saved an editable copy in Downloads.'
-        default: return savePage(w, what as 'png' | 'pdf' | 'html')
-      }
-    },
-    menu: [{ id: 'slides', label: 'Edit these slides as a PDF', hint: 'Remove slides, keep your ink', when: w => w.slide !== null }, { id: 'home', label: 'Library' }, { id: 'notebook', label: 'New notebook' }, { id: 'pdf', label: 'Open a PDF' }],
-    run(what, w) {
-      if (what === 'slides') return w.toast('Press the site’s own download button. When the PDF arrives, Screen Writer offers to open it with your ink on it.', undefined, 9000)
-      void ask({ type: 'open', what: what as 'home' | 'notebook' | 'pdf' }).catch(fail)
-    },
-    onMode: mode => void ask({ type: 'mode', mode }).catch(fail),
-    wheel(e) {
-      const f = elementsAt(e.clientX, e.clientY)[0]
-      if (!f || !reportOf(f)) return false
-      const r = f.getBoundingClientRect(), k = e.deltaMode === 1 ? 16 : 1
-      const m: ToFrame = { screenWriter: 'wheel', x: e.clientX - r.x, y: e.clientY - r.y, dx: e.deltaX * k, dy: e.deltaY * k }
-      ;(f as HTMLIFrameElement).contentWindow?.postMessage(m, '*')
-      return true
-    },
-    onClose: () => void ask({ type: 'close' }).catch(fail),
+/* ---------- which page, which lesson ---------- */
+
+/** What a viewer in another site's frame says about itself. */
+interface Framed { slide: Slide | null; where: string; download: string | null }
+let framed: Framed | null = null
+const pager = new Pager()
+
+const big = (f: Element) => { const r = f.getBoundingClientRect(); return r.width * r.height > innerWidth * innerHeight * 0.3 && r.width > 400 }
+
+/** The frame that fills most of the page, as a course player's lesson does. Only frames we can read count. */
+function lessonFrame(): HTMLIFrameElement | null {
+  for (const f of document.querySelectorAll('iframe')) if (big(f)) {
+    const d = innerDoc(f)
+    if (d && /^https?:/.test(d.location.href) && d.location.href !== location.href) return f
   }
+  return null
+}
+const SECRET = /token|sig|expires|auth|session|key|policy/i
+function whereIs(d: Document) {
+  const u = new URL(pageId(d.location.href))
+  for (const k of [...u.searchParams.keys()]) if (SECRET.test(k)) u.searchParams.delete(k)
+  return (u.origin === location.origin ? '' : u.origin) + u.pathname + u.search
+}
+/** The address ink is filed under: the page, or one lesson of a course that keeps them all at one address. */
+function place(): { id: string; frame: HTMLIFrameElement | null } {
+  const page = pageId(location.href), frame = lessonFrame(), d = frame && innerDoc(frame)
+  if (d) return { id: lessonId(page, whereIs(d)), frame }
+  return { id: framed?.slide ? lessonId(page, framed.where) : page, frame: null }
+}
+
+/** A lesson's own name, which players show in their list of lessons, and the course it is part of. */
+function naming(): { title: string; within?: string } {
+  const page = document.title || location.hostname || 'Page'
+  if (!id.includes('#~')) return { title: page }
+  const on = document.querySelector('.courseSubItem.selected .title, [aria-current=true], [aria-current=page], [aria-current=step]')
+  const text = on?.textContent?.replace(/\s+/g, ' ').trim()
+  return text && text.length < 140 && text !== page ? { title: text, within: page.replace(/ - Course$/, '') } : { title: page }
+}
+
+let id = place().id
+/**
+ * The name to file ink under. Remembered rather than read when saving, because
+ * a player's list moves on to the next lesson before the lesson itself does.
+ */
+let named: { title: string; within?: string } = { title: document.title }, looks = 0
+function learnName() {
+  if (!id.includes('#~')) named = naming()
+  else if (!named.within && looks < 20) { looks++; named = naming() }
+}
+/** Slides to leave out of the PDF, for the lesson on show. */
+let skip = new Set<number>()
+const loadSkip = async () => { skip = new Set((await getMeta(id))?.skip ?? []) }
+const showPager = (w: Writer, s: Slide | null) => w.setPager(s && { n: s.n, total: s.total, skipped: skip.has(s.n) })
+const meta = (): Omit<Meta, 'count' | 'updated'> => ({ id, kind: 'web', ...named, ...(skip.size && { skip: [...skip].sort((a, b) => a - b) }) })
+
+/* ---------- surroundings for the ink ---------- */
+
+const fail = (e: unknown) => console.warn('Screen Writer:', e)
+let heard: (s: SavedInk | undefined) => void = () => {}, stop = () => {}
+const listen = () => { stop(); stop = kv.watch<SavedInk>(inkKey(id), s => heard(s)) }
+const slidesOnly = (w: Writer) => w.slide !== null
+const frames = () => [...document.querySelectorAll('iframe')]
+const toFrame = (f: Element | undefined, m: ToFrame) => { (f as HTMLIFrameElement | undefined)?.contentWindow?.postMessage(m, '*') }
+
+const env: Env = {
+  kind: 'web',
+  loadInk: () => loadInk(id),
+  saveInk: items => saveInk(meta(), items),
+  watchInk(cb) { heard = cb; listen(); return () => stop() },
+  loadPrefs, savePrefs, watchPrefs,
+  exports: [
+    { id: 'deck', label: 'Download PDF with my ink', when: slidesOnly, hint: w => skip.size ? `Without the ${skip.size === 1 ? 'slide' : `${skip.size} slides`} you left out, of ${w.pager?.total}` : 'Press X on a slide first to leave it out' },
+    { id: 'mine', label: 'Download only slides I wrote on', when: slidesOnly },
+    { id: 'edit', label: 'Open as a PDF to edit', hint: 'Remove, restore, reorder or add slides', when: slidesOnly },
+    { id: 'view', label: 'Picture of this screen', hint: 'PNG' },
+    { id: 'copy', label: 'Copy picture of this screen' },
+    { id: 'png', label: 'Picture of the whole page', hint: 'PNG' },
+    { id: 'pdf', label: 'PDF of the whole page', hint: 'A4 pages, ready to print', when: w => !slidesOnly(w) },
+    { id: 'html', label: 'HTML of the whole page', hint: 'Opens in any browser. Ink can be switched off', when: w => !slidesOnly(w) },
+    { id: 'backup', label: 'Editable copy of the ink', hint: 'Bring it back from the library' },
+  ],
+  async export(what, w) {
+    const { title, within } = named
+    switch (what) {
+      case 'deck': case 'mine': case 'edit': {
+        const url = pager.download ?? framed?.download
+        if (!url) throw new Error('This site has no download link here. If you have the PDF, drag it into the library to write on it.')
+        await saveInk(meta(), [...w.doc.items])
+        if (what === 'edit') { await ask({ type: 'openPdf', url, from: id, title, within }); return 'Opening your slides in a new tab.' }
+        const n = await ask<number>({ type: 'savePdf', url, from: id, title, within, only: what === 'mine' })
+        return `Saved ${n} slide${n === 1 ? '' : 's'} in Downloads. The PDF is in your library too.`
+      }
+      case 'view':
+        await w.clean(false, () => ask({ type: 'view', file: fileName(w.slide ? `${title} slide ${w.slide}` : title, 'png') }))
+        return 'Saved a picture in Downloads.'
+      case 'copy': return copyView(w)
+      case 'backup':
+        if (!w.doc.size) throw new Error('There is no ink on this page yet.')
+        await saveInk(meta(), [...w.doc.items])
+        await ask({ type: 'text', file: fileName(title, 'ink.json'), text: JSON.stringify(await backup([id])), mime: 'application/json' })
+        return 'Saved an editable copy in Downloads.'
+      default: return savePage(w, what as 'png' | 'pdf' | 'html')
+    }
+  },
+  menu: [{ id: 'home', label: 'Library' }, { id: 'notebook', label: 'New notebook' }, { id: 'pdf', label: 'Open a PDF' }],
+  run: what => void ask({ type: 'open', what: what as 'home' | 'notebook' | 'pdf' }).catch(fail),
+  skip() {
+    const w = window.__screenWriter!, n = w.slide
+    if (!n) return
+    if (!skip.delete(n)) skip.add(n)
+    void saveInk(meta(), [...w.doc.items]).catch(fail)
+    showPager(w, w.pager)
+    const flip = { label: 'Undo', run: () => { if (w.slide === n) env.skip!(); else { if (!skip.delete(n)) skip.add(n); void saveInk(meta(), [...w.doc.items]).catch(fail) } } }
+    w.toast(skip.has(n) ? `Slide ${n} will be left out of your PDF.` : `Slide ${n} is back in your PDF.`, flip, 4000)
+  },
+  step(d) { if (!pager.step(d)) toFrame(frames().find(f => reportOf(f)?.art), { screenWriter: 'step', d }) },
+  wheel(e) {
+    const f = elementsAt(e.clientX, e.clientY)[0]
+    if (!f || !reportOf(f)) return false
+    const r = f.getBoundingClientRect(), k = e.deltaMode === 1 ? 16 : 1
+    toFrame(f, { screenWriter: 'wheel', x: e.clientX - r.x, y: e.clientY - r.y, dx: e.deltaX * k, dy: e.deltaY * k })
+    return true
+  },
+  onMode: mode => void ask({ type: 'mode', mode }).catch(fail),
+  onClose: () => void ask({ type: 'close' }).catch(fail),
+}
+
+/**
+ * Ink from before lessons were told apart was filed under the whole course and
+ * stuck to the frame. Give it to the slide on show, measured against that slide.
+ */
+async function adopt(w: Writer, frame: HTMLIFrameElement | null, slide: number): Promise<boolean> {
+  const page = pageId(location.href)
+  if (id === page || !frame) return true
+  const old = await loadInk(page), stuck = old?.items.filter(i => i.anchor && find(i.anchor.path) === frame) ?? []
+  if (!old || !stuck.length) return true
+  const f = rectOf(frame), art = graphicAt(f.x + f.w / 2, f.y + Math.min(f.h, innerHeight) * 0.4, true)
+  if (!art) return false // the slide isn't drawn yet; try again
+  const r = rectOf(art), path = pathTo(art)
+  w.doc.amend(stuck.map(i => ({ ...i, slide, anchor: { path, x: i.anchor!.x + r.x - f.x, y: i.anchor!.y + r.y - f.y, w: r.w, h: r.h } })))
+  await saveInk({ id: page, kind: 'web', title: old.title }, old.items.filter(i => !stuck.includes(i)))
+  return true
 }
 
 async function main() {
   if (window.__screenWriter || !document.documentElement || !/html/.test(document.contentType)) return
-  const e = env(), w = (window.__screenWriter = new Writer(e))
-  const apply = (s: State) => {
-    w.showBar(s.on)
-    if (s.on) w.setMode(s.mode)
+  const w = (window.__screenWriter = new Writer(env))
+  const apply = (s: State) => { w.showBar(s.on); if (s.on) w.setMode(s.mode) }
+  const askFrames = () => void ask({ type: 'askFrames' }).catch(() => {})
+
+  let busy = true, greeted = '', adopted = false
+  /** Keep up with the page: a new address, another lesson, another slide. */
+  const follow = async () => {
+    if (busy || document.hidden) return
+    if (framed && !frames().some(big)) framed = null
+    const at = place()
+    if (at.id !== id) {
+      busy = true
+      try {
+        // Save under the old address before switching to the new one.
+        w.flush(); w.setPager(null); w.setSlide(null)
+        id = at.id; named = naming(); looks = 0; listen()
+        await loadSkip(); await w.reload()
+      } finally { busy = false }
+      setTimeout(askFrames, 1500)
+    }
+    learnName()
+    const s = pager.read() ?? framed?.slide ?? null
+    w.setSlide(s?.n ?? null); showPager(w, s)
+    if (s && !adopted) { busy = true; try { adopted = await adopt(w, at.frame, s.n) } finally { busy = false } }
+    if (s && greeted !== id && w.mode === 'draw') {
+      if (!greeted) w.toast(`Found ${s.total} slides. Each keeps its own ink. Turn them with ← and →.`, undefined, 6000)
+      greeted = id
+    }
   }
-  const pager = new Pager()
-  let framed: Slide | null = null, greeted = false
-  const turn = () => {
-    if (framed && ![...document.querySelectorAll('iframe')].some(f => f.clientWidth > 400 && f.clientHeight > 250)) framed = null
-    const s = pager.read() ?? framed
-    w.setSlide(s?.n ?? null)
-    if (s && !greeted && w.mode === 'draw') { greeted = true; w.toast(`Found ${s.total} slides here. Each one keeps its own ink.`) }
-  }
+
   addEventListener('message', e => {
     const m = e.data as FromFrame
     if (m?.screenWriter !== 'frame' || !m.scroll) return
     // The page could forge this, so take numbers only, and only from a frame that is really here.
-    const f = [...document.querySelectorAll('iframe')].find(x => x.contentWindow === e.source), num = (v: unknown) => (Number.isFinite(v) ? (v as number) : 0)
+    const f = frames().find(x => x.contentWindow === e.source), num = (v: unknown) => (Number.isFinite(v) ? (v as number) : 0)
     if (f) setReport(f, { art: m.art && { x: num(m.art.x), y: num(m.art.y), w: num(m.art.w), h: num(m.art.h) }, dark: m.dark === true, scroll: { x: num(m.scroll.x), y: num(m.scroll.y) } })
   })
   chrome.runtime.onMessage.addListener((m: ToPage, _s, reply) => {
     if (m.type === 'state') { apply(m.state); reply(true) }
-    else if (m.type === 'slide') { framed = m.slide; turn(); reply(true) }
+    else if (m.type === 'slide') { framed = m; void follow(); reply(true) }
     else if (m.type === 'downloaded') w.toast(`Downloaded ${m.name.length > 44 ? m.name.slice(0, 42) + '…' : m.name}`, {
       label: 'Write on it',
-      run: () => { w.flush(); void ask({ type: 'openDownload', id: m.id, from: w.slide === null ? null : pageId(location.href) }).catch(e => w.toast(e.message)) },
+      run: () => { w.flush(); void ask({ type: 'openDownload', id: m.id, from: w.slide === null ? null : id }).catch(e => w.toast(e.message)) },
     }, 20000)
   })
+  id = place().id; named = naming()
+  await loadSkip()
   await w.start()
-  const askFrames = () => void ask({ type: 'askFrames' }).catch(() => {})
-  turn(); askFrames()
+  busy = false
+  await follow()
+  apply(await ask<State>({ type: 'hello' }))
+  askFrames()
   // Frames often arrive after the page. Asking twice is harmless.
   for (const ms of [1500, 5000]) setTimeout(askFrames, ms)
-  new MutationObserver(l => { if (l.some(r => [...r.addedNodes].some(n => n instanceof Element && (n.localName === 'iframe' || n.querySelector('iframe'))))) setTimeout(askFrames, 1200) }).observe(document.documentElement, { childList: true, subtree: true })
-  setInterval(() => { if (!document.hidden) turn() }, 150)
-  apply(await ask<State>({ type: 'hello' }))
-
-  let href = location.href
-  setInterval(() => {
-    if (location.href === href) return
-    const before = pageId(href)
-    href = location.href
-    if (pageId(href) === before) return
-    // Save under the old address before switching to the new one.
-    w.flush(); framed = null; w.setSlide(null); e.moved(); void w.reload(); setTimeout(askFrames, 1500)
-  }, 300)
+  let soon = 0
+  new MutationObserver(l => {
+    if (soon || !l.some(r => [...r.addedNodes].some(n => n instanceof Element && (n.localName === 'iframe' || n.querySelector('iframe'))))) return
+    soon = window.setTimeout(() => { soon = 0; askFrames() }, 1200)
+  }).observe(document.documentElement, { childList: true, subtree: true })
+  setInterval(() => void follow(), 150)
 }
-void main().catch(err => console.warn('Screen Writer:', err))
+void main().catch(fail)

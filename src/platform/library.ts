@@ -16,10 +16,28 @@ export interface Meta {
   /** Pages kept, in order. Absent until something is removed, moved or added. */
   order?: string[]
   view?: 'scroll' | 'slides'
+  /** What it is part of, such as the course a lecture belongs to. */
+  within?: string
+  /** Slides marked on the website to be left out of the PDF. */
+  skip?: number[]
+  /** Those of them already taken out here, so putting one back is respected. */
+  skipped?: number[]
+  /** Ids of ink already brought over from a website, so it is brought only once. */
+  brought?: string[]
 }
 interface Stored extends SavedInk { stamp: string }
 
 const JUNK = /^(utm_|fbclid|gclid|mc_|igshid|ref_src|si$)/
+
+/**
+ * Course players show every lesson at one address, in a frame. Each lesson's
+ * ink is filed under the address plus this mark and the frame's own address.
+ */
+const LESSON = '#~'
+export const lessonId = (page: string, frame: string) => page + LESSON + frame
+export const pageOf = (id: string) => id.split(LESSON)[0]
+/** Left on a page's address when any of its lessons have ink, so a visit knows to look. */
+export const lessonsKey = (page: string) => `lessons:${page}`
 
 /** The same page should find its ink again whatever tracking junk or section link is on its address. */
 export function pageId(href: string): string {
@@ -37,11 +55,12 @@ export const loadInk = (id: string) => kv.get<SavedInk>(inkKey(id))
 
 export async function saveInk(meta: Omit<Meta, 'count' | 'updated'>, items: Item[]) {
   // An empty web page needs no record; a notebook or PDF is worth keeping even when blank.
-  if (!items.length && meta.kind === 'web') return kv.del([inkKey(meta.id), metaKey(meta.id)])
+  if (!items.length && meta.kind === 'web' && !meta.skip?.length) return kv.del([inkKey(meta.id), metaKey(meta.id)])
   const updated = Date.now()
   await kv.set({
     [inkKey(meta.id)]: { v: 1, title: meta.title, updated, items, stamp: crypto.randomUUID() } satisfies Stored,
     [metaKey(meta.id)]: { ...meta, count: items.length, updated } satisfies Meta,
+    ...(meta.id.includes(LESSON) && { [lessonsKey(pageOf(meta.id))]: 1 }),
   })
 }
 

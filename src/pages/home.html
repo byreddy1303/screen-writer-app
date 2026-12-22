@@ -20,12 +20,12 @@
     </div>
     <div>
       <h2>Write on a PDF</h2>
-      <button id="drop" type="button"><strong>Choose a PDF</strong><span>or drop one anywhere on this page</span></button>
-      <input id="pdf" type="file" accept="application/pdf,.pdf" hidden>
+      <button id="drop" type="button"><strong>Choose a PDF</strong><span>or drop some anywhere here</span></button>
+      <input id="pdf" type="file" accept="application/pdf,.pdf" multiple hidden>
     </div>
     <div id="anypage">
       <h2>Write on a web page</h2>
-      <p>Open the page, then press <kbd id="key">⌥W</kbd> or click the pen beside the address bar. Press it again to put the pens away.</p>
+      <p>Open the page or your course slides, then press <kbd id="key">⌥W</kbd> or click the pen beside the address bar. Press it again to put the pens away.</p>
     </div>
   </section>
 
@@ -36,6 +36,10 @@
       <button id="import" type="button">Import</button>
       <button id="export" type="button">Export all</button>
       <input id="backup" type="file" accept=".json,application/json" hidden>
+    </div>
+    <div class="does">
+      <div id="kinds" class="seg" role="group" aria-label="Show" hidden><button data-kind="all">All</button><button data-kind="web">Web pages</button><button data-kind="pdf">PDFs</button><button data-kind="book">Notebooks</button></div>
+      <div id="bulk" hidden><span id="picked"></span><button id="combine"></button><button id="discard">Delete</button><button id="unpick">Clear</button></div>
     </div>
     <ul id="list"></ul>
     <p id="empty" hidden></p>

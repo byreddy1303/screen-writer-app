@@ -1,0 +1,29 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><title>PDF</title>
+<style>:root{--scale-factor:1.1}body{margin:0;overflow:auto;font:14px sans-serif;background:#fff}.bg-secondary{position:fixed;top:0;left:0;width:100%;z-index:10;background:#e5e5e5;height:52px}.h5{font-size:18px;padding:8px}
+form{display:inline-block;width:70px}.form-group{margin:0}#page_num{width:60px;text-align:center}.float-right{float:right}.pdfCont{padding:72px 8px 45px}canvas{display:block}#annotation-layer{position:absolute}</style>
+<div class="container"><div class="bg-secondary fixed"> <div class="h5 width100 pl-1 pr-1">&nbsp;Page
+  <form id="pageChangeForm" class="form-horizontal"><div class="form-group"><input type="number" min="1" class="text-center form-input" id="page_num" value=""></div></form>
+  / <small id="page_count"></small>
+  <div class="float-right pt-2">
+    <a id="download" class="btn tooltip" data-tooltip="Download" target="_blank"><i class="material-icons">download</i></a>
+    <button id="bookmarkPdfPage" class="btn tooltip" data-tooltip="Bookmark Page"><i>bookmark_border</i></button>
+    <button id="fullScreen" class="btn tooltip" data-tooltip="Go Full Screen"><i>fullscreen</i></button>
+    <button id="zoomIn" class="btn tooltip" data-tooltip="Zoom In"><i>zoom_in</i></button>
+    <button id="zoomOut" class="btn tooltip" data-tooltip="Zoom Out"><i>zoom_out</i></button>
+    <button id="prev" class="btn"><i>navigate_before</i> <span>Previous Page</span></button>
+    <button id="next" class="btn"><span>Next Page</span> <i>navigate_next</i></button>
+  </div></div></div>
+  <div class="pdfCont"><canvas id="pdfCanvas"></canvas></div><div id="annotation-layer"></div></div>
+<script>
+const $=id=>document.getElementById(id),c=$('pdfCanvas'),deck=location.pathname.split('/').at(-2);let page=1,scale=1.1,total=6
+$('download').href=location.pathname.replace('/get','/download')
+function draw(){$('page_num').value=page;setTimeout(()=>{const w=842*scale,h=474*scale;c.width=w*devicePixelRatio;c.height=h*devicePixelRatio;c.style.width=w+'px';c.style.height=h+'px'
+  document.documentElement.style.setProperty('--scale-factor',scale);Object.assign($('annotation-layer').style,{left:'8px',top:'72px',width:w+'px',height:h+'px'})
+  const x=c.getContext('2d'),k=c.width/960;x.scale(k,k);const light=page===4;x.fillStyle=light?'#fff':'#000';x.fillRect(0,0,960,540);x.fillStyle='#8a2a3a';x.fillRect(0,0,960,50);x.fillStyle=light?'#000':'#fff';x.font='700 28px serif';x.fillText('Deck '+deck+', slide '+page,60,140);x.font='20px serif';for(let i=0;i<8;i++)x.fillText('A NAND gate alone can build every other gate.',60,200+i*36)},90)}
+// The real one shows an empty page box for a second or more while the file loads.
+setTimeout(()=>{$('page_count').textContent=total;draw()},700)
+$('next').onclick=()=>{page=Math.min(total,page+1);draw()};$('prev').onclick=()=>{page=Math.max(1,page-1);draw()}
+$('zoomIn').onclick=()=>{scale+=.2;draw()};$('zoomOut').onclick=()=>{scale-=.2;draw()}
+$('pageChangeForm').onsubmit=e=>{e.preventDefault();page=Math.max(1,Math.min(total,+$('page_num').value));draw()}
+$('fullScreen').onclick=()=>document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen()
+</script></html>

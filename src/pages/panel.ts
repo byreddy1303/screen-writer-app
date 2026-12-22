@@ -1,8 +1,8 @@
 import { drawInk, type Placed } from '../export/compose'
-import type { Sheet } from './sheet'
+import type { Page } from './document'
 
 interface Pages {
-  order(): string[]; now(): number; sheet(key: string): Sheet; go(i: number): void | Promise<void>
+  order(): string[]; now(): number; page(key: string): Page; go(i: number): void | Promise<void>
   inkFor(key: string): Placed[]; gone(): string[]
   remove(keys: string[]): void; restore(): void; move(keys: string[], before: number): void; insert(after: string): void
 }
@@ -20,6 +20,9 @@ export class Panel {
   private from: string | null = null
   private timer = 0
   private seen: IntersectionObserver
+  private box: HTMLInputElement
+  private note: HTMLElement
+  private asked = 0
 
   constructor(private p: Pages, private el: HTMLElement) {
     this.list = el.querySelector('ol')!; this.bar = el.querySelector('.does')!
@@ -29,6 +32,18 @@ export class Panel {
     on('insert', () => { const k = this.chosen(); p.insert(k[k.length - 1]) })
     on('empty', () => { this.picked = new Set(p.order().filter(k => !p.inkFor(k).length)); this.paintPicked() })
     on('restore', () => p.restore())
+    this.box = el.querySelector('input')!; this.note = el.querySelector('output')!
+    this.box.addEventListener('input', () => void this.search())
+    this.box.addEventListener('keydown', e => {
+      e.stopPropagation()
+      if (e.key === 'Escape') { this.box.value = ''; void this.search(); this.box.blur() }
+      if (e.key === 'Enter') {
+        // Step through the pages that match.
+        const hits = this.p.order().map((k, i) => ({ k, i })).filter(x => !this.rows.get(x.k)?.hidden), at = this.p.now()
+        const next = e.shiftKey ? hits.findLast(h => h.i < at) ?? hits.at(-1) : hits.find(h => h.i > at) ?? hits[0]
+        if (this.box.value && next) void this.p.go(next.i)
+      }
+    })
     this.list.addEventListener('keydown', this.key)
     this.list.addEventListener('dragover', this.over)
     this.list.addEventListener('dragleave', () => this.line(null))
@@ -37,6 +52,24 @@ export class Panel {
 
   has(t: EventTarget | undefined) { return t instanceof Node && this.el.contains(t) }
   toggle() { this.open = !this.open; this.el.hidden = !this.open; if (this.open) { this.render(); this.mark() } }
+  find() { this.box.focus(); this.box.select() }
+
+  /** Show only the pages with these words on them. */
+  private async search() {
+    const want = this.box.value.trim().toLowerCase().replace(/\s+/g, ' '), mine = ++this.asked
+    let hits = 0, any = false
+    for (const k of this.p.order()) {
+      const text = want ? ((await this.p.page(k).text?.()) ?? '').toLowerCase() : ''
+      if (mine !== this.asked) return
+      any ||= !!text.trim()
+      const yes = !want || text.includes(want)
+      if (yes) hits++
+      const li = this.rows.get(k)
+      if (li) li.hidden = !yes
+    }
+    this.note.textContent = !want ? '' : !any ? 'These pages are pictures, so there is no text to find.' : hits ? `On ${hits} page${hits === 1 ? '' : 's'}` : 'Not on any page.'
+  }
+
   /** What a button acts on: the picked pages, or the current one. */
   private chosen() { const k = this.p.order().filter(x => this.picked.has(x)); return k.length ? k : [this.p.order()[this.p.now()]] }
   private remove() { const k = this.chosen(); this.picked.clear(); this.p.remove(k) }
@@ -58,10 +91,11 @@ export class Panel {
     const gone = this.p.gone().length, back = this.bar.querySelector<HTMLButtonElement>('[data-do=restore]')!
     back.hidden = !gone; back.textContent = `Put back ${gone} removed`
     this.paintPicked(); this.mark()
+    if (this.box.value) void this.search()
   }
 
   private row(key: string) {
-    const li = document.createElement('li'), b = document.createElement('button'), c = document.createElement('canvas'), n = document.createElement('span'), s = this.p.sheet(key)
+    const li = document.createElement('li'), b = document.createElement('button'), c = document.createElement('canvas'), n = document.createElement('span'), s = this.p.page(key)
     li.dataset.key = key; b.type = 'button'; b.draggable = true
     c.width = WIDE; c.height = Math.round((WIDE * s.h) / s.w)
     b.append(c); li.append(b, n)
@@ -109,7 +143,7 @@ export class Panel {
     const ink = this.p.inkFor(key), items = ink.map(i => i.item), was = this.inks.get(key)
     if (was && was.length === items.length && was.every((x, i) => x === items[i])) return
     this.inks.set(key, items)
-    const s = this.p.sheet(key), c = li.querySelector('canvas')!, k = WIDE / s.w
+    const s = this.p.page(key), c = li.querySelector('canvas')!, k = WIDE / s.w
     let base = this.bases.get(key)
     if (!base) {
       base = new OffscreenCanvas(c.width, c.height)

@@ -3,7 +3,7 @@ import { after, before, test } from 'node:test'
 import { readFile, writeFile } from 'node:fs/promises'
 import { PDFDocument, StandardFonts, degrees } from 'pdf-lib'
 import type { Page } from 'playwright'
-import { OUT, pause, probe, rig, stroke, toggle, tool, wave, type Rig } from './helpers.ts'
+import { OUT, pause, probe, rig, saved, stroke, toggle, tool, wave, type Rig } from './helpers.ts'
 
 let r: Rig, page: Page
 const lecture = async () => {
@@ -17,19 +17,6 @@ const lecture = async () => {
   return d.save()
 }
 
-/** Files saved by the extension go through chrome.downloads, so ask it where they went. */
-async function saved(ext: string): Promise<Buffer> {
-  for (let i = 0; i < 100; i++) {
-    const path = await r.sw.evaluate(async e => {
-      const [d] = await chrome.downloads.search({ orderBy: ['-startTime'], limit: 1 })
-      return d?.state === 'complete' && d.mime && (globalThis as unknown as { seen?: number }).seen !== d.id && ((d.filename.endsWith(e)) || true)
-        ? (((globalThis as unknown as { seen?: number }).seen = d.id), d.filename) : null
-    }, ext)
-    if (path) return readFile(path)
-    await pause(300)
-  }
-  throw new Error(`no ${ext} was saved`)
-}
 const size = (png: Buffer) => ({ w: png.readUInt32BE(16), h: png.readUInt32BE(20) })
 async function save(p: Page, name: RegExp) {
   await p.getByRole('button', { name: 'Save a copy' }).click()
@@ -51,14 +38,14 @@ after(() => r.close())
 
 test('picture of this screen', async () => {
   await save(page, /Picture of this screen/)
-  const f = await saved('.png'); await writeFile(`${OUT}/view.png`, f)
+  const f = await saved(r, '.png'); await writeFile(`${OUT}/view.png`, f)
   assert.deepEqual(size(f), { w: 2880, h: 1640 })
 })
 
 test('picture of the whole page', async () => {
   const y = await page.evaluate(() => scrollY), h = await page.evaluate(() => document.documentElement.scrollHeight)
   await save(page, /Picture of the whole page/)
-  const f = await saved('.png'); await writeFile(`${OUT}/page.png`, f)
+  const f = await saved(r, '.png'); await writeFile(`${OUT}/page.png`, f)
   assert.deepEqual(size(f), { w: 2880, h: h * 2 })
   await pause(300)
   assert.equal(await page.evaluate(() => scrollY), y, 'left where it was')
@@ -67,26 +54,26 @@ test('picture of the whole page', async () => {
 
 test('PDF of the whole page', async () => {
   await save(page, /PDF of the whole page/)
-  const f = await saved('.pdf'); await writeFile(`${OUT}/page.pdf`, f)
+  const f = await saved(r, '.pdf'); await writeFile(`${OUT}/page.pdf`, f)
   const d = await PDFDocument.load(f)
   assert.ok(d.getPageCount() >= 3); assert.equal(d.getTitle(), 'Balanced search trees')
 })
 
 test('HTML of the whole page, with ink that switches off', async () => {
   await save(page, /HTML of the whole page/)
-  const f = await saved('.html'); await writeFile(`${OUT}/page.html`, f)
+  const f = await saved(r, '.html'); await writeFile(`${OUT}/page.html`, f)
   const p = await r.ctx.newPage()
   await p.setContent(f.toString())
-  assert.equal(await p.locator('.ink').isVisible(), true)
+  assert.equal(await p.locator('.ink').first().isVisible(), true)
   await p.getByRole('button', { name: 'Hide ink' }).click()
-  assert.equal(await p.locator('.ink').isVisible(), false)
+  assert.equal(await p.locator('.ink').first().isVisible(), false)
   await p.close()
 })
 
 test('editable copy can be brought back', async () => {
   await page.bringToFront()
   await save(page, /Editable copy/)
-  const f = await saved('.json'); await writeFile(`${OUT}/ink.json`, f)
+  const f = await saved(r, '.json'); await writeFile(`${OUT}/ink.json`, f)
   await page.getByRole('button', { name: 'More' }).click(); await page.getByRole('button', { name: 'Clear this page' }).click(); await pause(700)
   const home = await r.ctx.newPage()
   await home.goto(`chrome-extension://${r.id}/home.html`)
@@ -108,7 +95,7 @@ test('a PDF opens in the reader; ink scales with zoom and is saved as part of th
   await tool(p, 'Fountain pen'); await stroke(p, wave(a.x + 60 * k, a.y + 92 * k, 230 * k, 2))
   await tool(p, 'Chalk'); await stroke(p, wave(a.x + 330 * k, a.y + 70 * k, 150, 14))
   await p.screenshot({ path: `${OUT}/reader.png` })
-  await p.getByRole('button', { name: 'Smaller' }).click(); await pause(500)
+  await p.getByRole('button', { name: 'Smaller', exact: true }).click(); await pause(500)
   await p.screenshot({ path: `${OUT}/reader-small.png` })
   await p.evaluate(() => { const r = document.querySelector('[data-sheet="2"]')!.getBoundingClientRect(); scrollBy(0, r.top - 80) }); await pause(500)
   const b = await at(2)

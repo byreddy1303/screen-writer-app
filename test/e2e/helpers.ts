@@ -9,10 +9,13 @@ export const OUT = resolve('test/output')
 
 export interface Rig { ctx: BrowserContext; sw: Worker; id: string; base: string; server: Server; close(): Promise<void> }
 
-export async function rig(opts: { files?: Record<string, Uint8Array>; dpr?: number; width?: number; height?: number } = {}): Promise<Rig> {
+export async function rig(opts: { files?: Record<string, Uint8Array>; routes?: (path: string) => { file?: string; go?: string } | undefined; dpr?: number; width?: number; height?: number } = {}): Promise<Rig> {
   await mkdir(OUT, { recursive: true })
   const server = createServer(async (req, res) => {
-    const name = new URL(req.url!, 'http://x').pathname.slice(1)
+    let name = new URL(req.url!, 'http://x').pathname.slice(1)
+    const to = opts.routes?.('/' + name)
+    if (to?.go) { res.statusCode = 302; res.setHeader('location', to.go.replace('PORT', String((server.address() as AddressInfo).port))); return void res.end() }
+    if (to?.file) name = to.file
     const made = opts.files?.[name]
     try {
       const body = made ?? (await readFile(join('test/fixtures', name)))
@@ -80,3 +83,18 @@ export async function stroke(page: Page, pts: [number, number][], steps = 6) {
 export const wave = (x: number, y: number, w: number, amp = 10, n = 24): [number, number][] =>
   Array.from({ length: n + 1 }, (_, i) => [x + (w * i) / n, y + Math.sin((i / n) * Math.PI * 6) * amp])
 export const tool = (page: Page, name: string | RegExp) => page.getByRole('button', { name }).first().click()
+
+/** The newest file the extension has saved. Its downloads go through Chrome, so ask Chrome where they went. */
+export async function saved(r: Rig, what: string): Promise<Buffer> {
+  for (let i = 0; i < 100; i++) {
+    const path = await r.sw.evaluate(async () => {
+      const seen = globalThis as unknown as { seen?: number }, [d] = await (await chrome.downloads.search({ orderBy: ['-startTime'], limit: 9 })).filter(x => x.byExtensionId === chrome.runtime.id)
+      if (d?.state !== 'complete' || seen.seen === d.id) return null
+      seen.seen = d.id
+      return d.filename
+    })
+    if (path) return readFile(path)
+    await pause(300)
+  }
+  throw new Error(`no ${what} was saved`)
+}

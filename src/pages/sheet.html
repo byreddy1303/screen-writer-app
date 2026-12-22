@@ -5,6 +5,7 @@
 <title>Screen Writer</title>
 <link rel="icon" href="icons/on-48.png">
 <link rel="stylesheet" href="sheet.css">
+<body class="loading">
 <header>
   <nav>
     <a href="home.html">Library</a>
@@ -25,9 +26,11 @@
     <button data-do="empty" title="Pick every page you haven’t written on">Pick pages without ink</button>
     <button data-do="restore" hidden></button>
   </div>
+  <label class="find"><input type="search" placeholder="Find in pages" aria-label="Find in pages"><output></output></label>
   <ol></ol>
 </aside>
 <p id="message" role="alert" hidden></p>
 <main id="stage"></main>
 <script type="module" src="sheet.js"></script>
+</body>
 </html>

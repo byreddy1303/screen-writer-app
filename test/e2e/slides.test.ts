@@ -37,7 +37,7 @@ before(async () => {
 after(() => r.close())
 
 test('each slide keeps its own ink though the address never changes', async () => {
-  await page.getByText('Found 6 slides here').waitFor()
+  await page.getByText('Found 6 slides').waitFor()
   await tool(page, 'Brush'); await page.getByRole('button', { name: /Colour 6/ }).click()
   await stroke(page, wave(750, 330, 300, 20)); assert.equal((await boxes()).length, 1)
   await press('Next Page'); assert.equal((await boxes()).length, 0, 'slide 2 starts empty')

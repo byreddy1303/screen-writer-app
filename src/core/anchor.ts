@@ -109,7 +109,9 @@ export function makeAnchor(x: number, y: number, origin: Pt, slides = false, gra
     const r = page.getBoundingClientRect()
     return { path: `[data-sheet="${page.getAttribute('data-sheet')}"]`, x: r.left - origin.x, y: r.top - origin.y, w: r.width }
   }
-  const pic = graphicAt(x, y, slides)
+  const top = graphicAt(x, y, slides)
+  // Long PDF viewers throw canvases away when they scroll off, but keep the page around them.
+  const pic = top?.closest('.page[data-page-number]') ?? top
   if (pic) {
     const r = rectOf(pic)
     return { path: pathTo(pic), x: r.x - origin.x, y: r.y - origin.y, w: r.w, h: r.h }

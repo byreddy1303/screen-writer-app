@@ -84,6 +84,8 @@ export interface Prefs {
   pinned: boolean
   dock: { edge: 'top' | 'bottom' | 'left' | 'right'; pos: number }
   theme: 'auto' | 'light' | 'dark'
+  /** The tray shows only the essentials. */
+  small: boolean
 }
 
 export const PENS: PenKind[] = ['fountain', 'ball', 'pencil', 'brush', 'nib', 'chalk', 'marker']
@@ -114,6 +116,7 @@ export const DEFAULT_PREFS: Prefs = {
   pinned: false,
   dock: { edge: 'bottom', pos: 0.5 },
   theme: 'auto',
+  small: false,
 }
 
 export const FONTS: Record<FontKind, string> = {
