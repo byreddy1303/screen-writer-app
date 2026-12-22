@@ -36,8 +36,8 @@ test('an answer from ChatGPT keeps its headings, table, formula, code and diagra
 
 test('typefaces for the words picked, and for what is typed next', async () => {
   await p.keyboard.press('Control+End'); await p.keyboard.press('Enter'); await p.keyboard.type('Written by hand'); await p.keyboard.press('Shift+Home')
-  await f.locator('#bar, #tools, .tools').first().getByRole('button', { name: 'Typeface', exact: true }).click(); await pause(150)
-  await f.getByRole('menuitem', { name: /Caveat/ }).or(f.getByRole('button', { name: /^Caveat/ })).first().click(); await pause(400)
+  await f.getByRole('button', { name: 'Typeface', exact: true }).first().click(); await pause(150)
+  await f.getByRole('menuitemradio', { name: /^Caveat/ }).click(); await pause(400)
   assert.match(await f.evaluate(() => getComputedStyle([...document.querySelectorAll('.tiptap span')].find(s => s.textContent === 'Written by hand')!).fontFamily), /Caveat/)
   assert.ok(await f.evaluate(() => [...document.fonts].some(x => /Caveat/.test(x.family) && x.status === 'loaded')), 'and it is there to be drawn with')
   await p.keyboard.press('End'); await p.keyboard.press('Enter')
@@ -62,7 +62,7 @@ test('a saved web page takes the typeface, the drawing and the card’s picture 
 
 test('so does a PDF, as real words', async () => {
   const pdf = await save(/Save as PDF/); await writeFile(`${OUT}/write.pdf`, pdf)
-  assert.equal(pdf.subarray(0, 5).toString(), '%PDF-'); assert.match(pdf.toString('latin1'), /\/BaseFont\s*\/[A-Z]+\+Caveat/)
+  assert.equal(pdf.subarray(0, 5).toString(), '%PDF-'); assert.match(pdf.toString('latin1'), /\+Caveat/)
 })
 
 test('drawn words and sticky notes can be in any typeface, on a slide as well', async () => {

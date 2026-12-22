@@ -17,6 +17,7 @@ export async function noteHtml(o: Out): Promise<string> {
   // Ticks are kept as state, which copying leaves behind, and hints are for the writer, not the reader.
   copy.querySelectorAll('input[type=checkbox]').forEach((x, i) => x.toggleAttribute('checked', (o.dom.querySelectorAll('input[type=checkbox]')[i] as HTMLInputElement).checked))
   copy.querySelectorAll('.is-empty').forEach(x => x.classList.remove('is-empty', 'is-editor-empty'))
+  copy.querySelectorAll('.ProseMirror-selectednode, .selectedCell').forEach(x => x.classList.remove('ProseMirror-selectednode', 'selectedCell'))
   // Ink becomes a picture laid over the block it belongs to, so it stays put however the page is broken up.
   const by = new Map<string, Item[]>()
   for (const i of o.items) { const k = i.anchor?.path.match(/^\[data-id="(.+)"\]$/)?.[1]; if (k) by.set(k, [...(by.get(k) ?? []), i]) }
