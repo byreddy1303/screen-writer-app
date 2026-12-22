@@ -46,11 +46,12 @@ export function recall(d: Desk, bar: DeskBar) {
       count.textContent = `${i + 1} of ${all.length}`; lift.hidden = open; marks.forEach(b => (b.hidden = !open)); document.body.classList.toggle('lifted', open)
       beads.replaceChildren(...all.slice(Math.max(0, i - 14), i + 15).map(k => h('i', { class: k === s ? 'now' : undefined, style: how.has(k) ? `--b:${HOW.find(m => m.id === how.get(k))!.c}` : undefined })))
     }
-    const show = (o: boolean) => { open = o; look(); (o ? marks[2] : lift).focus({ preventScroll: true }) }
+    let rising = 0
+    const show = (o: boolean) => { open = o; look(); clearTimeout(rising); if (o) rising = window.setTimeout(() => d.veil(false), 380); else d.veil(true); (o ? marks[2] : lift).focus({ preventScroll: true }) }
     const go = async (n: number) => {
       if (n < 0) return
       if (n >= all.length) return finish()
-      i = n; open = false; look(); await r.go(all[i]); show(false)
+      i = n; open = false; look(); clearTimeout(rising); d.veil(true); await r.go(all[i]); show(false)
     }
     const mark = (m: Knows, at: HTMLElement) => {
       how.set(all[i], m); meta.knows = { ...meta.knows, [all[i]]: { how: m, at: Date.now() } }; r.keep(); r.stale()
@@ -64,7 +65,7 @@ export function recall(d: Desk, bar: DeskBar) {
       else if (/^[a-z0-9]$/i.test(k) && !e.metaKey && !e.ctrlKey) use(() => {})
     }
     addEventListener('keydown', keys, true)
-    const stop = () => { removeEventListener('keydown', keys, true); el.remove(); document.body.classList.remove('recalling', 'lifted'); r.w.showBar(true); r.w.setMode(was.mode); if (!was.paired) r.pair(false); bar.look() }
+    const stop = () => { clearTimeout(rising); d.veil(false); removeEventListener('keydown', keys, true); el.remove(); document.body.classList.remove('recalling', 'lifted'); r.w.showBar(true); r.w.setMode(was.mode); if (!was.paired) r.pair(false); bar.look() }
     const finish = () => {
       stop()
       const n = (m: Knows) => all.filter(s => how.get(s) === m).length, left = all.filter(s => how.has(s) && how.get(s) !== 'known')

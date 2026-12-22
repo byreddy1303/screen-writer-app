@@ -132,6 +132,9 @@ export class Desk implements Hand {
     s.destroy(); this.slides.delete(key)
   }
   fit(key: string) { const s = this.slides.get(key), p = this.r.doc.page(key); if (s) s.fit(p.own, p.shift ?? { x: 0, y: 0 }, this.r.zoomOf(key)) }
+  /** The notes are under a cloth. Handwriting lies above everything on the page, so it has to be left out instead. */
+  veiled = false
+  veil(on: boolean) { if (this.veiled !== on) { this.veiled = on; this.r.w.refresh() } }
   setList(on: boolean) { this.done(); this.list = on; for (const s of this.slides.values()) { s.el.classList.toggle('listed', on); s.draw() } this.r.w.refresh(); this.onlook() }
   redraw() { for (const s of this.slides.values()) s.draw() }
 

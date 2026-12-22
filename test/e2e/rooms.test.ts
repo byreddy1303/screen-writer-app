@@ -6,7 +6,7 @@ import { PDFDocument } from 'pdf-lib'
 import type { Frame, Page } from 'playwright'
 import { app, inner, type App } from './apprig.ts'
 import { deck } from './deck.ts'
-import { OUT, pause, stroke, wave } from './helpers.ts'
+import { OUT, pause, pixels as PNG, stroke, wave } from './helpers.ts'
 
 let a: App, p: Page, f: Frame
 interface R { doc: { order: string[]; meta: Record<string, any>; slides(): string[]; notesOf(s: string): string[]; boardOf(k: string): { cards: any[]; links: any[] }; page(k: string): any; numberOf(k: string): string }; desk: any; w: { doc: { items: any[] } } }
@@ -57,8 +57,10 @@ test('recall hides the notes until the cloth is lifted, and keeps how it went', 
   await bar(/^Recall/).click(); await f.getByRole('radio', { name: /Everything with notes/ }).click(); await f.getByRole('button', { name: 'Begin' }).click(); await pause(700)
   assert.equal(await f.locator('#recall .count').textContent(), '1 of 3'); assert.equal(await f.evaluate(() => window.reader.desk.r.slide()), '1')
   assert.equal(await f.evaluate(() => { const c = document.querySelector('.noted .card')!, r = c.getBoundingClientRect(); return !!document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)?.closest('.card') }), false, 'nothing of the note can be seen')
-  assert.ok(await f.evaluate(() => [...document.querySelectorAll('#beside [data-screen-writer]')].every(e => getComputedStyle(e).visibility === 'hidden')), 'nor of the handwriting'); await writeFile(`${OUT}/recall.png`, await p.screenshot())
-  await p.keyboard.press('Space'); await pause(700); assert.equal(await f.evaluate(() => document.body.classList.contains('lifted')), true)
+  // Nor of what was written there by hand. The only blue on that side would be the pen's.
+  const blue = async () => { const png = PNG(await p.screenshot({ clip: await f.locator('.sheet.noted').first().boundingBox() as never })); let n = 0; for (let i = 0; i < png.out.length; i += png.ch) if (png.out[i] < 70 && png.out[i + 1] < 90 && png.out[i + 2] > 120) n++; return n }
+  assert.equal(await blue(), 0, 'handwriting is under the cloth too'); await writeFile(`${OUT}/recall.png`, await p.screenshot())
+  await p.keyboard.press('Space'); await pause(900); assert.equal(await f.evaluate(() => document.body.classList.contains('lifted')), true); assert.ok(await blue() > 100, 'and there once it is lifted')
   await p.keyboard.press('3'); await pause(600); assert.equal(await f.locator('#recall .count').textContent(), '2 of 3'); assert.equal(await f.evaluate(() => document.body.classList.contains('lifted')), false, 'the next is covered again')
   await p.keyboard.press('Space'); await pause(200); await p.keyboard.press('1'); await pause(500); await p.keyboard.press('Space'); await pause(200); await p.keyboard.press('2'); await pause(600)
   assert.match(await f.locator('dialog.recalls').innerText(), /1\s*Missed it[\s\S]*1\s*Shaky[\s\S]*1\s*Knew it/); await f.getByRole('button', { name: 'Done' }).click(); await pause(200)

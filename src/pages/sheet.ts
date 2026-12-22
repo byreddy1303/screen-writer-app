@@ -580,7 +580,7 @@ const env: Env = {
     const k = keyOf(i)
     if (!k) return true
     if (strip(k)) return false
-    if (isNotes(k)) return !desk?.list && (paired() ? !!desk?.slides.has(k) : slides() ? k === doc.order[now] : doc.order.includes(k))
+    if (isNotes(k)) return !desk?.list && !desk?.veiled && (paired() ? !!desk?.slides.has(k) : slides() ? k === doc.order[now] : doc.order.includes(k))
     return !(paired() && alone) && (slides() ? k === doc.order[now] : doc.order.includes(k))
   },
   // Ink on a note slide is drawn wherever the note slide is just now: in the pane, or among the pages.
