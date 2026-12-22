@@ -249,13 +249,19 @@ export class DeskBar {
     addEventListener('keydown', esc, true); document.body.append(cover)
   }
   /** Cut a part of the slide out as a note, joined to where it came from. */
+  /** Have a slide's notes open beside it, ready for one more. */
+  private async ready(slide: string): Promise<string> {
+    const { d } = this
+    if (!d.r.paired()) d.r.pair(true)
+    if (d.r.slide() !== slide) await d.r.go(slide)
+    for (let i = 0; i < 60 && !d.slides.has(d.notesOf(slide)[0]); i++) await new Promise(r => setTimeout(r, 25))
+    return d.notesOf(slide)[0]
+  }
+  /** Words picked on a slide, as a note joined to the place they came from. */
+  async quote(text: string, slide: string, spot: Spot) { const key = await this.ready(slide), t = new DataTransfer(); t.setData('text/plain', text); await this.d.paste(t, key, undefined, spot) }
   snip() {
     this.aim(async (spot, slide) => {
-      const { d } = this
-      if (!d.r.paired()) d.r.pair(true)
-      if (d.r.slide() !== slide) await d.r.go(slide)
-      const key = d.notesOf(slide)[0]
-      for (let i = 0; i < 40 && !d.slides.has(key); i++) await new Promise(r => setTimeout(r, 25))
+      const { d } = this, key = await this.ready(slide)
       if (!spot.w) return void d.add('free', key, null, undefined, {}, spot)
       const src = await d.addFile(await blobOf(await this.piece(slide, spot))), wide = Math.max(200, Math.min(440, Math.round((spot.w * 800 * 0.86) / 4) * 4))
       const [id] = await d.put_([{ type: 'doc', content: [{ type: 'picture', attrs: { src } }] }], key, { spot })

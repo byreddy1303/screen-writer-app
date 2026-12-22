@@ -13,6 +13,8 @@ import { files } from '../platform/kv'
 import { backup, dated, fileName, getMeta, inkKey, loadInk, loadPrefs, putMeta, saveInk, savePrefs, watchPrefs, type Added, type Meta, type Paper } from '../platform/library'
 import { bring, Doc, handout, isNotes, isPdf, keepPdf, keyOf, type Page } from './document'
 import { choosePages } from './choose'
+import { Eyes } from './eyes'
+import { pickedWords } from './picked'
 import { Panel } from './panel'
 import { drawPaper, isDark, PAPERS } from './paper'
 import { copyIn, copyOut, EMPTY, SLIDE, turned } from '../notes/graph'
@@ -271,13 +273,16 @@ async function show(p: Page, again = false) {
   if (turns.get(p.key) !== t) return
   el.querySelector('canvas')?.remove(); el.prepend(c); drawn.set(p.key, k)
   el.style.setProperty('--total-scale-factor', String(zoom)); el.style.setProperty('--scale-factor', String(zoom))
-  if (p.words && !el.querySelector('.textLayer')) {
-    const box = document.createElement('div')
-    box.className = 'textLayer'
-    el.append(box)
-    await p.words(box)
-  }
+  if (!el.querySelector('.textLayer')) await layWords(p)
   bar?.pins()
+}
+/** Its words, laid over it unseen so they can be selected. */
+async function layWords(p: Page) {
+  if (!p.words) return
+  const box = document.createElement('div'), el = elOf(p.key)
+  box.className = 'textLayer'
+  el.querySelector('.textLayer')?.remove(); el.append(box)
+  await p.words(box)
 }
 function hide(p: Page) { if (p.about) return desk?.unmount(p.key); turns.set(p.key, (turns.get(p.key) ?? 0) + 1); drawn.delete(p.key); elOf(p.key).querySelectorAll(':scope > :not(.stripe)').forEach(x => x.remove()) }
 
@@ -740,6 +745,22 @@ async function main() {
   w.showBar(true); w.setMode(meta.beside ? 'browse' : 'draw'); panel.render()
   if (slides()) await go(0)
   rail()
+  pickedWords({
+    on: () => w.mode === 'browse' && !document.querySelector('#maker, #wall, #large'), highlight: l => w.highlight(l.map(r => ({ x: r.x, y: r.y, w: r.width, h: r.height }))),
+    note: (text, el, at) => void notes().then(() => {
+      const key = el.dataset.sheet!, p = doc.page(key), r = el.getBoundingClientRect(), z = zoomOf(key), x = p.own.w * z, y = p.own.h * z
+      return bar!.quote(text, key, { x: (at.x - r.x) / x, y: (at.y - r.y) / y, w: at.width / x, h: at.height / y })
+    }),
+  })
+  // Reading words off pages that are pictures waits until nobody is writing.
+  let stirred = 0
+  for (const t of ['pointerdown', 'pointerup', 'keydown', 'wheel'] as const) addEventListener(t, () => { stirred = performance.now() }, { capture: true, passive: true })
+  addEventListener('pointermove', e => { if (e.buttons) stirred = performance.now() }, { capture: true, passive: true })
+  const eyes = new Eyes(doc, { now: () => doc.order[now], quiet: () => performance.now() - stirred > 1500 && !document.querySelector('#maker, #wall'), read: keys => {
+    for (const k of keys) { const el = doc.page(k) && doc.order.includes(k) ? elOf(k) : null; if (el?.querySelector('canvas')) void layWords(doc.page(k)) }
+    panel.read(eyes.left); if (keys.length) tell('read', meta.id)
+  } })
+  void eyes.start()
   // A link to one page, by its number in the PDF as it came.
   const goTo = (n: string) => { const k = doc.page(n) ? n : doc.slides()[+n - 1]; if (k) void goto(k) }
   w.onChange(() => { if (w.doc.unsaved) tell('unsaved', true) })

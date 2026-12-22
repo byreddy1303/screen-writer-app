@@ -1035,6 +1035,24 @@ export class Writer {
     return made
   }
 
+  /** Highlight printed words, given as boxes in the window, one for each line of them. One undo takes it all away. */
+  highlight(lines: Rect[]) {
+    const { color, alpha } = this.prefs.pens.marker
+    const made = lines.map(r => {
+      const layer = this.layerAt(r.x + r.w / 2, r.y + r.h / 2), o = layer.origin(), y = r.y + r.h / 2 - o.y, n = Math.max(1, Math.round(r.w / 12)), pts: number[] = []
+      for (let i = 0; i <= n; i++) pts.push(r.x - o.x + (r.w * i) / n, y, 0.5)
+      let s: Stroke = { id: '', z: 0, layer: layer.key, type: 'stroke', pen: 'marker', color, alpha, size: Math.max(5, r.h * 0.92), pts, sim: false, smooth: 0 }
+      const glow = this.onDark(layer, lookUnder(s)) ?? false
+      if (glow) s = { ...s, glow: true }
+      this.lastAnchor = null
+      const it = this.home(layer, s)
+      this.lit.set(it.id, glow)
+      return it
+    })
+    this.lastAnchor = null
+    if (made.length) this.doc.change([], made)
+  }
+
   /* ---------- resizing a shape by its dots ---------- */
 
   /** The shape that was just made. Its dots are out until something else is pressed. */

@@ -107,7 +107,7 @@ export const getMeta = (id: string) => kv.get<Meta>(metaKey(id))
 export const putMeta = (m: Meta) => kv.set({ [metaKey(m.id)]: m })
 export const wordsKey = (id: string) => `words:${id}`
 export async function remove(id: string) {
-  await kv.del([inkKey(id), metaKey(id), wordsKey(id), `${wordsKey(id)}|notes`, `note:${id}`, `past:${id}`, `snap:${id}`, ...(await kv.keys(`board:${id}|`))])
+  await kv.del([inkKey(id), metaKey(id), wordsKey(id), `${wordsKey(id)}|notes`, `seen:${id}`, `note:${id}`, `past:${id}`, `snap:${id}`, ...(await kv.keys(`board:${id}|`))])
 }
 
 export const loadPrefs = () => kv.get<Partial<Prefs>>('prefs')

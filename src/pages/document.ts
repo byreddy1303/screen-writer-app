@@ -13,6 +13,8 @@ import { getMeta, inkKey, metaKey, putMeta, type Added, type Meta, type Paper, t
 import { drawPaper, PAGE } from './paper'
 import { ACROSS, copyOut, EMPTY, freshSize, sheetFor, sizeIn, type Board } from '../notes/graph'
 import { boardKey, loadBoards, wordsOf } from '../notes/keep'
+import { said, type Seen } from '../platform/seen'
+import { layLines } from './lines'
 
 pdfjs.GlobalWorkerOptions.workerSrc = 'pdf.worker.min.mjs'
 const pdfOptions = { cMapUrl: 'pdf/cmaps/', cMapPacked: true, standardFontDataUrl: 'pdf/standard_fonts/', wasmUrl: 'pdf/wasm/', iccUrl: 'pdf/iccs/' }
@@ -37,7 +39,12 @@ export interface Page {
   paper?: Paper
   paint(c: Ctx, scale: number): Promise<void>
   words?(box: HTMLElement): Promise<void>
+  /** What it says, printed or read off the picture it is. */
   text?(): Promise<string>
+  /** Only what is printed on it as text. */
+  printed?(): Promise<string>
+  /** The page as it came, so wide, for reading what a picture says. */
+  bare?(wide: number): Promise<OffscreenCanvas>
   /** The page this is a note slide of. */
   about?: string
   /** Where the corner it began with lies, on a note slide that has grown to the left or upwards. */
@@ -67,6 +74,8 @@ export async function pagesText(bytes: Uint8Array): Promise<string[]> {
   return out
 }
 type Words = Awaited<ReturnType<pdfjs.PDFPageProxy['getTextContent']>>
+/** With so few letters, a page is a picture. A site's name along the bottom doesn't make it text. */
+export const isPicture = (printed: string) => printed.replace(/\s/g, '').length < 40
 const wordsIn = (t: Words) => t.items.map(x => ('str' in x ? x.str + (x.hasEOL ? ' ' : '') : '')).join('').replace(/\s+/g, ' ').trim()
 
 /** A PDF just to look through, page by page. */
@@ -116,6 +125,8 @@ export class Doc {
   private original: Uint8Array | null = null
   /** What is on each note slide. */
   readonly boards = new Map<string, Board>()
+  /** Words read off pages that are pictures. */
+  seen: Seen = {}
   private artist: Artist | null = null
   /** Lays note slides out. It needs everything a note can hold, so it is only loaded when there is one. */
   async press(): Promise<Artist> { return (this.artist ??= new (await import('../notes/face')).Press(this)) }
@@ -259,13 +270,19 @@ export class Doc {
   private async pdfPage(key: string, file: string, n: number) {
     const page = await (await this.source(file)).pdf.getPage(n)
     let text: Promise<string> | undefined
+    const printed = () => (text ??= page.getTextContent().then(wordsIn))
     const turn = () => (page.rotate + 90 * (this.meta.turned?.[key] ?? 0)) % 360, at = (scale: number) => page.getViewport({ scale, rotation: turn() })
     this.pages.set(key, this.roomy(key, () => { const v = at(1); return { w: v.width, h: v.height } }, {
       from: { file, page: n },
       get view() { return at(1).transform as Matrix },
       async paint(c, scale) { await page.render({ canvas: null, canvasContext: c as CanvasRenderingContext2D, viewport: at(scale) }).promise },
-      async words(box) { await new pdfjs.TextLayer({ textContentSource: page.streamTextContent(), container: box, viewport: at(1) }).render() },
-      text: () => (text ??= page.getTextContent().then(wordsIn)),
+      words: async box => {
+        await new pdfjs.TextLayer({ textContentSource: page.streamTextContent(), container: box, viewport: at(1) }).render()
+        const v = page.getViewport({ scale: 1 })
+        if (this.seen[key]?.length && isPicture(await printed())) layLines(box, this.seen[key], { w: v.width, h: v.height }, (90 * (this.meta.turned?.[key] ?? 0)) % 360)
+      },
+      printed, text: async () => { const t = await printed(); return isPicture(t) && this.seen[key]?.length ? said(this.seen[key]) : t },
+      async bare(wide) { const v = page.getViewport({ scale: Math.min(4, wide / page.getViewport({ scale: 1 }).width) }), c = new OffscreenCanvas(Math.round(v.width), Math.round(v.height)); await page.render({ canvas: null, canvasContext: c.getContext('2d') as unknown as CanvasRenderingContext2D, viewport: v }).promise; return c },
     }))
   }
   bookPage(i: number) {
@@ -283,7 +300,11 @@ export class Doc {
     } else if (a && 'file' in a) await this.pdfPage(key, a.file, a.page).catch(() => {})
     else if (a) {
       const pic = await files.get(a.src).then(b => (b ? createImageBitmap(b) : null)).catch(() => null)
-      this.pages.set(key, this.roomy(key, () => a, { async paint(c, scale) { if (pic) { c.save(); c.setTransform(scale, 0, 0, scale, 0, 0); c.imageSmoothingQuality = 'high'; c.drawImage(pic, 0, 0, a.w, a.h); c.restore() } } }))
+      this.pages.set(key, this.roomy(key, () => a, { async paint(c, scale) { if (pic) { c.save(); c.setTransform(scale, 0, 0, scale, 0, 0); c.imageSmoothingQuality = 'high'; c.drawImage(pic, 0, 0, a.w, a.h); c.restore() } },
+        text: async () => said(this.seen[key] ?? []),
+        words: async box => { Object.assign(box.style, { inset: '0 auto auto 0', width: `calc(var(--total-scale-factor) * ${a.w}px)`, height: `calc(var(--total-scale-factor) * ${a.h}px)` }); layLines(box, this.seen[key] ?? [], a, 0) },
+        ...(pic && { async bare(wide: number) { const k = Math.min(1, wide / pic.width), c = new OffscreenCanvas(Math.round(pic.width * k), Math.round(pic.height * k)), g = c.getContext('2d')!; g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(pic, 0, 0, c.width, c.height); return c } }),
+      }))
     }
   }
 

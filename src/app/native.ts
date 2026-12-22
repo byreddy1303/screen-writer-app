@@ -1,4 +1,5 @@
 import type { Peek } from '../platform/peek'
+import type { Line } from '../platform/seen'
 
 export interface Pic { type: string; bytes: Uint8Array }
 /** What only the Mac itself can do. Outside the app (in tests, or a browser) these quietly say no. */
@@ -18,6 +19,9 @@ export interface Native {
   canPrint: boolean
   /** Lay a page out on A4, or at the size it asks for, and return it as a PDF. */
   printPdf(html: string): Promise<Uint8Array>
+  /** Whether the Mac can read words in pictures, and the lines it reads in each. */
+  canRead?: boolean
+  readWords(pictures: Uint8Array[]): Promise<Line[][]>
   overlay(): void
   /** Put a full copy beside the app's own files. */
   keepCopy(bytes: Uint8Array): Promise<void>
@@ -32,7 +36,7 @@ export interface Native {
 }
 const none: Native = {
   touchReady: async () => false, keepKey: async () => false, takeKey: async () => null, dropKey: async () => {}, shield() {},
-  pageTitle: async () => null, peek: async () => null, grab: async () => null, canPrint: false, printPdf: async () => { throw new Error('Saving as PDF works in the Mac app.') }, overlay() {}, keepCopy: async () => {}, showCopies() {}, pick: async () => null, unsaved() {}, settled() {}, on() {},
+  pageTitle: async () => null, peek: async () => null, grab: async () => null, canPrint: false, printPdf: async () => { throw new Error('Saving as PDF works in the Mac app.') }, readWords: async () => [], overlay() {}, keepCopy: async () => {}, showCopies() {}, pick: async () => null, unsaved() {}, settled() {}, on() {},
 }
 // Pages in tabs reach the Mac through the window around them.
 export const native: Native = (globalThis as { kalam?: Native }).kalam ?? (parent as unknown as { kalam?: Native }).kalam ?? none

@@ -1,4 +1,5 @@
 import { grab, peek } from '../platform/peek'
+import { readWords } from './eyes'
 import { app, BrowserWindow, clipboard, ClipboardItem, desktopCapturer, dialog, globalShortcut, ipcMain, Menu, nativeImage, nativeTheme, net, powerMonitor, protocol, safeStorage, screen, session, shell, systemPreferences, Tray, type Display, type IpcMainInvokeEvent, type MenuItemConstructorOptions } from 'electron'
 import { mkdir, readdir, readFile, unlink, writeFile } from 'node:fs/promises'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
@@ -248,7 +249,7 @@ function wire() {
   answer('copy', async (b: Uint8Array) => clipboard.write([new ClipboardItem({ 'image/png': new Blob([b as BlobPart], { type: 'image/png' }) })]))
   answer('touchReady', touchReady); answer('keepKey', keepKey); answer('takeKey', takeKey)
   answer('dropKey', async () => { await unlink(keyFile()).catch(() => {}) })
-  answer('pageTitle', pageTitle); answer('peek', lookAt); answer('grab', async (url: string) => carry(await grab(url, visit))); answer('printPdf', printPdf); answer('keepCopy', keepCopy)
+  answer('pageTitle', pageTitle); answer('peek', lookAt); answer('grab', async (url: string) => carry(await grab(url, visit))); answer('printPdf', printPdf); answer('readWords', (l: Uint8Array[]) => readWords(l, app.getPath('temp'))); answer('keepCopy', keepCopy)
   const s = session.defaultSession
   s.setPermissionRequestHandler((_c, what, ok) => ok(['clipboard-read', 'clipboard-sanitized-write', 'fullscreen', 'persistent-storage', 'local-fonts'].includes(what)))
   s.on('will-download', (_e, item) => {

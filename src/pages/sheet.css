@@ -67,6 +67,8 @@ select { border: 0; border-radius: 7px; background: var(--page); padding: 4px 6p
 .textLayer :is(span, br) { color: transparent; position: absolute; white-space: pre; cursor: text; transform-origin: 0 0 }
 .textLayer > :not(.markedContent), .textLayer .markedContent span:not(.markedContent) { z-index: 1; --font-height: 0; font-size: calc(var(--text-scale-factor) * var(--font-height)); --scale-x: 1; --rotate: 0deg; transform: rotate(var(--rotate)) scaleX(var(--scale-x)) scale(var(--min-font-size-inv)) }
 .textLayer .markedContent { display: contents }
+/* Words read off a picture. */
+.textLayer > .seen { position: absolute; font-size: 0; transform-origin: 0 0; z-index: 1 } .textLayer > .seen > span { font-family: sans-serif; line-height: 1 }
 .textLayer ::selection { background: rgb(60 102 214 / .28) }
 @media (max-width: 1080px) { #present, #paperbox { display: none } }
 @media (max-width: 860px) { #view, #add { display: none } body > header { grid-template-columns: auto 1fr auto } }

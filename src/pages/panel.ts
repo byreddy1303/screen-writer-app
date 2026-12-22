@@ -63,6 +63,9 @@ export class Panel {
   has(t: EventTarget | undefined) { return t instanceof Node && this.el.contains(t) }
   toggle() { this.open = !this.open; this.el.hidden = !this.open; if (this.open) { this.render(); this.mark() } }
   find() { this.box.focus(); this.box.select() }
+  /** How many pages the Mac is still reading. Whatever is being looked for may be on the ones just read. */
+  private reading = 0
+  read(left: number) { this.reading = left; if (this.open && this.box.value.trim()) void this.search() }
 
   /** Show only the pages with these words on them. */
   private async search() {
@@ -77,7 +80,8 @@ export class Panel {
       const li = this.rows.get(k)
       if (li) li.hidden = !yes
     }
-    this.note.textContent = !want ? '' : !any && !hits ? 'These pages are pictures, so there is no text to find.' : hits ? `On ${hits} page${hits === 1 ? '' : 's'}` : 'Not on any page.'
+    const more = this.reading ? ` ${this.reading} still to be read.` : ''
+    this.note.textContent = !want ? '' : (!any && !hits && !more ? 'These pages are pictures, so there is no text to find.' : hits ? `On ${hits} page${hits === 1 ? '' : 's'}.` : 'Not on any page.') + more
   }
 
   /** What a button acts on: the picked pages, or the current one. */

@@ -1,5 +1,6 @@
 import { files, kv } from '../platform/kv'
 import { wordsKey, type Meta } from '../platform/library'
+import { said, seenKey, type Seen } from '../platform/seen'
 
 /** Words on every page of everything, read once and kept in memory while the app is open. */
 const read = new Map<string, { at: number; pages: Said[] }>()
@@ -16,10 +17,16 @@ export async function index(meta: Meta) {
   await kv.set({ [wordsKey(meta.id)]: await pagesText(new Uint8Array(await blob.arrayBuffer())).catch(() => []) })
 }
 
+/** More has been read off this one's pages since. */
+export const reread = (id: string) => { read.delete(id) }
 async function wordsOf(metas: Meta[]) {
   const need = metas.filter(m => (read.get(m.id)?.at ?? -1) < m.updated)
-  const got = await kv.getMany<string[]>(need.map(m => wordsKey(m.id))), own = await kv.getMany<Record<string, string>>(need.map(m => `${wordsKey(m.id)}|notes`))
-  for (const m of need) read.set(m.id, { at: m.updated, pages: [...Object.entries(own[`${wordsKey(m.id)}|notes`] ?? {}).map(([page, text]): Said => ({ page, text, notes: true })), ...(got[wordsKey(m.id)] ?? []).map((text, i): Said => ({ page: String(i + 1), text }))] })
+  const got = await kv.getMany<string[]>(need.map(m => wordsKey(m.id))), own = await kv.getMany<Record<string, string>>(need.map(m => `${wordsKey(m.id)}|notes`)), eyes = await kv.getMany<Seen>(need.map(m => seenKey(m.id)))
+  for (const m of need) {
+    const seen = { ...eyes[seenKey(m.id)] }
+    const printed = (got[wordsKey(m.id)] ?? []).map((text, i): Said => { const page = String(i + 1), l = seen[page]; delete seen[page]; return { page, text: l?.length && said(l).length > text.length ? said(l).replace(/\n/g, ' ') : text } })
+    read.set(m.id, { at: m.updated, pages: [...Object.entries(own[`${wordsKey(m.id)}|notes`] ?? {}).map(([page, text]): Said => ({ page, text, notes: true })), ...printed, ...Object.entries(seen).map(([page, l]): Said => ({ page, text: said(l).replace(/\n/g, ' ') }))] })
+  }
   return read
 }
 

@@ -7,7 +7,7 @@ import { enliven, fold, inRoom, lively, openBook } from './flourish'
 import { I, type Icon } from './icons'
 import { native } from './native'
 import { lampSvg } from './practice'
-import { index, search, type Found } from './search'
+import { index, search, type Found, reread } from './search'
 import { boxFor, coverOf, dateOf, dayId, dayOf, entries, everything, isSafe, newNote, rasa, RASAS, removeAll, safeNotes } from './store'
 import { ask, dress, give, h, $, iconButton, LOOK, menu, pageFor, sure, toast, wear, type Choice, type Look } from './ui'
 import { Vault } from './vault'
@@ -405,6 +405,7 @@ async function settings() {
   view.replaceChildren(h('header', { class: 'head' }, h('h1', {}, 'Settings', h('small', { lang: 'te' }, 'అమరికలు'))),
     group('Look', seg('Day or night', [['auto', 'Match the Mac'], ['light', 'Day'], ['dark', 'Night']], look.night, v => void set({ night: v })), h('div', { class: 'line' }, h('span', {}, 'Drape', h('small', {}, WAYS[look.way].name)), h('div', { class: 'ways' }, ...WAYS.map((w, i) => h('button', { type: 'button', title: w.name, 'aria-label': w.name, 'aria-pressed': i === look.way, style: `background:linear-gradient(135deg, ${w.c[0]} 50%, ${w.c[1]} 50%)`, onclick: () => void set({ way: i }) })))),
       lotus('Small animations', 'A block print when you press, borders that weave themselves', look.lively, v => void set({ lively: v })), lotus('Telugu beside English', 'Names of places in the app, in both', look.telugu, v => void set({ telugu: v }))),
+    native.canRead ? group('Slides that are pictures', lotus('Read the words in them', 'So you can find and copy what they say. The Mac does it by itself, and nothing leaves it.', (await kv.get('eyes')) !== false, v => void kv.set({ eyes: v }))) : '',
     group('Tijori', ...(made ? [
       seg('Lock itself after', [[1, '1 minute'], [5, '5 minutes'], [15, '15 minutes'], [60, '1 hour']], away, v => { away = v; void kv.set({ away }); void go(place, true) }),
       act('Password', 'Your notes stay as they are. Only the lock changes.', 'Change password', async () => { const r = await ask({ title: 'Change password', fields: [{ name: 'old', label: 'Current password', type: 'password' }, { name: 'next', label: 'New password', type: 'password' }, { name: 'again', label: 'New password again', type: 'password' }, { name: 'hint', label: 'New hint, if you want one' }], go: 'Change password' }); if (!r) return; if (r.next.length < 6) return toast('Use at least 6 characters.'); if (r.next !== r.again) return toast('The new passwords don’t match.'); try { await vault.change(r.old, r.next, r.hint.trim() || undefined); toast('Password changed.') } catch (e) { toast((e as Error).message) } }),
@@ -486,6 +487,7 @@ addEventListener('message', e => {
   if (what === 'open') openTab(arg)
   else if (what === 'title' && t) { t.title = (arg as { title: string }).title; if (t === on) loom(false); drawTabs() }
   else if (what === 'changed') void refresh()
+  else if (what === 'read') reread(arg)
   else if (what === 'cloth' && t) { const c = arg as Cover; t.cloth = { border: EDGE_OF[c.cloth], way: c.way }; t.hem = edge(t.cloth.border, WAYS[c.way % WAYS.length].c, 6); if (t === on) { drawTabs(); void weave() } }
   else if (what === 'calendar') void go({ at: 'calendar' }, false, arg)
   else if (what === 'unsaved' && t) { if (arg) unsaved.add(t.id); else unsaved.delete(t.id); native.unsaved(unsaved.size > 0); glow() }
