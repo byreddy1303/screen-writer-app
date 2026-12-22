@@ -2,12 +2,12 @@ import { Editor } from '@tiptap/core'
 import { blocks, type Host } from '../app/blocks'
 import { native } from '../app/native'
 import { h } from '../app/ui'
+import { asUrl, partsOf, worn } from '../app/wear'
 import type { Artist, Doc } from '../pages/document'
 import { files } from '../platform/kv'
 import { ACROSS, pinsOf, type Board, type Pin } from './graph'
 import { NoteSlide, type Hand } from './slide'
 
-const asUrl = (b: Blob) => new Promise<string>(ok => { const r = new FileReader(); r.onload = () => ok(r.result as string); r.readAsDataURL(b) })
 const pause = (ms: number) => new Promise<void>(r => setTimeout(r, ms))
 
 /** What is needed to show a note slide somewhere else: its own page, with nothing on it that is only there to be pressed. */
@@ -20,18 +20,16 @@ interface Copy { html: string; w: number; h: number }
  */
 export class Press implements Artist {
   private sheets: Promise<{ faces: string[]; rest: string }> | null = null
-  private fonts = new Map<string, Promise<string>>()
   private urls = new Map<string, Promise<string | null>>()
   private done = new Map<string, { of: unknown; pins: string; copy: Promise<Copy> }>()
   constructor(private doc: Doc) {}
   private picture = (src: string) => { let u = this.urls.get(src); if (!u) this.urls.set(src, (u = files.get(src).then(b => (b ? URL.createObjectURL(b) : null)).catch(() => null))); return u }
   /** The reader's styles. They are fetched, since this may be asked for from a page that has others. */
   private styles() {
-    return (this.sheets ??= Promise.all(['faces.css', 'sheet.css'].map(f => fetch(f).then(r => r.text()))).then(l => {
-      const all = l.join('\n'), faces = all.match(/@font-face\s*\{[^}]*\}/g) ?? []
+    return (this.sheets ??= partsOf(['faces.css', 'sheet.css']).then(l => {
       // Typefaces have to belong to the page itself before anything laid out in it can use them.
-      if (!document.querySelector('link[href="sheet.css"]')) document.head.append(h('style', {}, faces.join('\n')))
-      return { faces, rest: all.replace(/@font-face\s*\{[^}]*\}/g, '') }
+      if (!document.querySelector('link[href="sheet.css"]')) document.head.append(h('style', {}, l.faces.join('\n')))
+      return l
     }))
   }
 
@@ -82,19 +80,8 @@ export class Press implements Artist {
 
   /* ---------- as a picture ---------- */
 
-  private file(url: string) { let f = this.fonts.get(url); if (!f) this.fonts.set(url, (f = fetch(url).then(r => r.blob()).then(asUrl).catch(() => ''))); return f }
   /** The styles, with only the typefaces that this slide uses, all written out inside. */
-  private async css(html: string): Promise<string> {
-    const { faces, rest } = await this.styles(), telugu = /[\u0c00-\u0c7f]/.test(html), low = html.toLowerCase(), kept: string[] = []
-    for (const f of faces) {
-      const name = f.match(/font-family:\s*["']?([^;"'}]+)/)?.[1].trim() ?? '', te = /U\+0C00/i.test(f), math = /^KaTeX/.test(name)
-      const used = math ? low.includes('class="katex') : name === 'Anek Latin Variable' || (te && telugu && /^(anek|tiro)/i.test(name)) || (name === 'Eczar Variable' && /<h[1-3]|<blockquote/.test(html)) || low.includes(name.toLowerCase())
-      if (!used || (te && !telugu)) continue
-      const url = f.match(/url\(["']?([^)"']+)/)?.[1]
-      if (url) kept.push(f.replace(/src:[^;}]+/, `src:url(${await this.file(url)})`))
-    }
-    return kept.join('') + rest
-  }
+  private async css(html: string): Promise<string> { const { faces, rest } = await this.styles(); return (await worn(faces, html)) + rest }
   async face(key: string, scale: number) { const c = await this.copy(key); return this.picture_(c.html, c.w, c.h, scale) }
   /** Any page written as HTML, drawn as a picture. */
   async picture_(html: string, wide: number, tall: number, scale: number): Promise<OffscreenCanvas | null> {

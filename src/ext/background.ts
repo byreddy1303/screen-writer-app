@@ -1,3 +1,4 @@
+import { filesOf } from '../core/faces'
 import { kv, type KVCall } from '../platform/kv'
 import { ask, type Reply, type State, type ToBackground, type ToPage } from './messages'
 
@@ -196,6 +197,12 @@ async function handle(m: ToBackground, sender: chrome.runtime.MessageSender): Pr
       const q = new URLSearchParams({ download: String(m.id), ...(m.from && { from: m.from }) })
       return void chrome.tabs.create({ url: chrome.runtime.getURL(`sheet.html?${q}`), index: (tab?.index ?? 0) + 1 })
     }
+    case 'face': return Promise.all((filesOf(m.face)?.files ?? []).map(async f => {
+      const b = new Uint8Array(await (await fetch(chrome.runtime.getURL(f))).arrayBuffer())
+      let s = ''
+      for (let i = 0; i < b.length; i += 32768) s += String.fromCharCode(...b.subarray(i, i + 32768))
+      return btoa(s)
+    }))
     case 'text': {
       await composer()
       return download(await ask<string>({ to: 'composer', type: 'blob', text: m.text, mime: m.mime }), m.file)

@@ -32,7 +32,7 @@ const FONTS = {
   kalam: '@fontsource/kalam/files/kalam-latin-400-normal', 'kalam-bold': '@fontsource/kalam/files/kalam-latin-700-normal',
 }
 /** Typefaces to choose from. Their rules are written out from the same list the app shows. */
-const FACES = JSON.parse(await readFile('src/app/faces.json', 'utf8')).filter(f => f.pack)
+const FACES = JSON.parse(await readFile('src/core/faces.json', 'utf8')).filter(f => f.pack)
 const TELUGU = 'U+0951-0952, U+0964-0965, U+0C00-0C7F, U+200C-200D, U+25CC'
 async function faces(out) {
   const css = []

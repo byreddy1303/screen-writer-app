@@ -95,8 +95,8 @@ export type FontKind = 'sans' | 'hand' | 'serif' | 'mono'
  * Typed words. A line starting "- " gets a bullet, "[] " a box to tick and
  * "# " is a heading. With a width, long lines wrap.
  */
-export interface TextItem extends Base { type: 'text'; at: Pt; text: string; size: number; font: FontKind; w?: number; bold?: true }
-export interface Note extends Base { type: 'note'; at: Pt; w: number; text: string }
+export interface TextItem extends Base { type: 'text'; at: Pt; text: string; size: number; font: FontKind; /** One of the typefaces in faces.json, or one of the Mac's own by name. Versions before 2.1 don't know it and use `font`. */ face?: string; w?: number; bold?: true }
+export interface Note extends Base { type: 'note'; at: Pt; w: number; text: string; face?: string }
 export interface Cover extends Base { type: 'cover'; at: Pt; w: number; h: number; open: boolean }
 
 /** A photo or picture. The file itself is kept once, under `src`. */
@@ -124,11 +124,11 @@ export interface Prefs {
   area: { color: string; alpha: number }
   /** Scribbling over ink and holding still rubs it out. */
   scribble: boolean
-  text: { color: string; size: number; font: FontKind; bold: boolean }
+  text: { color: string; size: number; font: FontKind; face?: string; bold: boolean }
   stamp: { what: 'motif' | 'border'; motif: Motif; border: Border; way: number; color: string; size: number }
   /** How many times each stroke is repeated around a centre. 0 for ordinary writing. */
   mirror: 0 | 2 | 4 | 8 | 12
-  note: { color: string }
+  note: { color: string; face?: string }
   eraser: { precise: boolean; size: number }
   inks: string[]
   markerInks: string[]

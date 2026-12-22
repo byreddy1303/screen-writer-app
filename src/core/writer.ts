@@ -2,16 +2,16 @@ import { chooseHome, darkAt, homesOf, makeAnchor, pathTo, scrollerAt, sheetUnder
 import { above, meet, windowOf } from './frames'
 import { InkDoc } from './doc'
 import { innerDoc, setCovered } from './frames'
-import { bounds, dist, inPolygon, layText, overlaps, piece, rub, samples, segDist, textFont, touches, transform, union, LINE, NOTE_FONT, NOTE_PAD } from './geometry'
+import { bounds, dist, inPolygon, layText, overlaps, piece, rub, samples, segDist, noteFont, textFont, touches, transform, union, LINE, NOTE_FONT, NOTE_PAD } from './geometry'
 import { Bars, BLEND, elementFor, Layer, makeHost, STILL, TOP, type Sight, type Tf } from './layers'
 import { shape, type Sample } from './hand'
 import { mostly } from './dark'
-import { atNight, isMarker, isWriting, loadPictures, luminance, paint, paintStroke, strokeShape, washOf } from './paint'
+import { atNight, isMarker, isWriting, loadFace, loadPictures, luminance, paint, paintStroke, strokeShape, washOf } from './paint'
 import { boxOf, dotsOf, endsOf, isFormed, lookUnder, refit, restyled, type Dot } from './fit'
 import { arrow, isScribble, meant, perfect, region, wavy, type Mark } from './recognise'
 import { between, bow, dense, drawn, edges, flat3, gap, isLine, isWave, make, pairs, type Looks, type XY } from './shapes'
-import { DEFAULT_PREFS, FONTS, isPen, mergePrefs } from './types'
-import type { Stamp, Tape, Cover, Anchor, Item, LayerKey, Note, PenKind, PenStyle, Prefs, Pt, Rect, SavedInk, Shape, Stroke, TextItem, Tool } from './types'
+import { DEFAULT_PREFS, isPen, mergePrefs } from './types'
+import type { Stamp, Tape, Cover, Anchor, FontKind, Item, LayerKey, Note, PenKind, PenStyle, Prefs, Pt, Rect, SavedInk, Shape, Stroke, TextItem, Tool } from './types'
 import { tidy } from './tidy'
 import css from './style.css'
 import { Toolbar } from './toolbar'
@@ -334,6 +334,13 @@ export class Writer {
     if (tool === 'note') return note.color
     if (tool === 'stamp') return this.prefs.stamp.color
     return this.style?.color ?? null
+  }
+
+  get kind() { return this.env.kind }
+  /** Another typeface for the words that are picked. */
+  setFace(font: FontKind, face: string | undefined) {
+    const old = this.selected().filter((i): i is TextItem | Note => i.type === 'text' || i.type === 'note')
+    void (face ? loadFace(face) : Promise.resolve(true)).then(() => this.doc.change(old, old.map(i => { const { face: _, ...rest } = i; return { ...rest, ...(i.type === 'text' && { font }), ...(face && { face }) } as Item })))
   }
 
   setColor(color: string) {
@@ -1366,9 +1373,9 @@ export class Writer {
     else {
       const base = { id: '', z: 0, layer: layer.key }
       this.edit(kind === 'text'
-        ? { ...base, type: 'text', color: this.prefs.text.color, at: { x: p.x, y: p.y - this.prefs.text.size * 0.7 }, text: '', size: this.prefs.text.size, font: this.prefs.text.font,
+        ? { ...base, type: 'text', color: this.prefs.text.color, at: { x: p.x, y: p.y - this.prefs.text.size * 0.7 }, text: '', size: this.prefs.text.size, font: this.prefs.text.font, ...(this.prefs.text.face && { face: this.prefs.text.face }),
           ...(this.prefs.text.bold && { bold: true as const }), ...(wide > 60 ? { w: wide } : this.env.kind === 'sheet' && { w: this.lineRoom(at) }) }
-        : { ...base, type: 'note', color: this.prefs.note.color, at: p, w: 210, text: '' })
+        : { ...base, type: 'note', color: this.prefs.note.color, at: p, w: 210, text: '', ...(this.prefs.note.face && { face: this.prefs.note.face }) })
     }
   }
   /** On our own pages, typing runs to the page's right margin and wraps there. */
@@ -1402,7 +1409,7 @@ export class Writer {
       const o = layer.origin(), t = isNew ? { s: 1, dx: 0, dy: 0 } : layer.tf(item), size = item.type === 'text' ? item.size : NOTE_FONT
       Object.assign(el.style, {
         left: `${o.x + item.at.x * t.s + t.dx}px`, top: `${o.y + item.at.y * t.s + t.dy}px`,
-        font: item.type === 'text' ? textFont({ ...item, size: size * t.s }) : `500 ${size * t.s}px ${FONTS.sans}`,
+        font: item.type === 'text' ? textFont({ ...item, size: size * t.s }) : noteFont(item, size * t.s),
         lineHeight: String(LINE), color: item.type === 'text' ? (this.night ? atNight(item) : item).color : luminance(item.color) > 0.45 ? '#17213a' : '#fff',
         background: item.type === 'note' ? item.color : '', width: item.w ? `${item.w * t.s}px` : '',
         padding: item.type === 'note' ? `${NOTE_PAD * t.s}px` : '',

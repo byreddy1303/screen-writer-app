@@ -3,8 +3,9 @@ import { native } from './native'
 import type { Meta } from '../platform/library'
 import { editDiagram } from '../notes/drawing'
 import { askLink, editMath } from './asks'
-import { FACES, faceName, faceOf, usual } from './faces'
+import { FACES, faceName, faceOf, usual } from '../core/faces'
 import { I } from './icons'
+import { lookAt } from './web'
 import { everything, safeNotes } from './store'
 import type { Pick } from './suggest'
 import { h, iconButton, menu, tell, toast, type Choice } from './ui'
@@ -84,9 +85,24 @@ export class Typing {
     if (!e) return
     const { from } = e.state.selection
     e.chain().focus().insertContent([{ type: 'text', text: url, marks: [{ type: 'link', attrs: { href: url } }] }, { type: 'text', text: ' ' }]).run()
+    // On a line of its own, it can be a card with the page's picture instead.
+    const alone = e.state.selection.$from, line = alone.parent.textContent.trim() === url && alone.depth === 1 ? alone.before() : null
+    if (line !== null && !this.o.safe) toast('Pasted as a link.', { label: 'Show it as a card', run: () => { const n = !e.isDestroyed && e.state.doc.nodeAt(line); if (n && n.firstChild?.marks.some(m => m.attrs.href === url)) { e.chain().focus().deleteRange({ from: line, to: line + n.nodeSize }).run(); void this.putCard(url, e) } } })
     const called = this.o.safe ? null : await native.pageTitle(url)
     if (called && !e.isDestroyed && e.state.doc.textBetween(from, Math.min(e.state.doc.content.size, from + url.length)) === url) e.view.dispatch(e.state.tr.insertText(called, from, from + url.length))
   }
+  /** A web address as a card: what the page is called, what it is about, and its picture. */
+  async putCard(url: string, e = this.e) {
+    if (!e) return
+    e.chain().focus().addWebCard({ url }).run()
+    const p = this.o.safe ? null : await lookAt(url).catch(() => null), src = p?.picture ? await this.o.addFile(p.picture) : null
+    if (!p || e.isDestroyed) return
+    e.state.doc.descendants((n, pos) => {
+      if (n.type.name !== 'webCard' || n.attrs.url !== url || n.attrs.title) return true
+      e.view.dispatch(e.state.tr.setNodeMarkup(pos, undefined, { ...n.attrs, title: p.title ?? '', site: p.site ?? '', about: p.about ?? '', src })); return false
+    })
+  }
+  private async askCard() { const url = await askLink(undefined); if (url) await this.putCard(url) }
   async editLink() {
     const e = this.e
     if (!e) return
@@ -122,6 +138,7 @@ export class Typing {
       { label: 'Fold-away section', hint: 'Hides an answer or a long proof', icon: 'fold', words: 'toggle details collapse', run: put(c => c.setDetails()) },
       { label: 'Quote', icon: 'quote', words: 'blockquote', run: put(c => c.toggleBlockquote()) },
       { label: 'Woven border', hint: 'Divides one part from the next', icon: 'border', words: 'divider line rule hr', run: put(c => c.addBorder({ border: 'temple', way: this.o.way() })) },
+      { label: 'Link card', hint: 'A web page or video, with its picture', icon: 'link', words: 'website url youtube bookmark preview embed', run: ask(() => void this.askCard()) },
       { label: 'Link to a note or slide', hint: 'Or type [[', icon: 'notes', words: 'reference page pdf', run: put(c => c.insertContent('[[')) },
       { label: 'Web link', icon: 'link', words: 'url address', run: ask(() => void this.editLink()) },
       { label: 'Today’s date', icon: 'date', words: 'time now', run: put(c => c.insertContent(new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }) + ' ')) },

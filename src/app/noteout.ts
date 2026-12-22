@@ -2,10 +2,12 @@ import { isMarker } from '../core/paint'
 import type { Item } from '../core/types'
 import type { Writer } from '../core/writer'
 import { drawInk } from '../export/compose'
+import { draw } from '../notes/diagram'
+import type { DiagramKind } from '../notes/paste'
 import type { Meta } from '../platform/library'
+import { asUrl, partsOf, worn } from './wear'
 
 interface Out { dom: HTMLElement; title: string; meta: Meta; items: readonly Item[]; writer: Writer; picture(src: string): Promise<Blob | undefined>; /** Shown by the app itself, which has the fonts. */ forPrint: boolean }
-const asUrl = (b: Blob) => new Promise<string>(ok => { const r = new FileReader(); r.onload = () => ok(r.result as string); r.readAsDataURL(b) })
 const esc = (s: string) => s.replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`)
 
 /** The whole note as one page that needs nothing else: pictures, handwriting and all. */
@@ -47,20 +49,33 @@ export async function noteHtml(o: Out): Promise<string> {
     const words = (figs[i]?.querySelector('input') as HTMLInputElement | null)?.value
     if (cap) { if (words) { const c = document.createElement('figcaption'); c.textContent = words; cap.replaceWith(c) } else cap.remove() }
   }
+  // Drawings are made again for white paper, whatever colours the app has on just now.
+  const wants = [...o.dom.querySelectorAll('.diagram')]
+  for (const [i, d] of [...copy.querySelectorAll<HTMLElement>('.diagram')].entries()) {
+    const was = wants[i], say = (k: string) => was.getAttribute(k) ?? '', made = await draw(say('kind') as DiagramKind, say('code'), { night: false, hand: say('hand') === 'true' }).catch(() => null), art = d.querySelector('.art')
+    if (made && art) { d.className = 'diagram'; art.innerHTML = made.svg; (d.querySelector('.frame') as HTMLElement).style.width = `${+say('w') || made.w}px` }
+  }
+  copy.querySelectorAll('[code]').forEach(x => ['code', 'kind', 'w', 'hand'].forEach(k => x.removeAttribute(k)))
+  // Link cards take their pictures with them.
+  const cards = [...o.dom.querySelectorAll('.webcard')]
+  for (const [i, c] of [...copy.querySelectorAll('.webcard')].entries()) {
+    const img = c.querySelector('img'), src = cards[i].querySelector('img')?.src, own = src && (await fetch(src).then(r => r.blob()).then(asUrl).catch(() => ''))
+    if (own) img!.src = own; else { img?.remove(); c.classList.remove('pictured') }
+    ;['url', 'title', 'site', 'about', 'src'].forEach(k => c.removeAttribute(k))
+  }
   // Browsers draw formulas themselves from this form, so the file needs no extra fonts.
   copy.querySelectorAll('.katex').forEach(k => { if (!o.forPrint) k.querySelector('.katex-html')?.remove() })
   copy.querySelectorAll('details, [data-type=details]').forEach(d => d.setAttribute('open', ''))
   copy.querySelectorAll('[contenteditable]').forEach(x => x.removeAttribute('contenteditable'))
   copy.querySelectorAll('.covered, .shown').forEach(x => x.classList.remove('covered', 'shown'))
   // The borders between pages are pictures the live page made for itself, so they go along.
-  const worn = getComputedStyle(document.documentElement), edges = ['--edge-m', '--edge-m-size', '--edge-v', '--edge-v-size', '--bead'].map(v => `${v}:${worn.getPropertyValue(v)}`).join(';')
+  const live = getComputedStyle(document.documentElement), edges = ['--edge-m', '--edge-m-size', '--edge-v', '--edge-v-size', '--bead'].map(v => `${v}:${live.getPropertyValue(v)}`).join(';')
   copy.querySelectorAll('.border').forEach(x => x.classList.remove('fresh'))
-  const css = await fetch('note.css').then(r => r.text())
-  const fonts = o.forPrint ? '' : (await Promise.all([['Anek Latin Variable', 'anek-latin', '100 800'], ['Eczar Variable', 'eczar', '400 800']].map(async ([name, file, weight]) => `@font-face{font-family:"${name}";src:url(${await fetch(`fonts/${file}.woff2`).then(r => r.blob()).then(asUrl)});font-weight:${weight}}`))).join('')
-  const plainCss = css.replace(/@font-face\s*\{[^}]*\}/g, o.forPrint ? '$&' : '')
-  return `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${esc(o.title)}</title>${o.forPrint ? '<base href="app://screen-writer/">' : ''}<style>${fonts}${plainCss}
+  const { faces, rest } = await partsOf(o.forPrint ? ['note.css'] : ['note.css', 'faces.css']), html = copy.outerHTML
+  const fonts = o.forPrint ? faces.join('\n') : await worn(faces, `<h1>${o.title}</h1>${html}`, false)
+  return `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${esc(o.title)}</title>${o.forPrint ? '<base href="app://screen-writer/"><link rel="stylesheet" href="faces.css">' : ''}<style>${fonts}${rest}
 html{${edges}}html,body{background:#fff!important}body{padding:0}#page{box-shadow:none;min-height:0;margin:0 auto}#band{height:16px;background:var(--edge-m) 50% 0/var(--edge-m-size) repeat-x}#band::after{display:none}.held{position:relative}.held+*{margin-top:.75em}.ink{position:absolute;max-width:none!important;margin:0!important}.ink.under{mix-blend-mode:multiply}
 @page{size:A4;margin:13mm 4.6mm 14mm}@media screen{html,body{background:#eef2ee!important}#page{margin:28px auto 60px;padding-bottom:70px}.seam{background:#eef2ee}}
 @media print{#page{padding:0;width:auto;max-width:none;background:none}#head,#text>.tiptap,#after{padding-inline:42px!important}#head{padding-top:26px}.seam{break-before:page;height:16px;margin:0 -42px 26px!important;background:none}.seam::before,.seam span{display:none}.tiptap .hand,.hand{margin-inline:-40px!important;break-inside:avoid}h1,h2,h3{break-after:avoid}figure,pre,table,.katex-display{break-inside:avoid}}</style>
-<body class="out"><main id="page"><div id="band"></div><div id="head"><h1 class="title">${esc(o.title)}</h1></div><div id="text">${copy.outerHTML}</div></main></body></html>`
+<body class="out"><main id="page"><div id="band"></div><div id="head"><h1 class="title">${esc(o.title)}</h1></div><div id="text">${html}</div></main></body></html>`
 }

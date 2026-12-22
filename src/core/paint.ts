@@ -1,7 +1,8 @@
 import { edgeTile, motifPath, paintTile, WAYS, type Motif } from './cloth'
 import { getStroke } from 'perfect-freehand'
 import { outline as inkEdge, trace, type Pencil } from './hand'
-import { LINE, NOTE_FONT, NOTE_PAD, bounds, layText, noteFont, wrap } from './geometry'
+import { drawnIn, filesOf, ownName, TELUGU } from './faces'
+import { LINE, NOTE_FONT, NOTE_PAD, bounds, layText, measureAgain, noteFont, wrap } from './geometry'
 import { turned } from './dark'
 import { insidePath, regionPath, ribbon } from './ribbon'
 import type { Item, PenKind, Shape, Stroke, TextItem } from './types'
@@ -201,8 +202,30 @@ let fetchPicture: (src: string) => Promise<Blob | undefined> = async () => undef
 /** Say where picture files are kept. */
 export const setPictures = (f: typeof fetchPicture) => { fetchPicture = f }
 const pictureOf = (src: string) => pictures.get(src) ?? undefined
-/** Have every picture among these ready to paint. True if any was newly loaded. */
+/** Reads a typeface's files where the page has no rules for them, as on other people's websites. */
+let fetchFace: ((face: string) => Promise<ArrayBuffer[]>) | null = null
+export const setFaces = (f: (face: string) => Promise<ArrayBuffer[]>) => { fetchFace = f }
+const faces = new Map<string, Promise<void>>()
+/** Have a typeface ready to draw with. True if it wasn't before. */
+export async function loadFace(face: string): Promise<boolean> {
+  if (typeof document === 'undefined') return false
+  const had = faces.get(face)
+  if (had) { await had; return false }
+  const get = async () => {
+    const from = filesOf(face)
+    if (fetchFace && from) {
+      for (const [i, bytes] of (await fetchFace(face)).entries()) document.fonts.add(await new FontFace(ownName(face), bytes, { weight: from.weight, ...(i && { unicodeRange: TELUGU }) }).load())
+    } else await document.fonts.load(`20px ${drawnIn(face)}`, 'Aa అ')
+    measureAgain()
+  }
+  const f = get().catch(() => { faces.delete(face) })
+  faces.set(face, f); await f
+  return true
+}
+
+/** Have every picture and typeface these items need ready to draw. True if anything had to be fetched. */
 export async function loadPictures(items: readonly Item[]): Promise<boolean> {
+  const lettering = [...new Set(items.flatMap(i => ((i.type === 'text' || i.type === 'note') && i.face ? [i.face] : [])))], fresh = (await Promise.all(lettering.map(loadFace))).some(Boolean)
   const need = new Set(items.flatMap(i => (i.type === 'image' && !pictures.has(i.src) ? [i.src] : [])))
   await Promise.all([...need].map(async src => {
     pictures.set(src, null)
@@ -210,7 +233,7 @@ export async function loadPictures(items: readonly Item[]): Promise<boolean> {
     if (blob) pictures.set(src, await createImageBitmap(blob).catch(() => null))
     else pictures.delete(src)
   }))
-  return need.size > 0
+  return need.size > 0 || fresh
 }
 const blocks = new Map<Motif, Path2D>()
 const cut = (m: Motif) => { let p = blocks.get(m); if (!p) blocks.set(m, (p = new Path2D(motifPath(m)))); return p }
@@ -325,8 +348,8 @@ export function paint(ctx: Ctx, item: Item, forExport = false) {
       ctx.fillStyle = item.color
       ctx.beginPath(); ctx.roundRect(b.x, b.y, b.w, b.h, [2, 2, 14, 2]); ctx.fill()
       ctx.restore()
-      ctx.font = noteFont; ctx.fillStyle = luminance(item.color) > 0.45 ? '#17213a' : '#ffffff'; ctx.textBaseline = 'middle'
-      wrap(item.text, noteFont, item.w - 2 * NOTE_PAD).forEach((l, i) =>
+      ctx.font = noteFont(item); ctx.fillStyle = luminance(item.color) > 0.45 ? '#17213a' : '#ffffff'; ctx.textBaseline = 'middle'
+      wrap(item.text, noteFont(item), item.w - 2 * NOTE_PAD).forEach((l, i) =>
         ctx.fillText(l, b.x + NOTE_PAD, b.y + NOTE_PAD + (i + 0.5) * NOTE_FONT * LINE))
       return
     }

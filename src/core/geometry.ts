@@ -1,3 +1,4 @@
+import { drawnIn } from './faces'
 import { trace } from './hand'
 import { dense, pairs, within } from './shapes'
 import type { Item, Pt, Rect, Stroke, TextItem } from './types'
@@ -59,11 +60,11 @@ export function wrap(text: string, font: string, width: number): string[] {
   return out
 }
 
-export const textFont = (t: Pick<TextItem, 'size' | 'font'> & { bold?: boolean }) => `${t.bold ? 700 : t.font === 'sans' ? 500 : 400} ${t.size}px ${FONTS[t.font]}`
+export const textFont = (t: Pick<TextItem, 'size' | 'font' | 'face'> & { bold?: boolean }) => `${t.bold ? 700 : t.font === 'sans' && !t.face ? 500 : 400} ${t.size}px ${t.face ? drawnIn(t.face) : FONTS[t.font]}`
 
 /** One laid-out line of a text box. `mark` is drawn in the space before it. */
 export interface TextLine { text: string; x: number; y: number; h: number; font: string; mark?: 'dot' | 'box' | 'done'; row: number }
-const laid = new WeakMap<TextItem, TextLine[]>()
+let laid = new WeakMap<TextItem, TextLine[]>()
 /** Where each line of a text box goes, measured from its top left. */
 export function layText(t: TextItem): TextLine[] {
   const hit = laid.get(t)
@@ -81,9 +82,11 @@ export function layText(t: TextItem): TextLine[] {
   laid.set(t, out)
   return out
 }
-export const noteFont = `500 ${NOTE_FONT}px ${FONTS.sans}`
+export const noteFont = (n: { face?: string }, size = NOTE_FONT) => `${n.face ? 400 : 500} ${size}px ${n.face ? drawnIn(n.face) : FONTS.sans}`
+/** A typeface has only just arrived, so everything measured without it was measured wrong. */
+export function measureAgain() { laid = new WeakMap(); boxes = new WeakMap() }
 
-const boxes = new WeakMap<Item, Rect>()
+let boxes = new WeakMap<Item, Rect>()
 
 /** Bounds in the item's own coordinates, including the width of the line. */
 export function bounds(item: Item): Rect {
@@ -115,7 +118,7 @@ function measure(item: Item): Rect {
       return { ...item.at, w: item.w ?? Math.max(8, ...lines.map(l => l.x + textWidth(l.text, l.font))), h: end.y + end.h }
     }
     case 'note': {
-      const lines = wrap(item.text, noteFont, item.w - 2 * NOTE_PAD)
+      const lines = wrap(item.text, noteFont(item), item.w - 2 * NOTE_PAD)
       return { ...item.at, w: item.w, h: Math.max(64, lines.length * NOTE_FONT * LINE + 2 * NOTE_PAD) }
     }
     case 'cover': case 'image':

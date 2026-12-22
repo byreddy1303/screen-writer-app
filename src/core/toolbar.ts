@@ -1,9 +1,10 @@
 import { ICON, penSvg, SHAPE_ICON } from './art'
 import { BORDERS, edgeTile, motifPath, MOTIFS, tileSvg, WAYS, type Border } from './cloth'
-import { luminance, paint } from './paint'
+import { loadFace, luminance, paint } from './paint'
 import { hasInside, isWave, make, nameOf, SHAPES, type Looks } from './shapes'
 import { isPen, PENS } from './types'
-import type { FontKind, PenKind, Prefs, Rect, Tool } from './types'
+import { drawnIn, FACES } from './faces'
+import { FONTS, type FontKind, type PenKind, type Prefs, type Rect, type Tool } from './types'
 import type { Action, Writer } from './writer'
 
 const NAMES: Record<Tool, [string, string?]> = {
@@ -13,7 +14,7 @@ const NAMES: Record<Tool, [string, string?]> = {
 }
 const FONT_NAMES: [FontKind, string][] = [['sans', 'Plain'], ['hand', 'Handwritten'], ['serif', 'Book'], ['mono', 'Code']]
 
-type Pop = 'pen' | 'area' | 'stamp' | 'shape' | 'eraser' | 'text' | 'color' | 'save' | 'more' | 'keys'
+type Pop = 'pen' | 'area' | 'stamp' | 'shape' | 'eraser' | 'text' | 'note' | 'faces' | 'color' | 'save' | 'more' | 'keys'
 
 const h = <K extends keyof HTMLElementTagNameMap>(tag: K, props: Record<string, unknown> = {}, ...kids: (Node | string)[]) => {
   const el = document.createElement(tag)
@@ -117,7 +118,7 @@ export class Toolbar {
         this.toolButton('area', ICON.area, undefined, 'area'),
         this.toolButton('shape', SHAPE_ICON.arrow, undefined, 'shape'),
         this.toolButton('text', ICON.text, undefined, 'text'),
-        this.toolButton('note', ICON.note),
+        this.toolButton('note', ICON.note, undefined, 'note'),
         this.toolButton('stamp', ICON.stamp, undefined, 'stamp'),
         ...(w.env.picture ? [this.button('picture', 'Add a picture', undefined, ICON.picture, () => w.env.picture!())] : []),
         this.toolButton('cover', ICON.cover)),
@@ -139,11 +140,11 @@ export class Toolbar {
     const { w, acts } = this
     acts.hidden = !at
     if (!at) return
-    const key = `${w.canNeaten}`
+    const words = w.selected().some(i => i.type === 'text' || i.type === 'note'), key = `${w.canNeaten} ${words}`
     if (acts.dataset.key !== key) {
       acts.dataset.key = key
       const act = (label: string, run: () => void) => h('button', { type: 'button', onclick: run, onpointerdown: (e: Event) => e.stopPropagation() }, label)
-      acts.replaceChildren(...(w.canNeaten ? [act('Neaten', () => w.neatenNow())] : []), act('Copy', () => w.duplicateSelection()), act('To front', () => w.restack(true)), act('To back', () => w.restack(false)), act('Delete', () => w.deleteSelection()))
+      acts.replaceChildren(...(w.canNeaten ? [act('Neaten', () => w.neatenNow())] : []), ...(words ? [act('Typeface', () => this.toggle('faces', acts))] : []), act('Copy', () => w.duplicateSelection()), act('To front', () => w.restack(true)), act('To back', () => w.restack(false)), act('Delete', () => w.deleteSelection()))
     }
     const r = acts.getBoundingClientRect(), above = at.y - r.height - 18
     acts.style.left = `${Math.max(8, Math.min(innerWidth - r.width - 8, at.x + at.w / 2 - r.width / 2))}px`
@@ -339,6 +340,20 @@ export class Toolbar {
     this.w.holder.append(this.pop); this.w.ui.host.toggleAttribute('data-popped', true)
     this.fill(); this.placePop()
   }
+  /** Typefaces, each shown as itself once it scrolls into sight. */
+  private faces(face: string | undefined, font: FontKind, set: (font: FontKind, face: string | undefined) => void, note = false) {
+    const list = h('div', { class: 'faces', role: 'group', 'aria-label': 'Lettering' }), see = new IntersectionObserver(es => { for (const e of es) if (e.isIntersecting) { see.unobserve(e.target); const id = (e.target as HTMLElement).dataset.face; if (id) void loadFace(id) } }, { root: list, rootMargin: '80px' })
+    const one = (label: string, css: string, on: boolean, run: () => void, id = '', size = 16) => { const b = h('button', { type: 'button', 'aria-pressed': on, 'data-face': id, style: `font-family:${css.replaceAll('"', "'")};font-size:${size}px`, onclick: () => { run(); list.querySelectorAll('[aria-pressed=true]').forEach(x => x.setAttribute('aria-pressed', 'false')); b.setAttribute('aria-pressed', 'true') } }, label); see.observe(b); return b }
+    for (const [k, name] of note ? FONT_NAMES.slice(0, 1) : FONT_NAMES) list.append(one(name, FONTS[k], !face && font === k, () => set(k, undefined)))
+    let group = ''
+    for (const f of FACES) { if (f.id === 'kalam' || f.id === 'tiro-te') { if (!note) continue } if (f.group !== group) list.append(h('h2', {}, (group = f.group))); list.append(one(f.te ? `${f.name} ${f.te}` : f.name, drawnIn(f.id), face === f.id, () => set(font, f.id), f.id, f.size)) }
+    if (face && !FACES.some(f => f.id === face)) list.prepend(one(face, drawnIn(face), true, () => set(font, face)))
+    // Whatever else is on this Mac, in our own windows, where asking is ours to do.
+    const ask = (globalThis as { queryLocalFonts?: () => Promise<{ family: string }[]> }).queryLocalFonts
+    if (ask && this.w.kind !== 'web') { const more = h('button', { type: 'button', class: 'more', onclick: async () => { const all = [...new Set((await ask().catch(() => [])).map(f => f.family))].filter(n => !n.startsWith('.') && !FACES.some(f => f.name === n)).sort((a, b) => a.localeCompare(b)); more.replaceWith(h('h2', {}, all.length ? 'On this Mac' : 'The Mac didn’t say which others it has.'), ...all.map(n => one(n, drawnIn(n), face === n, () => set(font, n)))) } }, 'More, from this Mac…'); list.append(more) }
+    setTimeout(() => list.querySelector('[aria-pressed=true]')?.scrollIntoView({ block: 'center' }))
+    return list
+  }
   private placePop() { if (this.pop && this.popFrom) this.beside(this.pop, this.popFrom.getBoundingClientRect(), 12) }
 
   private fill() {
@@ -428,11 +443,19 @@ export class Toolbar {
           item(w.slide === null ? 'Clear this page' : 'Clear this slide', undefined, () => { this.closePopover(); w.clear() }))
         break
       case 'text':
-        kids.push(choice('Lettering', FONT_NAMES, p.text.font, v => { p.text.font = v; w.setPrefs({}) }),
+        kids.push(this.faces(p.text.face, p.text.font, (font, face) => { p.text.font = font; p.text.face = face; w.setPrefs({}) }),
           slider('Size', 10, 96, 1, p.text.size, v => w.setSize(v), v => `${v}`),
           toggle('Bold', p.text.bold, v => { p.text.bold = v; w.setPrefs({}) }),
           h('p', {}, 'Start a line with “- ” for a bullet, “[] ” for a box to tick, or “# ” for a heading. Drag to choose how wide lines run.'))
         break
+      case 'note':
+        kids.push(this.faces(p.note.face, 'sans', (_f, face) => { p.note.face = face; w.setPrefs({}) }, true))
+        break
+      case 'faces': {
+        const one = w.selected().find(i => i.type === 'text' || i.type === 'note')
+        if (one) kids.push(this.faces(one.face, one.type === 'text' ? one.font : 'sans', (font, face) => w.setFace(font, face), one.type === 'note'))
+        break
+      }
       case 'stamp': {
         const s = p.stamp, set = (v: Partial<Prefs['stamp']>) => { Object.assign(s, v); w.setPrefs({}); this.fill() }
         kids.push(h('h2', {}, 'Blocks'), h('div', { class: 'blocks', role: 'group', 'aria-label': 'Blocks' }, ...MOTIFS.map(m =>

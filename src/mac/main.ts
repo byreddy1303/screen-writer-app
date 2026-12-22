@@ -250,7 +250,7 @@ function wire() {
   answer('dropKey', async () => { await unlink(keyFile()).catch(() => {}) })
   answer('pageTitle', pageTitle); answer('peek', lookAt); answer('grab', async (url: string) => carry(await grab(url, visit))); answer('printPdf', printPdf); answer('keepCopy', keepCopy)
   const s = session.defaultSession
-  s.setPermissionRequestHandler((_c, what, ok) => ok(['clipboard-read', 'clipboard-sanitized-write', 'fullscreen', 'persistent-storage'].includes(what)))
+  s.setPermissionRequestHandler((_c, what, ok) => ok(['clipboard-read', 'clipboard-sanitized-write', 'fullscreen', 'persistent-storage', 'local-fonts'].includes(what)))
   s.on('will-download', (_e, item) => {
     const dir = app.getPath('downloads'), name = item.getFilename(), dot = name.lastIndexOf('.')
     let p = join(dir, name)

@@ -1,6 +1,7 @@
 import { elementsAt, find, graphicAt, OURS, pathTo } from '../core/anchor'
 import { unpack } from '../core/dark'
 import { innerDoc, rectOf, reportOf, setReport } from '../core/frames'
+import { setFaces } from '../core/paint'
 import type { SavedInk } from '../core/types'
 import { Writer, type Env } from '../core/writer'
 import { kv } from '../platform/kv'
@@ -11,6 +12,8 @@ import { ask, type State, type ToPage } from './messages'
 import { Pager, type Slide } from './pager'
 
 declare global { interface Window { __screenWriter?: Writer } }
+
+setFaces(async face => (await ask<string[]>({ type: 'face', face })).map(s => Uint8Array.from(atob(s), c => c.charCodeAt(0)).buffer))
 
 /* ---------- which page, which lesson ---------- */
 

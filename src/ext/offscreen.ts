@@ -1,3 +1,4 @@
+import { loadPictures } from '../core/paint'
 import { blobOf, drawInk, fitScale, html, judge, picturePdf, stitch, type Shot } from '../export/compose'
 import { asInTab, bring, Doc, isPdf, keepPdf } from '../pages/document'
 import { fileName, loadInk, saveInk } from '../platform/library'
@@ -10,6 +11,7 @@ async function build(shots: Shot[], s: CaptureSpec): Promise<Blob> {
   const scale = fitScale(s.width, s.height, shots[0]?.k ?? s.dpr)
   const base = stitch(shots, s.width, s.height, scale)
   shots.forEach(x => x.image.close())
+  await loadPictures(s.placed.map(p => p.item))
   const placed = judge(s.placed, base, scale)
   if (s.format === 'html') {
     return html([{ base, placed, scale, width: s.width }], s.title, s.url)

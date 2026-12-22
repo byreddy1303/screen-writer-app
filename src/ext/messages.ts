@@ -30,6 +30,8 @@ export type ToBackground =
   | { type: 'savePdf'; url: string; from: string; title: string; within?: string; only: boolean }
   | { type: 'openDownload'; id: number; from: string | null }
   | { type: 'text'; file: string; text: string; mime: string }
+  /** The files of a typeface, as base64: a page's own rules can't then keep them out, and no site can see them. */
+  | { type: 'face'; face: string }
 
 /** Background to page. */
 export type ToPage =

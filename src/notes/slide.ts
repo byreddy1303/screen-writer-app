@@ -89,7 +89,7 @@ export class NoteSlide {
       s.left = `${c.x}px`; s.top = `${c.y}px`; s.width = `${c.w}px`; s.setProperty('--c', hueOf(t, c.id)); s.fontFamily = c.font ?? ''
       const { i, deep } = place.get(c.id) ?? { i: 0, deep: 0 }
       s.order = String(i); s.setProperty('--deep', String(deep))
-      el.classList.toggle('on', on.has(c.id)); el.classList.toggle('one', on.size === 1 && on.has(c.id)); el.classList.toggle('min', !!c.min); el.classList.toggle('done', !!c.done); el.classList.toggle('first', deep === 0)
+      el.classList.toggle('on', on.has(c.id)); el.classList.toggle('lone', on.size === 1 && on.has(c.id)); el.classList.toggle('min', !!c.min); el.classList.toggle('done', !!c.done); el.classList.toggle('first', deep === 0)
       el.dataset.mark = c.mark ?? ''; el.setAttribute('aria-selected', String(on.has(c.id)))
       const tab = el.querySelector<HTMLElement>('.mark')!, pin = el.querySelector<HTMLElement>('.pin')!, fold = el.querySelector<HTMLButtonElement>('.fold')!
       tab.hidden = !mark; if (mark) { tab.textContent = c.done ? `${mark.name}, cleared` : mark.name; tab.style.setProperty('--m', mark.c) }
