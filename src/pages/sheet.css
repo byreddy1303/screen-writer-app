@@ -94,4 +94,4 @@ body:not(.slides) #stage > .sheet:not(:first-child)::after { content: attr(data-
 .does button { background: var(--zari-dim, none) 0 calc(100% + 6px) / 8px 6px repeat-x, var(--page); transition: background-position .22s } .does button:hover { background-position: 0 100%, 0 0 }
 #panel li.now button { outline: 2px solid var(--go); outline-offset: 2px }
 /* The tray's popups open over these buttons, not under them. */
-body:has([data-popped]) #rail { z-index: 8 }
+:root:has(> [data-popped], > body > [data-popped]) :is(#rail, #notebar, #cardbar) { z-index: 8 }

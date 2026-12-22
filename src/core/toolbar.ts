@@ -494,11 +494,16 @@ export class Toolbar {
         break
       }
       case 'keys':
-        kids.push(h('h2', {}, 'While a pen is in hand'), h('dl', {}, ...([
+        {
+        const keys = (l: readonly (readonly [string, string])[]) => h('dl', {}, ...l.flatMap(([k, v]) => [h('dt', {}, h('kbd', {}, k)), h('dd', {}, v)]))
+        // Beside a slide the notes come first, since those are the keys less likely to be known.
+        if (w.kind === 'sheet') kids.push(h('h2', {}, 'Notes, with the pen down'), keys([['B', 'Show or hide them'], ['N', 'New note'], ['S', 'Cut a part out'], ['⇥', 'Add a branch'], ['⇧↵', 'Add the next one'], ['↵', 'Write in it'], ['Space', 'Open it large'], ['M', 'Shrink it'], ['F', 'Fold its branch'], ['J', 'Join it to…'], ['L', 'Arrange them all'], ['1 – 6', 'Mark it']]))
+        kids.push(h('h2', {}, 'While a pen is in hand'), keys([
           ['P', 'Last pen'], ['H', 'Highlighter'], ['A', 'Free-form highlight'], ['E', 'Eraser'], ['S', 'Select'], ['G', 'Shapes'], ['U', 'Wavy underline'], ['T', 'Text'], ['N', 'Sticky note'], ['B', 'Block prints'],
           ['C', 'Cover'], ['L', 'Laser'], ['F', 'Fading ink'], ['O', 'Spotlight'], ['1 – 6', 'Colours'], ['[  ]', 'Thinner, thicker'],
           ['⌘Z', 'Undo'], ['⇧⌘Z', 'Redo'], ['M', 'Smaller tray'], ['Esc', 'Use the page'], ...(w.pager ? [['←  →', 'Turn slides'] as const, ['X', 'Leave slide out'] as const] : []),
-        ] as const).flatMap(([k, v]) => [h('dt', {}, h('kbd', {}, k)), h('dd', {}, v)])))
+        ]))
+        }
     }
     pop.dataset.kind = this.popKind!
     pop.replaceChildren(...kids)
