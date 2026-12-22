@@ -594,6 +594,7 @@ const env: Env = {
   },
   // Ink on a note slide is drawn wherever the note slide is just now: in the pane, or among the pages.
   home: i => { const k = keyOf(i); return k && isNotes(k) ? (paired() ? 'in:#beside' : 'page') : undefined },
+  suits: () => paired(),
   homeAt: (x, y) => (paired() && document.elementFromPoint(x, y)?.closest('#beside') ? beside : null),
   step: d => void step(d),
   skip: () => pages.remove([doc.slideOf(doc.order[now])]),

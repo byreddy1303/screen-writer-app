@@ -218,3 +218,12 @@ test('a note slide can be dragged to another slide among the pages', async () =>
   const now = await order(), count = (l: string[], x: string) => l.filter(y => y === x).length; assert.equal(count(now, 'n3'), count(was, 'n3') + 1); assert.equal(count(now, 'n1'), count(was, 'n1') - 1); assert.equal(now[now.indexOf('3') + 1], 'n3', 'it follows its new slide')
   await p.keyboard.press(`${mac}+z`); await pause(400); assert.deepEqual(await order(), was); await f.getByRole('button', { name: 'Pages', exact: true }).click(); await pause(300)
 })
+
+test('ink that would not show on the other slide changes over by itself', async () => {
+  await f.evaluate(() => (window as any).goto('1')); await pause(400); await p.keyboard.press('Escape'); await p.keyboard.press('p'); await pause(200)
+  const last = () => f.evaluate(() => (window as any).reader.w.doc.items.at(-1).color as string), s = (await f.locator('.sheet[data-sheet="1"]').boundingBox())!, n = (await f.locator('.sheet.noted').first().boundingBox())!
+  const onSlide = () => stroke(p, [[s.x + 80, s.y + s.height * 0.6], [s.x + 150, s.y + s.height * 0.63], [s.x + 220, s.y + s.height * 0.6]]), onWhite = () => stroke(p, [[n.x + 40, n.y + n.height - 40], [n.x + 90, n.y + n.height - 48], [n.x + 140, n.y + n.height - 40]])
+  await f.getByRole('button', { name: /^Colour \d+, #ffffff/ }).click(); await onSlide(); const pale = await last(); assert.equal(pale.toLowerCase(), '#ffffff')
+  await onWhite(); assert.notEqual((await last()).toLowerCase(), '#ffffff', 'white on white would be lost'); assert.ok(await f.getByText(/the pen changed/).isVisible())
+  await onSlide(); assert.equal((await last()).toLowerCase(), '#ffffff', 'and it changes back'); await p.keyboard.press('Escape')
+})

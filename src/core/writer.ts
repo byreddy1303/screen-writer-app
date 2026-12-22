@@ -54,6 +54,8 @@ export interface Env {
   homeAt?(x: number, y: number): Element | null
   /** Another site's frame fills the screen. Have it say when the pointer reaches one of these parts of it. */
   watchFor?(frame: Element, parts: Rect[]): void
+  /** Dark and white pages are open side by side, so ink that wouldn't show on one of them should change as the pen crosses over. */
+  suits?(): boolean
   /** For a typed note: its paper is dark now, so ink meant for white paper is shown pale. */
   night?(): boolean
 }
@@ -806,6 +808,7 @@ export class Writer {
     } else if (this.mirrored && this.onHub(e.clientX, e.clientY)) { this.gesture = { kind: 'hub' }
     } else {
       const layer = this.layerAt(e.clientX, e.clientY), p = this.at(e, layer)
+      if ((isPen(tool) && tool !== 'marker') || tool === 'text' || (tool === 'shape' && this.prefs.shape.pen !== 'marker')) this.suited(e)
       if (isPen(tool) || tool === 'fade') {
         const pen = isPen(tool) ? tool : this.prefs.pen === 'marker' ? 'fountain' : this.prefs.pen
         const live: Live = {
@@ -1224,6 +1227,19 @@ export class Writer {
     this.setTool('select'); this.selection.add(it.id); this.drawLiveSoon(); this.emit()
   }
 
+  /** The colour last written in on each kind of page, and whether changing over has been turned down. */
+  private suit = { dark: '#ffffff', light: '#1d2f8f', said: false, off: false }
+  /** White ink doesn't show on a white slide, nor blue on a black one. With both in sight, the pen takes up the colour it last had on this kind. */
+  private suited(e: PointerEvent) {
+    const now = this.color
+    if (!now || this.suit.off || !this.env.suits?.()) return
+    const dark = this.under(() => darkAt(e.clientX, e.clientY)), light = luminance(now), here = dark ? 'dark' : 'light'
+    if (dark ? light >= 0.22 : light <= 0.72) { this.suit[here] = now; return }
+    this.setColor(this.suit[here])
+    if (this.suit.said) return
+    this.suit.said = true
+    this.toast(`That colour wouldn’t show on a ${dark ? 'black' : 'white'} slide, so the pen changed. It changes back on the other.`, { label: 'Don’t do this', run: () => { this.suit.off = true; this.setColor(now) } }, 7000)
+  }
   private judged = new Set<string>()
   /** Say so when the ink can barely be seen, such as black on a black slide. Once for each colour and slide. */
   private checkContrast(ink: string, e: PointerEvent) {
