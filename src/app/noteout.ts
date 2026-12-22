@@ -12,6 +12,9 @@ const esc = (s: string) => s.replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`)
 export async function noteHtml(o: Out): Promise<string> {
   const copy = o.dom.cloneNode(true) as HTMLElement, w = o.writer
   copy.removeAttribute('contenteditable')
+  // Ticks are kept as state, which copying leaves behind, and hints are for the writer, not the reader.
+  copy.querySelectorAll('input[type=checkbox]').forEach((x, i) => x.toggleAttribute('checked', (o.dom.querySelectorAll('input[type=checkbox]')[i] as HTMLInputElement).checked))
+  copy.querySelectorAll('.is-empty').forEach(x => x.classList.remove('is-empty', 'is-editor-empty'))
   // Ink becomes a picture laid over the block it belongs to, so it stays put however the page is broken up.
   const by = new Map<string, Item[]>()
   for (const i of o.items) { const k = i.anchor?.path.match(/^\[data-id="(.+)"\]$/)?.[1]; if (k) by.set(k, [...(by.get(k) ?? []), i]) }
@@ -49,10 +52,15 @@ export async function noteHtml(o: Out): Promise<string> {
   copy.querySelectorAll('details, [data-type=details]').forEach(d => d.setAttribute('open', ''))
   copy.querySelectorAll('[contenteditable]').forEach(x => x.removeAttribute('contenteditable'))
   copy.querySelectorAll('.covered, .shown').forEach(x => x.classList.remove('covered', 'shown'))
+  // The borders between pages are pictures the live page made for itself, so they go along.
+  const worn = getComputedStyle(document.documentElement), edges = ['--edge-m', '--edge-m-size', '--edge-v', '--edge-v-size', '--bead'].map(v => `${v}:${worn.getPropertyValue(v)}`).join(';')
+  copy.querySelectorAll('.border').forEach(x => x.classList.remove('fresh'))
   const css = await fetch('note.css').then(r => r.text())
   const fonts = o.forPrint ? '' : (await Promise.all([['Anek Latin Variable', 'anek-latin', '100 800'], ['Eczar Variable', 'eczar', '400 800']].map(async ([name, file, weight]) => `@font-face{font-family:"${name}";src:url(${await fetch(`fonts/${file}.woff2`).then(r => r.blob()).then(asUrl)});font-weight:${weight}}`))).join('')
   const plainCss = css.replace(/@font-face\s*\{[^}]*\}/g, o.forPrint ? '$&' : '')
   return `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${esc(o.title)}</title>${o.forPrint ? '<base href="app://screen-writer/">' : ''}<style>${fonts}${plainCss}
-html,body{background:#fff!important}body{padding:0}#page{padding-top:24px;box-shadow:none;min-height:0;margin:0 auto}.held{position:relative}.ink{position:absolute;max-width:none!important;margin:0!important}.ink.under{mix-blend-mode:multiply}@page{margin:16mm 14mm}@media print{#page{padding:0;width:auto;max-width:none}h1,h2,h3{break-after:avoid}figure,pre,table,.katex-display{break-inside:avoid}}</style>
-<body class="out"><main id="page"><div id="head"><h1 class="title">${esc(o.title)}</h1></div><div id="text">${copy.outerHTML}</div></main></body></html>`
+html{${edges}}html,body{background:#fff!important}body{padding:0}#page{box-shadow:none;min-height:0;margin:0 auto}#band{height:16px;background:var(--edge-m) 50% 0/var(--edge-m-size) repeat-x}#band::after{display:none}.held{position:relative}.held+*{margin-top:.75em}.ink{position:absolute;max-width:none!important;margin:0!important}.ink.under{mix-blend-mode:multiply}
+@page{size:A4;margin:13mm 4.6mm 14mm}@media screen{html,body{background:#eef2ee!important}#page{margin:28px auto 60px;padding-bottom:70px}.seam{background:#eef2ee}}
+@media print{#page{padding:0;width:auto;max-width:none;background:none}#head,#text>.tiptap,#after{padding-inline:42px!important}#head{padding-top:26px}.seam{break-before:page;height:16px;margin:0 -42px 26px!important;background:none}.seam::before,.seam span{display:none}.tiptap .hand,.hand{margin-inline:-40px!important;break-inside:avoid}h1,h2,h3{break-after:avoid}figure,pre,table,.katex-display{break-inside:avoid}}</style>
+<body class="out"><main id="page"><div id="band"></div><div id="head"><h1 class="title">${esc(o.title)}</h1></div><div id="text">${copy.outerHTML}</div></main></body></html>`
 }

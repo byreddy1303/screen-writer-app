@@ -1,6 +1,6 @@
 import { WAYS } from '../core/cloth'
 import { setLively } from './flourish'
-import { dressIn } from './woven'
+import { dressIn } from '../core/woven'
 import { kv } from '../platform/kv'
 import { I, type Icon } from './icons'
 

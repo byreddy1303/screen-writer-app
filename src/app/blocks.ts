@@ -34,6 +34,8 @@ export interface Host {
   editMath(latex: string, block: boolean, done: (next: string | null) => void): void
   takePen(): void
   borderMenu(at: HTMLElement, set: (border: Border, way: number) => void): void
+  /** True once the note has finished opening, so that what appears after is new. */
+  settled?(): boolean
 }
 
 /* ---------- words to hide ---------- */
@@ -164,7 +166,7 @@ const Divider = (host: Host) => Node.create({
   addNodeView() {
     return ({ node, editor, getPos, HTMLAttributes }) => {
       let now = node
-      const dom = h('div', { ...HTMLAttributes, class: 'border', contenteditable: 'false', title: 'Click to change the border' })
+      const dom = h('div', { ...HTMLAttributes, class: `border${host.settled?.() ? ' fresh' : ''}`, contenteditable: 'false', title: 'Click to change the border' })
       const wear = () => { dom.innerHTML = borderStrip(BORDERS.some(b => b.id === now.attrs.border) ? now.attrs.border : 'temple', now.attrs.way) }
       dom.addEventListener('click', () => { if (editor.isEditable) host.borderMenu(dom, (border, way) => { const p = getPos(); if (p !== undefined) editor.view.dispatch(editor.state.tr.setNodeMarkup(p, undefined, { ...now.attrs, border, way })) }) })
       wear()

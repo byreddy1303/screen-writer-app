@@ -2,6 +2,10 @@ import { Writer, uid, type Env } from '../core/writer'
 import { luminance } from '../core/paint'
 import type { Icon } from '../app/icons'
 import { dress, h, iconButton, menu, tell, type Choice } from '../app/ui'
+import { drawAcross, enliven, fold, lively, petals, unroll } from '../app/flourish'
+import { coverOf } from '../app/store'
+import { keepTo } from '../core/woven'
+import { EDGE_OF, groundSvg } from '../core/cloth'
 import type { SavedInk } from '../core/types'
 import { blobOf, html, type HtmlPage } from '../export/compose'
 import { inExtension, kv } from '../platform/kv'
@@ -106,7 +110,7 @@ function layPages() {
   doc.order.forEach((k, i) => {
     const el = elOf(k)
     size(doc.page(k))
-    el.setAttribute('aria-label', `Page ${i + 1}`)
+    el.setAttribute('aria-label', `Page ${i + 1}`); el.dataset.n = String(i + 1)
     if (stage.children[i] !== el) stage.insertBefore(el, stage.children[i] ?? null)
     seen.observe(el)
   })
@@ -178,7 +182,7 @@ function mark() {
 
 async function go(i: number) {
   i = Math.max(0, Math.min(doc.order.length - 1, i))
-  const key = doc.order[i], p = doc.page(key)
+  const key = doc.order[i], p = doc.page(key), from = now
   now = i
   if (!slides()) { mark(); elOf(key).scrollIntoView({ block: 'start', behavior: 'instant' }); return }
   const z = custom ? zoom : fitted(p)
@@ -188,6 +192,7 @@ async function go(i: number) {
   await show(p)
   if (doc.order[now] !== key) return
   mark(); scrollTo(0, 0); w?.refresh()
+  if (APP && from !== i) drawAcross(elOf(key), i > from ? 1 : -1)
   for (const near of [now + 1, now - 1]) { const k = doc.order[near]; if (k) { size(doc.page(k)); void show(doc.page(k)) } }
 }
 
@@ -209,7 +214,7 @@ function reorder(next: string[], land?: string) {
   doc.arrange(next)
   now = Math.max(0, next.indexOf(land ?? stay))
   layPages(); keep(); panel.render(); w.refresh()
-  if (slides() || land) void go(now)
+  return slides() || land ? go(now) : Promise.resolve()
 }
 const many = (n: number) => `${n} ${slides() ? 'slide' : 'page'}${n === 1 ? '' : 's'}`
 
@@ -217,19 +222,22 @@ export const pages = {
   order: () => doc.order, now: () => now, page: (k: string) => doc.page(k), go,
   inkFor: (k: string) => doc.inkFor(items(), k),
   gone: () => doc.removed(),
-  remove(keys: string[]) {
-    const out = new Set(keys), was = [...doc.order], left = was.filter(k => !out.has(k)), here = was[now]
+  async remove(keys: string[]) {
+    const out = new Set(keys), was = [...doc.order], left = was.filter(k => !out.has(k)), here = was[now], el = elOf(here)
     if (!left.length) return w.toast('Keep at least one. A PDF can’t be empty.')
-    reorder(left, out.has(here) ? (was.slice(now).find(k => !out.has(k)) ?? left[left.length - 1]) : here)
-    w.toast(`Removed ${many(was.length - left.length)}.`, { label: 'Undo', run: () => reorder(was, here) }, 8000)
+    if (APP && lively() && out.has(here)) await fold(el)
+    void reorder(left, out.has(here) ? (was.slice(now).find(k => !out.has(k)) ?? left[left.length - 1]) : here)
+    // It may be put back, so leave it flat.
+    el.getAnimations().forEach(a => a.cancel())
+    w.toast(`Removed ${many(was.length - left.length)}.`, { label: 'Undo', run: () => void reorder(was, here) }, 8000)
   },
   restore() {
     const back = doc.removed()
-    doc.putBack(back); reorder(doc.order, back[0]); w.toast(`Put back ${many(back.length)}.`)
+    doc.putBack(back); void reorder(doc.order, back[0]); w.toast(`Put back ${many(back.length)}.`)
   },
   move(keys: string[], before: number) {
     const { order } = doc, not = (k: string) => !keys.includes(k)
-    reorder([...order.slice(0, before).filter(not), ...order.filter(k => keys.includes(k)), ...order.slice(before).filter(not)])
+    void reorder([...order.slice(0, before).filter(not), ...order.filter(k => keys.includes(k)), ...order.slice(before).filter(not)])
   },
   insert(after: string, at?: HTMLElement) { addMenu(at ?? $('rail'), after) },
   starred: (k: string) => !!meta.stars?.includes(k),
@@ -238,6 +246,7 @@ export const pages = {
     for (const k of keys) if (all) now.delete(k); else now.add(k)
     meta.stars = now.size ? [...now] : undefined
     keep(); panel.render(); rail()
+    if (APP && !all) { const b = $('rail').querySelector('[aria-label^="Take the star"]')?.getBoundingClientRect(); if (b) petals(b.left + b.width / 2, b.top + b.height / 2, 8, ['#f2c230', '#e9a21b', '#ffd76a']) }
   },
   menu: (k: string, at: HTMLElement | { x: number; y: number }, picked: string[]) => menu(at, pageMenu(k, picked)),
 }
@@ -248,7 +257,7 @@ export const pages = {
 function slip(keys: string[], after: string) {
   if (!keys.length) return
   const i = doc.order.indexOf(after) + 1
-  reorder([...doc.order.slice(0, i), ...keys, ...doc.order.slice(i)], keys[0])
+  void reorder([...doc.order.slice(0, i), ...keys, ...doc.order.slice(i)], keys[0]).then(() => { if (APP) unroll(elOf(keys[0]), 460) })
 }
 async function addPaper(paper: Paper, after: string, a4: boolean) {
   const p = doc.page(after), s = a4 ? { w: 794, h: 1123 } : p.own
@@ -314,7 +323,7 @@ function addMenu(at: HTMLElement | { x: number; y: number }, after: string) {
   const own = doc.page(after).own, wide = own.w > own.h, size = a4 ? { w: 595, h: 842 } : own
   const m = menu(at, [
     { title: `New ${slides() ? 'slide' : 'page'} after this one` },
-    ...(wide || Math.abs(own.h / own.w - 1.414) > 0.05 ? [h('div', { class: 'sizes' }, ...([[false, wide ? 'Same shape as the slides' : 'Same shape'], [true, 'Upright A4']] as const).map(([v, t]) => h('button', { type: 'button', 'aria-pressed': a4 === v, onclick: () => { a4 = v; m.close(); addMenu(at, after) } }, t)))] : []),
+    ...(wide || Math.abs(own.h / own.w - 1.414) > 0.05 ? [h('div', { class: 'sizes' }, ...([[false, slides() ? 'Slide shape' : 'Same shape'], [true, 'Upright A4']] as const).map(([v, t]) => h('button', { type: 'button', 'aria-pressed': a4 === v, onclick: () => { a4 = v; m.close(); addMenu(at, after) } }, t)))] : []),
     papersFor({ w: size.w, h: Math.min(size.h, size.w * 1.1) }, meta.kind === 'book' ? meta.paper : undefined, p => { m.close(); void addPaper(p, after, a4) }), '-',
     { label: 'From another PDF', hint: 'Choose exactly which pages', icon: 'import', run: () => void addFrom(after) }, { label: 'A picture as a page', icon: 'picture', run: () => void addPicturePage(after) }, { label: 'A copy of this one', hint: 'With its ink', icon: 'copy', run: () => void copyPages([after]) },
   ])
@@ -471,6 +480,7 @@ async function main() {
   const page = q.get('page')
   history.replaceState(null, '', `?id=${encodeURIComponent(meta.id)}`)
   tell('title', { id: meta.id, title: meta.title })
+  if (APP) { const c = coverOf(meta); keepTo(EDGE_OF[c.cloth], c.way); document.body.prepend(h('div', { id: 'ground', 'aria-hidden': 'true', html: groundSvg('river') })) }
 
   const title = $<HTMLInputElement>('title')
   title.value = document.title = meta.title; title.hidden = false
@@ -493,6 +503,7 @@ async function main() {
   w.onChange(() => { if (w.doc.unsaved) tell('unsaved', true) })
   Object.assign(window, { goto, flush: () => w.flush(), absorb: async (c: Partial<Meta>) => {
     Object.assign(meta, c)
+    if (APP && c.cover) { keepTo(EDGE_OF[c.cover.cloth], c.cover.way); tell('cloth', c.cover) }
     if (c.title) { $<HTMLInputElement>('title').value = document.title = c.title; tell('title', { id: meta.id, title: c.title }) }
     await putMeta({ ...meta, count: w.doc.size })
   } })
@@ -506,7 +517,7 @@ async function main() {
     if (meta.kind === 'book' && pages.inkFor(doc.order[doc.order.length - 1]).length) {
       const n = doc.originals().length + 1
       doc.bookPage(n)
-      reorder([...doc.order, String(n)])
+      void reorder([...doc.order, String(n)])
     }
     panel.inked()
   })
@@ -553,5 +564,5 @@ async function main() {
   })
 }
 if (!inExtension) document.documentElement.classList.add('mac')
-if (APP) void dress()
+if (APP) { void dress(); enliven() }
 void main()

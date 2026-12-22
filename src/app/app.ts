@@ -1,4 +1,4 @@
-import { CLOTHS, clothTile, coverFor, coverSvg, EDGE_OF, edgeTile, groundSvg, tileSvg, WAYS, type Border, type Cloth, type Ground } from '../core/cloth'
+import { CLOTHS, clothTile, coverFor, coverSvg, EDGE_OF, edgeTile, groundSvg, tileSvg, WAYS, type Border, type Cloth, type Cover, type Ground } from '../core/cloth'
 import { files, kv } from '../platform/kv'
 import { fileName, getMeta, putMeta, restore, type Meta, type Paper } from '../platform/library'
 import { drawPaper, PAGE, PAPERS } from '../pages/paper'
@@ -6,11 +6,12 @@ import { fullCopy, takeIn } from './copies'
 import { enliven, fold, inRoom, lively, openBook } from './flourish'
 import { I, type Icon } from './icons'
 import { native } from './native'
+import { lampSvg } from './practice'
 import { index, search, type Found } from './search'
 import { boxFor, coverOf, dateOf, dayId, dayOf, entries, everything, isSafe, newNote, rasa, RASAS, removeAll, safeNotes } from './store'
 import { ask, dress, give, h, $, iconButton, LOOK, menu, pageFor, sure, toast, wear, type Choice, type Look } from './ui'
 import { Vault } from './vault'
-import { dressIn, edge, ROOMS } from './woven'
+import { dressIn, edge, ROOMS } from '../core/woven'
 
 export const NAME = 'Kalam'
 const vault = new Vault()
@@ -75,8 +76,12 @@ function drawTabs() {
     x.addEventListener('dragover', e => { if (e.dataTransfer?.types.includes('application/x-tab')) e.preventDefault() })
     x.addEventListener('drop', e => { const from = tabs.find(y => y.id === e.dataTransfer!.getData('application/x-tab')); if (!from || from === t) return; e.preventDefault(); e.stopPropagation(); tabs = tabs.filter(y => y !== from); tabs.splice(tabs.indexOf(t) + (e.offsetX > x.offsetWidth / 2 ? 1 : 0), 0, from); drawTabs() })
     return x
-  }), h('div', { class: 'drag' }), iconButton('plus', 'New', e => newMenu(e.currentTarget as HTMLElement), '⌘N'))
+  }), h('div', { class: 'drag' }), ...(on ? [lamp] : []), iconButton('plus', 'New', e => newMenu(e.currentTarget as HTMLElement), '⌘N'))
+  glow()
 }
+/** A lamp that burns full while everything is on the disk, and low while something is still on its way there. */
+const lamp = h('span', { id: 'lamp', class: 'lit', role: 'img', html: lampSvg(23) })
+function glow() { const low = !!on && unsaved.has(on.id), says = low ? 'Saving…' : 'Everything is saved'; lamp.classList.toggle('low', low); lamp.title = says; lamp.setAttribute('aria-label', says) }
 
 /* ---------- the side ---------- */
 
@@ -102,12 +107,14 @@ function drawSide() {
     h('div', { class: 'foot' }, moonToday, h('button', { type: 'button', class: 'go', title: 'Write on top of any app  ⌃⌥W', onclick: () => native.overlay(), html: `${I.screen}<span>Write on screen</span>` }), item('gear', 'Settings', { at: 'settings' }, '⌘,', 'అమరికలు')))
 }
 /** Tonight's Moon and today's Telugu date, always in sight. */
-const moonToday = h('button', { type: 'button', class: 'go tonight', title: 'Open the calendar at today', onclick: () => void go({ at: 'calendar' }, false, true) })
+const moonToday = h('button', { type: 'button', class: 'go tonight', title: 'Open the calendar at today', onclick: () => void go({ at: 'calendar' }, false, dayOf()) })
 async function drawMoon() {
-  const [{ dateIn, facts, loadKept, placeNow }, { dayAt, dayOf: skyDay, lead }, { moonSvg }] = await Promise.all([import('../calendar/page'), import('../calendar/sky'), import('../calendar/moon')])
+  const [{ dateIn, loadKept, placeNow }, { dayAt, dayOf: skyDay, lead }, { moonSvg }, { occasions }] = await Promise.all([import('../calendar/page'), import('../calendar/sky'), import('../calendar/moon'), import('../calendar/festivals')])
   await loadKept()
-  const now = Date.now(), d = skyDay(dayAt(now), placeNow()), t = dateIn(d)
-  moonToday.innerHTML = `${moonSvg(lead(now), 26)}<span><b lang="te">${t.te}</b><small>${t.en}, ${facts(d).day.en}</small></span>`
+  const now = Date.now(), today = dayAt(now), d = skyDay(today, placeNow()), t = dateIn(d), feast = occasions(+today.slice(0, 4), placeNow()).find(f => f.day === today && f.what.rank === 1 && f.what.kind !== 'civil')
+  moonToday.innerHTML = `${moonSvg(lead(now), 26)}<span><b lang="te">${feast?.what.te ?? t.te}</b><small>${feast ? `${feast.what.en} today` : t.en}</small></span>`
+  // On a great day the doorway is hung with mango leaves.
+  $('thoranam').hidden = !feast
 }
 async function newShelf() {
   const r = await ask({ title: 'New shelf', text: 'A shelf holds everything on one subject.', fields: [{ name: 'name', label: 'Name', place: 'Digital Logic' }], go: 'Make shelf' }), n = r?.name.trim()
@@ -297,24 +304,27 @@ function welcome() {
 
 let month = new Date(new Date().getFullYear(), new Date().getMonth(), 1)
 async function journal() {
-  const list = await entries(), by = new Map(list.map(m => [m.day!, m])), today = dayOf(), y = month.getFullYear()
+  const [{ loadKept, monthsIn, placeNow }, { occasions }] = await Promise.all([import('../calendar/page'), import('../calendar/festivals')])
+  await loadKept()
+  const list = await entries(), by = new Map(list.map(m => [m.day!, m])), today = dayOf(), y = month.getFullYear(), feasts = new Map(occasions(y, placeNow()).filter(f => f.what.rank === 1).reverse().map(f => [f.day, f.what]))
   const move = (n: number) => { month = new Date(y, month.getMonth() + n, 1); void go(place, true) }
-  const cal = h('div', { class: 'cal' }), first = (month.getDay() + 6) % 7, days = new Date(y, month.getMonth() + 1, 0).getDate()
-  cal.append(...['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(d => h('span', { class: 'dow' }, d)))
+  const cal = h('div', { class: 'cal' }), first = month.getDay(), days = new Date(y, month.getMonth() + 1, 0).getDate()
+  cal.append(...['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((d, i) => h('span', { class: `dow${i ? '' : ' sun'}` }, d)))
   for (let i = 0; i < first; i++) cal.append(h('span'))
   for (let d = 1; d <= days; d++) {
-    const day = dayOf(new Date(y, month.getMonth(), d)), m = by.get(day), r = rasa(m?.rasa)
-    cal.append(h('button', { type: 'button', class: `day${m ? ' has' : ''}${day === today ? ' today' : ''}`, disabled: day > today, style: r ? `--c:${r.c}` : undefined, title: m ? `${r ? `${r.name}. ` : ''}${m.peek?.slice(0, 90) ?? ''}` : undefined, 'aria-label': `${dateOf(day).toLocaleDateString('en-IN', { day: 'numeric', month: 'long' })}${m ? ', written' : ''}`, onclick: () => openTab(pageFor(dayId(day))) }, String(d)))
+    const day = dayOf(new Date(y, month.getMonth(), d)), m = by.get(day), r = rasa(m?.rasa), feast = feasts.get(day)
+    cal.append(h('button', { type: 'button', class: `day${m ? ' has' : ''}${day === today ? ' today' : ''}${feast ? ' fete' : ''}`, disabled: day > today, style: r ? `--c:${r.c}` : undefined, title: [feast && `${feast.te}, ${feast.en}.`, r && `${r.name}.`, m?.peek?.slice(0, 90)].filter(Boolean).join(' ') || undefined, 'aria-label': `${dateOf(day).toLocaleDateString('en-IN', { day: 'numeric', month: 'long' })}${m ? ', written' : ''}`, onclick: () => openTab(pageFor(dayId(day))) }, String(d)))
   }
   const recent = [...list].sort((a, b) => b.day!.localeCompare(a.day!)).slice(0, 12)
   let run = 0
   for (const d = new Date(); ; d.setDate(d.getDate() - 1)) { const k = dayOf(d); if (by.has(k)) run++; else if (k !== today) break }
   view.replaceChildren(h('header', { class: 'head' }, h('h1', {}, 'Journal', h('small', { lang: 'te' }, 'దినచర్య')), h('span', { class: 'fill' }), run > 1 ? h('p', { class: 'run' }, `${run} days in a row`) : null, h('button', { type: 'button', class: 'act', onclick: () => openTab(pageFor(dayId(today))) }, by.has(today) ? 'Carry on with today' : 'Write today')),
     garland(y, by, today),
-    h('div', { class: 'two' }, h('section', {}, h('div', { class: 'month' }, h('h2', {}, month.toLocaleDateString('en-IN', { month: 'long' }), ' ', String(y)), iconButton('back', 'Previous month', () => move(-1)), iconButton('forth', 'Next month', () => move(1))), cal,
+    h('div', { class: 'two' }, h('section', {}, h('div', { class: 'month' }, h('h2', {}, month.toLocaleDateString('en-IN', { month: 'long' }), ' ', String(y), h('small', { lang: 'te' }, monthsIn(dayOf(month), days).map(m => `${m.extra ? 'అధిక ' : ''}${m.name.te}`).join(', '))), iconButton('back', 'Previous month', () => move(-1)), iconButton('forth', 'Next month', () => move(1))), cal,
       h('div', { class: 'key' }, ...RASAS.map(r => h('span', { title: r.means, style: `--c:${r.c}` }, h('i'), r.name)))),
       h('section', { class: 'days' }, ...(recent.length ? recent.map(m => h('button', { type: 'button', class: 'entry', style: `--c:${rasa(m.rasa)?.c ?? 'transparent'}`, onclick: () => openTab(pageFor(m.id)) }, h('b', {}, dateOf(m.day!).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' })), h('p', {}, m.peek ?? (m.count ? 'Written by hand' : rasa(m.rasa)?.means ?? '')))) : [h('p', { class: 'none' }, 'Your days will be listed here. Write a line today, and choose the feeling it had.')]))))
 }
+let strung: Set<string> | null = null
 /** The year as a garland: a marigold for each day written, a bud for each that wasn't. */
 function garland(y: number, by: Map<string, Meta>, today: string) {
   const W = 1000, n = new Date(y, 1, 29).getMonth() === 1 ? 366 : 365, swags = 6, out: string[] = []
@@ -329,22 +339,28 @@ function garland(y: number, by: Map<string, Meta>, today: string) {
   for (let s = 0; s <= swags; s++) { const x = 14 + (s / swags) * (W - 28); out.push(`<path d="M${x} 14c-5 7-5 17 0 26c5-9 5-19 0-26z" fill="#2f7d43"/><path d="M${x} 16v20" stroke="#fff" stroke-width=".6" opacity=".5"/>`) }
   const el = h('div', { class: 'garland', role: 'img', 'aria-label': `${[...by.keys()].filter(k => k.startsWith(String(y))).length} days written in ${y}`, html: `<svg viewBox="0 0 ${W} 104">${out.join('')}</svg>` })
   el.addEventListener('click', e => { const g = (e.target as Element).closest<SVGElement>('[data-day]'); if (g) openTab(pageFor(dayId(g.dataset.day!))) })
+  // The garland is strung once; after that, only a day just written opens.
+  if (lively()) {
+    if (!strung) el.animate([{ clipPath: 'inset(-20px 100% -20px 0)' }, { clipPath: 'inset(-20px 0 -20px 0)' }], { duration: 1000, easing: 'cubic-bezier(.3,.5,.2,1)' })
+    else for (const g of el.querySelectorAll<SVGElement>('[data-day]')) if (!strung.has(g.dataset.day!)) { g.style.transformBox = 'fill-box'; g.style.transformOrigin = 'center'; g.animate([{ transform: 'scale(0) rotate(-90deg)' }, { transform: 'scale(2.6) rotate(20deg)', offset: 0.55 }, { transform: 'none' }], { duration: 1100, delay: 250, easing: 'cubic-bezier(.2,.7,.2,1)', fill: 'backwards' }) }
+  }
+  strung = new Set([...(strung ?? []), ...by.keys()])
   return el
 }
 
 /* ---------- tijori ---------- */
 
-const door = `<svg viewBox="0 0 260 280" class="door" aria-hidden="true"><defs><linearGradient id="iron" x2="0" y2="1"><stop stop-color="#3c4a63"/><stop offset="1" stop-color="#232c40"/></linearGradient><radialGradient id="brass"><stop stop-color="#ffe9ae"/><stop offset=".55" stop-color="#d9a441"/><stop offset="1" stop-color="#93641b"/></radialGradient></defs><rect x="26" y="254" width="34" height="18" rx="3" fill="#1b2233"/><rect x="200" y="254" width="34" height="18" rx="3" fill="#1b2233"/><rect x="8" y="8" width="244" height="250" rx="9" fill="#1b2233"/><rect x="18" y="18" width="224" height="230" rx="5" fill="url(#iron)"/><rect x="30" y="30" width="200" height="206" rx="3" fill="none" stroke="#d9a441" stroke-width="2.5"/>${[[24, 24], [236, 24], [24, 242], [236, 242], [130, 24], [130, 242], [24, 133], [236, 133]].map(([x, y]) => `<circle cx="${x}" cy="${y}" r="3.6" fill="url(#brass)"/>`).join('')}<g class="wheel"><circle cx="130" cy="140" r="43" fill="none" stroke="url(#brass)" stroke-width="7"/>${Array.from({ length: 8 }, (_, i) => { const a = (i / 8) * 6.283, x = Math.cos(a), y = Math.sin(a); return `<path d="M${130 + x * 12} ${140 + y * 12}L${130 + x * 58} ${140 + y * 58}" stroke="#d9a441" stroke-width="5" stroke-linecap="round"/><circle cx="${130 + x * 59}" cy="${140 + y * 59}" r="6.5" fill="url(#brass)"/>` }).join('')}<circle cx="130" cy="140" r="17" fill="url(#brass)"/></g><path d="M100 58c10-15 50-15 60 0c-8 13-52 13-60 0z" fill="none" stroke="#d9a441" stroke-width="2.2"/><path d="M130 47v22M116 51c-1 6-1 9 0 14M144 51c1 6 1 9 0 14" stroke="#d9a441" stroke-width="1.6"/></svg>`
+const door = `<svg viewBox="0 0 260 280" class="door" aria-hidden="true"><defs><linearGradient id="iron" x2="0" y2="1"><stop stop-color="#3c4a63"/><stop offset="1" stop-color="#232c40"/></linearGradient><radialGradient id="brass"><stop stop-color="#ffe9ae"/><stop offset=".55" stop-color="#d9a441"/><stop offset="1" stop-color="#93641b"/></radialGradient><radialGradient id="glow"><stop stop-color="#ffb94a" stop-opacity=".75"/><stop offset="1" stop-color="#ffb94a" stop-opacity="0"/></radialGradient></defs><rect x="26" y="254" width="34" height="18" rx="3" fill="#1b2233"/><rect x="200" y="254" width="34" height="18" rx="3" fill="#1b2233"/><rect x="8" y="8" width="244" height="250" rx="9" fill="#1b2233"/><rect x="18" y="18" width="224" height="230" rx="5" fill="#2a1420"/><ellipse cx="130" cy="120" rx="104" ry="100" fill="url(#glow)"/><path d="M26 128h208M26 214h208" stroke="#8a5a2b" stroke-width="7"/>${[[52, '#b0135a', 52], [68, '#22306b', 60], [84, '#2f7d43', 46], [180, '#c2580e', 56], [196, '#6b3590', 48]].map(([x, c, t]) => `<rect x="${x}" y="${210 - +t}" width="14" height="${t}" rx="1.5" fill="${c}"/><path d="M${x} ${216 - +t}h14" stroke="#ffd98a" stroke-width="2"/>`).join('')}<path d="M112 206c5 3 11 4 18 4s13-1 18-4c-1 8-9 12-18 12s-17-4-18-12z" fill="#d9a441" transform="translate(0 -6)"/><path d="M130 172c6 8 7.500 12 7.500 16a7.500 7.500 0 0 1-15 0c0-4 1.500-8 7.500-16z" fill="#ffd27a" transform="translate(0 6)"/><g class="leafdoor"><rect x="18" y="18" width="224" height="230" rx="5" fill="url(#iron)"/><rect x="30" y="30" width="200" height="206" rx="3" fill="none" stroke="#d9a441" stroke-width="2.5"/>${[[24, 24], [236, 24], [24, 242], [236, 242], [130, 24], [130, 242], [24, 133], [236, 133]].map(([x, y]) => `<circle cx="${x}" cy="${y}" r="3.6" fill="url(#brass)"/>`).join('')}<g class="wheel"><circle cx="130" cy="140" r="43" fill="none" stroke="url(#brass)" stroke-width="7"/>${Array.from({ length: 8 }, (_, i) => { const a = (i / 8) * 6.283, x = Math.cos(a), y = Math.sin(a); return `<path d="M${130 + x * 12} ${140 + y * 12}L${130 + x * 58} ${140 + y * 58}" stroke="#d9a441" stroke-width="5" stroke-linecap="round"/><circle cx="${130 + x * 59}" cy="${140 + y * 59}" r="6.5" fill="url(#brass)"/>` }).join('')}<circle cx="130" cy="140" r="17" fill="url(#brass)"/></g><path d="M100 58c10-15 50-15 60 0c-8 13-52 13-60 0z" fill="none" stroke="#d9a441" stroke-width="2.2"/><path d="M130 47v22M116 51c-1 6-1 9 0 14M144 51c1 6 1 9 0 14" stroke="#d9a441" stroke-width="1.6"/></g></svg>`
 async function tijori() {
   if (vault.open) {
     const list = await safeNotes()
-    view.replaceChildren(h('header', { class: 'head' }, h('h1', {}, 'Tijori'), h('span', { class: 'fill' }), h('button', { type: 'button', class: 'plain', onclick: () => void lock() }, 'Lock'), h('button', { type: 'button', class: 'act', onclick: () => void addSafe() }, 'New private note')),
+    view.replaceChildren(h('header', { class: 'head' }, h('h1', {}, 'Tijori', h('small', { lang: 'te' }, 'తిజోరీ')), h('span', { class: 'fill' }), h('button', { type: 'button', class: 'plain', onclick: () => void lock() }, 'Lock'), h('button', { type: 'button', class: 'act', onclick: () => void addSafe() }, 'New private note')),
       ...(list.length ? [h('div', { class: 'grid' }, ...list.map(card))] : [h('p', { class: 'none' }, 'Nothing here yet. What you write in Tijori is encrypted, and never shows up in search.')]))
     return
   }
   const made = await vault.made(), touch = made && (await vault.touch()), hint = await vault.hint(), bad = h('p', { class: 'bad', role: 'alert' })
   const pass = h('input', { type: 'password', name: 'password', autocomplete: made ? 'current-password' : 'new-password', 'aria-label': made ? 'Password' : undefined, placeholder: made ? 'Password' : '' })
-  const busy = async (f: () => Promise<void>) => { bad.textContent = ''; view.classList.add('busy'); try { await f(); view.querySelector('.door')?.classList.add('opening'); await new Promise(r => setTimeout(r, 420)); await go({ at: 'tijori' }) } catch (e) { bad.textContent = (e as Error).message; pass.select() } finally { view.classList.remove('busy') } }
+  const busy = async (f: () => Promise<void>) => { bad.textContent = ''; view.classList.add('busy'); try { await f(); view.querySelector('.door')?.classList.add('opening'); if (lively()) await new Promise(r => setTimeout(r, 900)); await go({ at: 'tijori' }) } catch (e) { bad.textContent = (e as Error).message; pass.select() } finally { view.classList.remove('busy') } }
   const useTouch = () => void busy(() => vault.unlockTouch())
   if (made) {
     const form = h('form', {}, h('h1', {}, 'Tijori is locked'), h('div', { class: 'enter' }, pass, h('button', { class: 'act' }, 'Open')), touch ? h('button', { type: 'button', class: 'plain touch', onclick: useTouch, html: `${I.finger}<span>Use Touch ID</span>` }) : null, hint ? h('p', { class: 'says' }, `Hint: ${hint}`) : null, bad)
@@ -401,21 +417,21 @@ async function settings() {
 
 /* ---------- moving about ---------- */
 
-async function go(to: Place, keep = false, now = false) {
+async function go(to: Place, keep = false, day?: string) {
   const moved = to.at !== place.at
   place = to; inRoom(to.at)
   if (!keep) { picked.clear(); if (on) show(null) }
   if (to.at !== 'library') query = ''
   const y = view.scrollTop
-  await { library: () => library(keep), calendar: () => almanac(now), journal, tijori, guide: culture, settings }[to.at]()
+  await { library: () => library(keep), calendar: () => almanac(day), journal, tijori, guide: culture, settings }[to.at]()
   if (moved || !$('ground').firstChild) { $('ground').innerHTML = groundSvg(GROUNDS[to.at]); void weave() }
   if (keep) view.scrollTop = y; else view.scrollTop = 0
   drawSide(); shield()
 }
 const GROUNDS: Record<Room, Ground> = { library: 'vine', calendar: 'muggu', journal: 'bathukamma', tijori: 'thread', guide: 'vine', settings: 'river' }
-async function almanac(now: boolean) {
+async function almanac(day?: string) {
   const { calendar } = await import('../calendar/page')
-  await calendar({ view, openDay: d => void openTab(pageFor(dayId(d))), written: async () => new Set((await entries()).map(m => m.day!)), async keep(bytes, title) { const { keepPdf } = await import('../pages/document'), m = await keepPdf(bytes, title, { cover: { cloth: 'gadwal', way: 2 } }); void openTab(pageFor(m.id)) } }, now ? { tab: 'month', day: dayOf() } : undefined)
+  await calendar({ view, openDay: d => void openTab(pageFor(dayId(d))), written: async () => new Set((await entries()).map(m => m.day!)), async keep(bytes, title) { const { keepPdf } = await import('../pages/document'), m = await keepPdf(bytes, title, { cover: { cloth: 'gadwal', way: 2 } }); void openTab(pageFor(m.id)) } }, day ? { tab: 'month', day } : undefined)
 }
 async function culture() {
   const { guide } = await import('../guide/page')
@@ -464,7 +480,9 @@ addEventListener('message', e => {
   if (what === 'open') openTab(arg)
   else if (what === 'title' && t) { t.title = (arg as { title: string }).title; if (t === on) loom(false); drawTabs() }
   else if (what === 'changed') void refresh()
-  else if (what === 'unsaved' && t) { if (arg) unsaved.add(t.id); else unsaved.delete(t.id); native.unsaved(unsaved.size > 0) }
+  else if (what === 'cloth' && t) { const c = arg as Cover; t.cloth = { border: EDGE_OF[c.cloth], way: c.way }; t.hem = edge(t.cloth.border, WAYS[c.way % WAYS.length].c, 6); if (t === on) { drawTabs(); void weave() } }
+  else if (what === 'calendar') void go({ at: 'calendar' }, false, arg)
+  else if (what === 'unsaved' && t) { if (arg) unsaved.add(t.id); else unsaved.delete(t.id); native.unsaved(unsaved.size > 0); glow() }
   else if (what === 'gone' && t) void closeTab(t, true).then(refresh)
   else if (what === 'home') void go(place.at === 'library' ? place : { at: 'library' })
   else if (what === 'lock') void lock()

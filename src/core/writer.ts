@@ -12,6 +12,7 @@ import type { Stamp, Tape, Cover, Anchor, Item, LayerKey, Note, PenKind, PenStyl
 import { tidy } from './tidy'
 import css from './style.css'
 import { Toolbar } from './toolbar'
+import { dressIn } from './woven'
 
 export type Mode = 'draw' | 'browse'
 export interface Action { id: string; label: string; hint?: string | ((w: Writer) => string); when?(w: Writer): boolean }
@@ -111,6 +112,9 @@ export class Writer {
     this.surface.className = 'surface'
     // Inside our own app the tray wears the app's colours.
     if (document.documentElement.dataset.look) this.ui.host.dataset.look = document.documentElement.dataset.look
+    // Its woven edges are inherited from the app, or carried along into other people's pages.
+    else dressIn({}, this.ui.host)
+    this.ui.host.dataset.woven = ''
     this.ui.root.append(this.surface)
     this.bar = new Toolbar(this)
     this.doc.here = i => this.visible(i)

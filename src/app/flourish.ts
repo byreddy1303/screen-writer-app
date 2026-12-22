@@ -1,5 +1,5 @@
 import { diamondOf, loops, motifPath, petalPath, ringPath, type Motif } from '../core/cloth'
-import { PRINTS } from './woven'
+import { PRINTS } from '../core/woven'
 
 /**
  * Small movements that answer something you did, each taken from a craft:
@@ -67,6 +67,20 @@ export function openBook(front: Element, to: DOMRect) {
   play(cover, [{ transform: 'rotateY(0)' }, { transform: 'rotateY(0)', offset: 0.3 }, { transform: 'rotateY(-104deg)' }], 520, 'cubic-bezier(.5,0,.3,1)')
   void play(box, [{ transform: 'none', opacity: 1 }, { transform: `translate(${x - r.left}px, ${y - r.top}px) scale(${k})`, opacity: 1, offset: 0.7 }, { transform: `translate(${x - r.left}px, ${y - r.top}px) scale(${k * 1.04})`, opacity: 0 }], 620, 'cubic-bezier(.4,0,.2,1)').finished.then(() => box.remove())
 }
+let drew = 0
+/** The next slide drawn across like a length of cloth, woven edge first. Turning quickly through many skips it. */
+export function drawAcross(el: HTMLElement, way: 1 | -1) {
+  const t = performance.now(), quick = t - drew < 420
+  drew = t
+  if (!lively() || quick) return
+  const r = el.getBoundingClientRect(), strip = document.createElement('div'), o = { duration: 250, easing: 'cubic-bezier(.3,.6,.2,1)' }
+  strip.style.cssText = `position:fixed;left:${r.left}px;top:${r.top}px;width:10px;height:${r.height}px;background:var(--edge-v) 0 0 / var(--edge-v-size) repeat-y;box-shadow:0 0 14px var(--shade)`
+  layer().append(strip)
+  el.animate([{ clipPath: way > 0 ? 'inset(0 0 0 100%)' : 'inset(0 100% 0 0)' }, { clipPath: 'inset(0)' }], o)
+  document.querySelectorAll('[data-screen-writer]').forEach(x => x.animate([{ opacity: 0 }, { opacity: 0, offset: 0.4 }, {}], o))
+  const at = (x: number) => ({ transform: `translateX(${x}px)` })
+  void strip.animate(way > 0 ? [at(r.width - 10), at(0)] : [at(0), at(r.width - 10)], { ...o, fill: 'both' }).finished.then(() => strip.remove())
+}
 /** Something being taken away: it folds up like cloth. */
 export function fold(el: Element): Promise<unknown> {
   if (!lively()) return Promise.resolve()
@@ -75,14 +89,15 @@ export function fold(el: Element): Promise<unknown> {
 /** Something new: it unrolls from its top edge. */
 export const unroll = (el: Element, ms = 260) => { if (lively()) play(el, [{ clipPath: 'inset(0 -20px 100% -20px)', opacity: 0.4 }, { clipPath: 'inset(0 -20px -30px -20px)', opacity: 1 }], ms) }
 
-const WIDE = '.act, .plain, .go, .menu button, .kinds button, .start, .tab, .chip, .hit, .entry', SMALL = '.ic, .day, .ways button, .dots button'
+const WIDE = '.act, .plain, .go, .menu button, .kinds button, .start, .tab, .chip, .hit, .entry, .item, .seg button, .does button', SMALL = '.ic, .day, .ways button, .dots button, .b, .ink'
 let room = 'library'
 export const inRoom = (r: string) => { room = r }
 /** Listen for presses anywhere on this page. */
 export function enliven() {
   addEventListener('pointerdown', e => {
     if (!lively() || e.button) return
-    const t = e.target as HTMLElement, wide = t.closest?.<HTMLElement>(WIDE), small = t.closest?.<HTMLElement>(SMALL), el = small ?? wide
+    // The pen tray keeps its parts to itself, so ask for what was really pressed.
+    const t = e.composedPath()[0] as HTMLElement, wide = t.closest?.<HTMLElement>(WIDE), small = t.closest?.<HTMLElement>(SMALL), el = small ?? wide
     if (!el || (el as HTMLButtonElement).disabled || el.closest('.danger')) return
     if (small) open(small); else print(wide!, e.clientX, e.clientY, (el.dataset.print as Motif) ?? PRINTS[room] ?? 'lotus')
   }, { capture: true, passive: true })

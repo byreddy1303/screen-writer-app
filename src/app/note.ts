@@ -1,6 +1,7 @@
 import { Editor, type JSONContent, type Range } from '@tiptap/core'
+import type { Node as Doc } from '@tiptap/pm/model'
 import katex from 'katex'
-import { BORDERS, CLOTHS, clothTile, tileSvg, WAYS, type Border } from '../core/cloth'
+import { BORDERS, CLOTHS, clothTile, EDGE_OF, groundSvg, tileSvg, WAYS, type Border } from '../core/cloth'
 import { setPictures } from '../core/paint'
 import type { Item } from '../core/types'
 import { Writer, type Env } from '../core/writer'
@@ -8,12 +9,15 @@ import { kv } from '../platform/kv'
 import { fileName, loadPrefs, savePrefs, watchPrefs, type Meta } from '../platform/library'
 import { blocks, borderStrip, coverAll, freshId, type Host } from './blocks'
 import { Find, findBar } from './find'
+import { enliven, inRoom, lively, petals } from './flourish'
 import { I } from './icons'
 import { native } from './native'
 import { noteHtml } from './noteout'
+import { Seams, TALL } from './seams'
 import { boxFor, coverOf, dateOf, dayId, dayOf, entries, entry, everything, isSafe, plain, rasa, RASAS, removeAll, safeNotes, type Body, type Box } from './store'
 import { suggest, type Pick } from './suggest'
 import { ask, dress, give, h, $, iconButton, menu, open, pageFor, sure, tell, toast, type Choice } from './ui'
+import { keepTo } from '../core/woven'
 
 const id = new URLSearchParams(location.search).get('id') ?? '', safe = isSafe(id)
 const box: Box = boxFor(id)
@@ -120,6 +124,7 @@ async function editMath(latex: string, block: boolean, done: (next: string | nul
 const addMath = (block: boolean) => void editMath('', block, next => { if (next) { if (block) e.chain().focus().insertBlockMath({ latex: next }).run(); else e.chain().focus().insertInlineMath({ latex: next }).run() } })
 
 const host: Host = {
+  settled: () => settled,
   picture: pictureUrl, openDoc: (to, page) => open(pageFor(to, page)), editMath: (l, b, d) => void editMath(l, b, d), takePen: () => pen(true),
   borderMenu(at, set) {
     let now: Border = 'temple', way = 0
@@ -176,7 +181,8 @@ function pen(on: boolean) {
   if (on === penning()) return
   document.body.classList.toggle('penning', on)
   $('float').hidden = $('context').hidden = true
-  if (on) { (document.activeElement as HTMLElement | null)?.blur(); w.showBar(true); w.setMode('draw') } else { w.setMode('browse'); w.showBar(false) }
+  // The bar above the page has to stay within reach while the pen is out.
+  if (on) { (document.activeElement as HTMLElement | null)?.blur(); w.inset($('top').offsetHeight, 0); w.showBar(true); w.setMode('draw') } else { w.setMode('browse'); w.showBar(false) }
   bar()
 }
 const blockAt = (i: Item) => { const k = i.anchor?.path.match(/^\[data-id="(.+)"\]$/)?.[1]; return k ? document.querySelector<HTMLElement>(`[data-id="${k}"]`) : null }
@@ -361,10 +367,24 @@ function more(at: HTMLElement) {
   ])
 }
 
+/** The last box of a checklist has just been ticked: let a few petals fall. */
+function finished(was: Doc, now: Doc) {
+  if (was.content.size !== now.content.size || was.eq(now)) return
+  now.descendants((n, pos) => {
+    if (n.type.name !== 'taskList') return true
+    const old = was.nodeAt(pos), all = (l: Doc | null) => { let yes = !!l?.childCount && l.childCount > 1; l?.forEach(c => { if (!c.attrs.checked) yes = false }); return yes }
+    if (!all(n) || all(old)) return true
+    const r = (e.view.nodeDOM(pos) as HTMLElement | null)?.getBoundingClientRect()
+    if (r) petals(r.left + 10, r.bottom - 10)
+    return false
+  })
+}
+
 /* ---------- the head of the page ---------- */
 
 function dressBand() {
   const c = coverOf(meta), t = clothTile(c.cloth), way = WAYS[c.way % WAYS.length].c
+  keepTo(EDGE_OF[c.cloth], c.way); tell('cloth', { cloth: c.cloth, way: c.way })
   $('band').innerHTML = `<svg width="100%" height="100%" aria-hidden="true"><defs><pattern id="cloth" width="${t.w}" height="${t.h}" patternUnits="userSpaceOnUse" patternTransform="scale(.62)">${tileSvg(t, way)}</pattern></defs><rect width="100%" height="100%" fill="${way[0]}"/><rect width="100%" height="100%" fill="url(#cloth)"/></svg>`
 }
 export function clothMenu(at: HTMLElement, m: Meta, done: () => void) {
@@ -402,18 +422,32 @@ async function journalHead() {
   const day = meta.day!, d = dateOf(day), step = (n: number) => { const x = dateOf(day); x.setDate(x.getDate() + n); open(pageFor(dayId(dayOf(x)))) }
   title.hidden = true
   const next = iconButton('forth', 'Next day', () => step(1)); next.disabled = day >= dayOf()
-  const saka = new Intl.DateTimeFormat('en-IN-u-ca-indian', { day: 'numeric', month: 'long', year: 'numeric' }).format(d)
+  const [{ dateIn, loadKept, placeNow }, sky, { occasions }, { moonSvg }] = await Promise.all([import('../calendar/page'), import('../calendar/sky'), import('../calendar/festivals'), import('../calendar/moon')])
+  await loadKept()
+  const sd = sky.dayOf(day, placeNow()), td = dateIn(sd), feasts = occasions(+day.slice(0, 4), placeNow()).filter(f => f.day === day && f.what.rank < 3)
+  const wash = h('div', { id: 'wash', 'aria-hidden': 'true', hidden: true }); $('band').after(wash)
+  /** The colour spreads from the button that was pressed. */
+  const dye = (from?: HTMLElement) => {
+    const r = rasa(meta.rasa); wash.hidden = !r
+    if (!r) return
+    wash.style.setProperty('--c', r.c)
+    if (!from || !lively()) return
+    const a = from.getBoundingClientRect(), b = wash.getBoundingClientRect(), at = `${a.left + 14 - b.left}px ${a.top + 14 - b.top}px`
+    wash.animate([{ clipPath: `circle(0 at ${at})` }, { clipPath: `circle(900px at ${at})` }], { duration: 1100, easing: 'cubic-bezier(.2,.6,.3,1)' })
+  }
   const feel = h('div', { class: 'rasas', role: 'radiogroup', 'aria-label': 'The feeling of the day' })
   const draw = () => {
-    feel.replaceChildren(...RASAS.map(r => h('button', { type: 'button', role: 'radio', 'aria-checked': meta.rasa === r.id, style: `--c:${r.c}`, title: r.means, onclick: () => { meta.rasa = meta.rasa === r.id ? undefined : r.id; dirty = true; void save(); draw() } }, h('i'), r.name)))
+    feel.replaceChildren(...RASAS.map(r => h('button', { type: 'button', role: 'radio', 'aria-checked': meta.rasa === r.id, style: `--c:${r.c}`, title: r.means, onclick: (x: Event) => { meta.rasa = meta.rasa === r.id ? undefined : r.id; dirty = true; void save(); dye(x.currentTarget as HTMLElement); draw() } }, h('i'), r.name)))
     feel.dataset.any = String(!!meta.rasa)
   }
   const says = h('p', { class: 'means' }), tellMeans = (r2?: string) => { const r = rasa(r2 ?? meta.rasa); says.textContent = r ? `${r.name}: ${r.means.toLowerCase()}` : 'How did today feel?' }
   feel.addEventListener('pointerover', x => { const b = (x.target as HTMLElement).closest('button'); if (b) tellMeans(RASAS[[...feel.children].indexOf(b)].id) })
   feel.addEventListener('pointerleave', () => tellMeans()); feel.addEventListener('click', () => tellMeans())
-  draw(); tellMeans()
+  draw(); tellMeans(); dye()
   $('when').hidden = false
-  $('when').replaceChildren(h('div', { class: 'date' }, iconButton('back', 'Previous day', () => step(-1)), h('h1', {}, d.toLocaleDateString('en-IN', { weekday: 'long' }), h('span', {}, d.toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' }))), next), h('p', { class: 'saka' }, saka), feel, says)
+  $('when').replaceChildren(h('div', { class: 'date' }, iconButton('back', 'Previous day', () => step(-1)), h('h1', {}, d.toLocaleDateString('en-IN', { weekday: 'long' }), h('span', {}, d.toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' }))), next),
+    h('button', { type: 'button', class: 'tdate', title: 'Open this day in the calendar', onclick: () => tell('calendar', day) }, h('span', { html: moonSvg(sky.lead(sd.rise), 22) }), h('b', { lang: 'te' }, td.te), h('span', {}, td.en)),
+    ...(feasts.length ? [h('div', { class: 'fetes' }, ...feasts.map(f => h('p', {}, h('b', { lang: 'te' }, f.what.te), f.what.en)))] : []), feel, says)
   const same = (await entries()).filter(m => m.day !== day && m.day!.slice(5) === day.slice(5) && m.peek).sort((a, b) => b.day!.localeCompare(a.day!))
   if (same.length) $('after').prepend(h('section', {}, h('h2', {}, 'On this day'), ...same.map(m => h('button', { type: 'button', class: 'back', style: `--c:${rasa(m.rasa)?.c ?? 'var(--rule)'}`, onclick: () => open(pageFor(m.id)) }, h('b', {}, m.day!.slice(0, 4)), m.peek!.split('\n')[0]))))
 }
@@ -427,11 +461,12 @@ async function mentions() {
 /* ---------- start ---------- */
 
 const grow = () => { title.style.height = 'auto'; title.style.height = `${title.scrollHeight}px` }
-const count = () => { const n = e.state.doc.textContent.trim() ? plain(e.getJSON()).split(/\s+/).filter(Boolean).length : 0; $('count').textContent = n ? `${n.toLocaleString('en-IN')} word${n === 1 ? '' : 's'}` : '' }
-let finder: { open(): void }
+let sheets = 1
+const count = () => { const n = e.state.doc.textContent.trim() ? plain(e.getJSON()).split(/\s+/).filter(Boolean).length : 0; $('count').textContent = `${n ? `${n.toLocaleString('en-IN')} word${n === 1 ? '' : 's'}` : ''}${sheets > 1 ? `, ${sheets} pages` : ''}` }
+let finder: { open(): void }, settled = false
 
 async function main() {
-  void dress()
+  void dress(); enliven(); inRoom(id.startsWith('day:') ? 'journal' : safe ? 'tijori' : 'library')
   const day = id.match(/^day:(\d{4}-\d\d-\d\d)$/)?.[1], had = await box.meta().catch(() => undefined)
   stored = !!had
   if (!had && !day) { document.body.replaceChildren(h('p', { class: 'lost' }, safe ? 'Unlock Tijori to read this note.' : 'This note was deleted.')); return }
@@ -443,7 +478,12 @@ async function main() {
   const asks = PROMPTS[Math.floor(dateOf(meta.day ?? dayOf()).getTime() / 864e5) % PROMPTS.length]
   e = new Editor({
     element: $('text'), content: start, autofocus: !had?.peek && !meta.day && meta.title ? 'end' : false,
-    extensions: [...blocks(host, n => (n.type.name === 'heading' ? 'Heading' : n.type.name === 'detailsSummary' ? 'What it’s about' : meta.day && !e?.state.doc.textContent ? asks : 'Write, or press / to insert')), Find, suggest('insert', '/', findInsert), suggest('docs', '[[', findDocs, { spaces: true, empty: 'No note or PDF by that name.' })],
+    extensions: [...blocks(host, n => (n.type.name === 'heading' ? 'Heading' : n.type.name === 'detailsSummary' ? 'What it’s about' : meta.day && !e?.state.doc.textContent ? asks : 'Write, or press / to insert')), Find, suggest('insert', '/', findInsert), suggest('docs', '[[', findDocs, { spaces: true, empty: 'No note or PDF by that name.' }),
+      Seams.configure({ first: () => $('head').offsetHeight, laid(n, used) {
+        $('page').style.setProperty('--rest', n > 1 ? `${Math.max(90, TALL - used + 60)}px` : '90px')
+        if (n !== sheets) { sheets = n; count() }
+        requestAnimationFrame(() => w?.relayout())
+      } })],
     editorProps: {
       attributes: { 'aria-label': 'Note', spellcheck: 'true' },
       handlePaste: (_v, ev) => {
@@ -466,11 +506,12 @@ async function main() {
       },
     },
     onUpdate: () => { void remember(); touch(); count(); requestAnimationFrame(() => w?.relayout()) },
-    onTransaction: () => { if (e) { bar(); around() } }, onBlur: () => setTimeout(() => { if (!e.isFocused) $('float').hidden = true }, 150),
+    onTransaction: ({ transaction: t }) => { if (e) { bar(); around(); if (t.docChanged) finished(t.before, t.doc) } }, onBlur: () => setTimeout(() => { if (!e.isFocused) $('float').hidden = true }, 150),
   })
-  buildTop(); buildFloat(); finder = findBar(e)
+  buildTop(); buildFloat(); finder = findBar(e); setTimeout(() => (settled = true), 1200)
   w = new Writer(env); await w.start(); w.inset(0, 0); w.showBar(false)
   w.onChange(() => { if (penning()) makeRoom() })
+  document.body.prepend(h('div', { id: 'ground', 'aria-hidden': 'true', html: groundSvg(meta.day ? 'bathukamma' : safe ? 'thread' : 'vine') }))
   dressBand(); $('band').onclick = () => clothMenu($('band'), meta, () => { dressBand(); dirty = true; void save() })
   if (meta.day) await journalHead(); else under()
   void mentions()
@@ -478,7 +519,7 @@ async function main() {
   title.addEventListener('keydown', k => { if (k.key === 'Enter' || (k.key === 'ArrowDown' && title.selectionStart === title.value.length)) { k.preventDefault(); e.commands.setTextSelection(1); e.view.focus() } })
   grow(); count(); bar(); tell('title', { id, title: name() })
   if (!meta.title && !meta.day && !meta.peek) title.focus()
-  addEventListener('resize', grow); void document.fonts.ready.then(() => { grow(); w.relayout() })
+  addEventListener('resize', () => { grow(); w.inset($('top').offsetHeight, 0) }); void document.fonts.ready.then(() => { grow(); w.relayout() })
   $('page').addEventListener('click', c => { if (c.target === $('page') && !testing()) e.commands.focus('end') })
   addEventListener('scroll', () => { if (!$('float').hidden) around(); document.body.classList.toggle('scrolled', scrollY > 120) }, { passive: true })
   addEventListener('keydown', k => {

@@ -171,3 +171,21 @@ dt kbd { margin: 0; background: var(--well); display: inline-block; min-width: 2
 .acts[hidden] { display: none }
 .acts button { padding: 5px 10px; border-radius: 7px; font-weight: 600; white-space: nowrap }
 .acts button:hover { background: var(--well) }
+
+/* Woven edges. The pictures come from woven.ts, on the page or on this tray itself; without them the tray stays plain. */
+:host([data-woven]) .bar[data-edge=bottom] { padding-bottom: 15px; border-radius: 14px 14px 5px 5px; background: var(--edge-s) 50% 100% / var(--edge-s-size) repeat-x, var(--tray) }
+:host([data-woven]) .bar[data-edge=top] { padding-top: 15px; border-radius: 5px 5px 14px 14px; background: var(--edge-s) 50% 0 / var(--edge-s-size) repeat-x, var(--tray) }
+:host([data-woven]) .bar[data-edge=left] { padding-left: 15px; border-radius: 5px 14px 14px 5px; background: var(--edge-v) 0 50% / var(--edge-v-size) repeat-y, var(--tray) }
+:host([data-woven]) .bar[data-edge=right] { padding-right: 15px; border-radius: 14px 5px 5px 14px; background: var(--edge-v) 100% 50% / var(--edge-v-size) repeat-y, var(--tray) }
+:host([data-woven]) :is(.pop, .pop.dark) { padding-top: 21px; border-radius: 5px 5px 14px 14px; background: var(--edge-s) 0 0 / var(--edge-s-size) repeat-x, var(--lift) }
+:host([data-look]) .pop.dark { --lift: #1d2135 }
+:host([data-woven]) .toast { padding-left: 25px; border-radius: 5px 11px 11px 5px; background: var(--edge-v) 0 0 / var(--edge-v-size) repeat-y, #17213a } :host([data-look]) .toast { background: var(--edge-v) 0 0 / var(--edge-v-size) repeat-y, #1b2142 }
+:host([data-woven]) .acts { padding-left: 15px; border-radius: 5px 11px 11px 5px; background: var(--edge-v) 0 0 / var(--edge-v-size) repeat-y, var(--tray) }
+:host([data-woven]) .seg button[aria-pressed=true] { background: var(--zari-go) 0 calc(100% + 1.5px) / 8px 6px repeat-x, var(--lift); padding-bottom: 7px; padding-top: 3px }
+:host([data-woven]) .switch i { width: 40px; height: 23px; border-radius: 12px; background: var(--rule) } :host([data-woven]) .switch[aria-checked=true] i { background: var(--key) }
+:host([data-woven]) .switch i::after { left: 3px; top: 3px; width: 17px; height: 17px; border-radius: 0; background: var(--dim); scale: .74; transition: transform .24s cubic-bezier(.3, .8, .3, 1), scale .24s; -webkit-mask: var(--lotus-shape) center / 100% no-repeat; mask: var(--lotus-shape) center / 100% no-repeat }
+:host([data-woven]) .switch[aria-checked=true] i::after { transform: translateX(17px); scale: 1.14; background: #ffe3a3 }
+:host([data-woven]) input[type=range]::-webkit-slider-thumb { width: 20px; height: 20px; margin-top: -8px; background: var(--bead) center / contain no-repeat; box-shadow: none; transition: rotate .2s } :host([data-woven]) input[type=range]:active::-webkit-slider-thumb { rotate: 24deg }
+:host([data-woven]) .pop hr { border: 0; height: 5px; background: radial-gradient(circle, var(--rule) 1.5px, transparent 1.7px) 50% 50% / 9px 5px repeat-x }
+:host([data-woven]:not(.still)) .pop { animation: unroll .2s cubic-bezier(.2, .7, .2, 1) } @keyframes unroll { from { clip-path: inset(0 -60px calc(100% - 10px) -60px) } to { clip-path: inset(0 -60px -80px -60px) } }
+@media (prefers-reduced-motion: reduce) { :host .pop { animation: none !important } }

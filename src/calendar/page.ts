@@ -74,7 +74,7 @@ function draw() {
 
 const daysIn = (y: number, m: number) => new Date(Date.UTC(y, m, 0)).getUTCDate()
 /** The Telugu months a stretch of days runs through, with the day each begins. */
-function monthsIn(first: string, count: number) {
+export function monthsIn(first: string, count: number) {
   const out: { name: Name; from: string; extra: boolean }[] = []
   for (let i = 0; i < count; i++) { const d = dayOf(plus(first, i), placeNow()), last = out[out.length - 1]; if (!last || last.name !== MONTHS[d.month.n] || last.extra !== d.month.extra) out.push({ name: MONTHS[d.month.n], from: d.day, extra: d.month.extra }) }
   return out
@@ -92,7 +92,7 @@ function monthView() {
     const day = plus(first, i), d = dayOf(day, p), all = by.get(day) ?? [], great = all.some(f => f.what.rank === 1 && f.what.kind !== 'civil')
     const cell = h('button', { type: 'button', class: `cell${weekday(day) ? '' : ' sun'}${great ? ' great' : ''}${day === today() ? ' today' : ''}${day === picked ? ' picked' : ''}${wrote.has(day) ? ' wrote' : ''}`, 'data-day': day, 'aria-pressed': day === picked, 'aria-label': `${long(day)}. ${dateIn(d).en}${all.length ? `. ${all.map(f => f.what.en).join(', ')}` : ''}`, onclick: () => pick(day), ondblclick: () => host.openDay(day) },
       h('span', { class: 'num' }, String(i + 1)), h('span', { class: 'phase', html: moonSvg(lead(d.rise), 17) }), say(tithi(d.tithis[0].n), 'span', 't'), say(STARS[d.stars[0].n], 'span', 's'),
-      ...all.slice(0, 2).map(f => say({ te: f.what.te, en: f.what.en }, 'span', `f r${f.what.rank}`)), all.length > 2 ? h('span', { class: 'more' }, `and ${all.length - 2} more`) : null)
+      ...all.slice(0, 2).map(f => say({ te: f.what.te, en: f.what.en }, 'span', `f r${f.what.rank}${all.length === 1 ? ' alone' : ''}`)), all.length > 2 ? h('span', { class: 'more' }, `and ${all.length - 2} more`) : null)
     grid.append(cell)
   }
   grid.addEventListener('keydown', e => { const go = ({ ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 } as Record<string, number>)[e.key]; if (!go) return; e.preventDefault(); const to = plus(picked, go); if (+to.slice(5, 7) !== month || +to.slice(0, 4) !== year) { year = +to.slice(0, 4); month = +to.slice(5, 7); picked = to; redraw() } else pick(to); host.view.querySelector<HTMLElement>('.cell.picked')?.focus() })
@@ -126,7 +126,7 @@ function leaf(day: string): Node[] {
     h('button', { type: 'button', class: 'act', 'data-print': 'marigold', onclick: () => host.openDay(day), disabled: day > today() }, day > today() ? 'The journal opens on the day' : wrote.has(day) ? 'Read this day in the journal' : 'Write this day in the journal'),
   ]
 }
-const festival = (x: Found) => { const note = x.what.note?.[x.day.slice(0, 4)]; return h('article', { class: `feast r${x.what.rank}` }, h('h3', {}, h('span', { lang: 'te' }, x.what.te), h('small', {}, x.what.en)), h('p', {}, x.what.about), x.why || note ? h('details', {}, h('summary', {}, 'Why this day?'), x.why ? h('p', {}, x.why) : null, note ? h('p', { class: 'note' }, note) : null) : null) }
+const festival = (x: Found) => { const note = x.what.note?.[x.day.slice(0, 4)]; return h('article', { class: `feast r${x.what.rank}` }, h('h3', {}, h('span', { lang: 'te' }, x.what.te), h('small', {}, x.what.en)), h('p', {}, x.what.about), x.why || note ? h('details', {}, h('summary', {}, 'Why this day?'), x.why ? h('p', {}, x.why) : null, note ? h('p', { class: 'differs' }, note) : null) : null) }
 
 /* ---------- festivals ---------- */
 
@@ -140,7 +140,7 @@ function festivals() {
     const d = dayOf(f.day, p), m = `${d.month.extra ? 'x' : ''}${d.month.n}|${d.year}`
     if (m !== last) { last = m; const name = MONTHS[d.month.n]; box.append(h('h2', {}, h('span', { lang: 'te' }, `${d.month.extra ? 'అధిక ' : ''}${name.te}`), h('small', {}, `${d.month.extra ? 'Adhika ' : ''}${name.en}, from ${long(dayAt(d.month.from + DAY / 2), { day: 'numeric', month: 'short' })} to ${long(dayAt(d.month.to), { day: 'numeric', month: 'short' })}`))) }
     const note = f.what.note?.[String(year)]
-    box.append(h('button', { type: 'button', class: `fest r${f.what.rank}${f.day < t ? ' gone' : ''}`, onclick: () => { picked = f.day; month = +f.day.slice(5, 7); tab = 'month'; draw(); host.view.scrollTop = 0 } }, h('span', { class: 'on' }, h('b', {}, String(+f.day.slice(8))), long(f.day, { month: 'short' }), h('small', {}, long(f.day, { weekday: 'short' }))), h('span', { class: 'what' }, h('strong', { lang: 'te' }, f.what.te), h('span', {}, f.what.en), h('p', {}, f.what.about), note ? h('p', { class: 'note' }, note) : null), h('span', { class: 'away' }, away(f.day))))
+    box.append(h('button', { type: 'button', class: `fest r${f.what.rank}${f.day < t ? ' gone' : ''}`, onclick: () => { picked = f.day; month = +f.day.slice(5, 7); tab = 'month'; draw(); host.view.scrollTop = 0 } }, h('span', { class: 'on' }, h('b', {}, String(+f.day.slice(8))), long(f.day, { month: 'short' }), h('small', {}, long(f.day, { weekday: 'short' }))), h('span', { class: 'what' }, h('strong', { lang: 'te' }, f.what.te), h('span', {}, f.what.en), h('p', {}, f.what.about), note ? h('p', { class: 'differs' }, note) : null), h('span', { class: 'away' }, away(f.day))))
   }
   const years = h('div', { class: 'kinds', role: 'group', 'aria-label': 'Year' }, ...[...new Set([2026, 2027, year])].sort().map(y => h('button', { type: 'button', 'aria-pressed': y === year, onclick: () => { year = y; redraw() } }, String(y))))
   const which = h('div', { class: 'kinds', role: 'group', 'aria-label': 'Show' }, ...([['great', 'Great festivals'], ['all', 'Everything'], ['fasts', 'Fasts and vows'], ['folk', 'Folk festivals']] as const).map(([k, l]) => h('button', { type: 'button', 'aria-pressed': show === k, onclick: () => { show = k; redraw() } }, l)))

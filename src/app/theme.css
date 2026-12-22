@@ -11,3 +11,5 @@
   --wall: #161a2c; --wall2: #1f2439; --paper: #1d2135; --ink: #ece9e2; --dim: #a3a9c0; --rule: #333a55; --go: #f0609b; --go-ink: #22081a; --soft: #3a2036; --hover: rgb(236 233 226 / .08); --shade: rgb(0 0 0 / .5);
   color-scheme: dark;
 }
+/* The Moon, and the red of Sundays and holidays. */
+:root { --lit: #f6e7b4; --unlit: #313a5c; --limb: #8b8566; --red: #b3261e } .night { --lit: #f5e5ae; --unlit: #0d1122; --limb: #6d7391; --red: #ff8f86 }
