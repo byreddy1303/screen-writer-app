@@ -89,7 +89,7 @@ export async function fold(el: Element): Promise<() => void> {
   return () => a.cancel()
 }
 /** Something new: it unrolls from its top edge. */
-export const unroll = (el: Element, ms = 260) => { if (lively()) play(el, [{ clipPath: 'inset(0 -20px 100% -20px)', opacity: 0.4 }, { clipPath: 'inset(0 -20px -30px -20px)', opacity: 1 }], ms) }
+export const unroll = (el: Element, ms = 260) => { if (lively()) el.animate([{ clipPath: 'inset(-60px -20px 100% -20px)', opacity: 0.4 }, { clipPath: 'inset(-60px -20px -60px -20px)', opacity: 1 }], { duration: ms, easing: 'cubic-bezier(.2,.7,.2,1)' }) }
 
 const WIDE = '.act, .plain, .go, .menu button, .kinds button, .start, .tab, .chip, .hit, .entry, .item, .seg button, .does button', SMALL = '.ic, .day, .ways button, .dots button, .b, .ink'
 let room = 'library'
