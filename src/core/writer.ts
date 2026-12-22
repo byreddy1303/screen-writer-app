@@ -1,12 +1,13 @@
-import { darkAt, makeAnchor, pathTo, scrollerAt, spaceAt } from './anchor'
+import { chooseHome, darkAt, homesOf, makeAnchor, pathTo, scrollerAt, thingOf, viewOf } from './anchor'
+import { above, meet, windowOf } from './frames'
 import { InkDoc } from './doc'
 import { innerDoc } from './frames'
 import { bounds, dist, inPolygon, rub, samples, textFont, touches, transform, union, LINE, NOTE_FONT, NOTE_PAD } from './geometry'
-import { Layer, makeHost, scrollerFor, TOP } from './layers'
+import { Bars, elementFor, Layer, makeHost, TOP } from './layers'
 import { DARK_MARKER, luminance, paint, paintStroke, strokePath } from './paint'
 import { recognise } from './recognise'
 import { DEFAULT_PREFS, FONTS, isPen, mergePrefs } from './types'
-import type { Anchor, Item, LayerKey, Note, PenKind, PenStyle, Prefs, Pt, Rect, SavedInk, Shape, Stroke, TextItem, Tool } from './types'
+import type { Cover, Anchor, Item, LayerKey, Note, PenKind, PenStyle, Prefs, Pt, Rect, SavedInk, Shape, Stroke, TextItem, Tool } from './types'
 import css from './style.css'
 import { Toolbar } from './toolbar'
 
@@ -172,7 +173,7 @@ export class Writer {
     this.stops.push(() => ro.disconnect())
     // Catches changes that resize nothing we watch: tabs, accordions, late-loading lists.
     const tick = setInterval(() => { if (document.hidden) return
-      this.attach(); this.relayout()
+      this.attach(); this.rehome(); this.relayout()
     }, 1000)
     this.stops.push(() => clearInterval(tick))
     // Viewers scroll, drag and re-centre their slide in ways that send no event we can hear, so watch the slide itself.
@@ -356,14 +357,27 @@ export class Writer {
 
   /* ---------- layers ---------- */
 
-  layer(key: LayerKey, scroller: Element | null = scrollerFor(key)): Layer | null {
+  layer(key: LayerKey, el: Element | null = elementFor(key)): Layer | null {
     let l = this.layers.get(key)
-    if (l && key.startsWith('in:') && !l.scroller?.isConnected) { l.destroy(); this.layers.delete(key); l = undefined }
+    const inside = key !== 'page' && key !== 'screen'
+    if (l && inside && !l.el?.isConnected) { this.drop(l); l = undefined }
     if (l) return l
-    if (key.startsWith('in:') && !scroller) return null
-    l = new Layer(key, scroller, { ink: this.ink.root, hl: this.hl.root, glow: this.glow.root }, id => this.flip(id))
+    if (inside && !el) return null
+    // A box inside a box is carried by the outer one.
+    let parent: Layer | null = null
+    if (key.startsWith('in:')) {
+      const around = homesOf(el).find(h => h.el !== el || h.how === 'on')
+      if (around) parent = this.layer(`${around.how}:${pathTo(around.el)}`, around.el)
+    }
+    l = new Layer(key, inside ? el : null, parent, { ink: this.ink.root, hl: this.hl.root, glow: this.glow.root }, id => this.flip(id), this.scrolledNow)
     this.layers.set(key, l)
     return l
+  }
+  /** Forget a layer whose box has gone from the page, and any that sat inside it. */
+  private drop(l: Layer) {
+    this.layers.delete(l.key)
+    for (const c of [...this.layers.values()]) if (c.parent === l) this.drop(c)
+    l.destroy()
   }
 
   private following = 0
@@ -373,6 +387,7 @@ export class Writer {
     for (const l of this.layers.values()) if (l.restless) {
       any = true
       if (l.measure()) { if (!l.sync()) l.redraw(); this.editor?.place(); this.drawLiveSoon() }
+      else if (l.how === 'on') l.place()
     }
     if (any) this.following = requestAnimationFrame(this.follow)
   }
@@ -382,6 +397,7 @@ export class Writer {
     for (const i of this.doc.items) { if (!this.visible(i)) continue; const a = by.get(i.layer); if (a) a.push(i); else by.set(i.layer, [i]) }
     for (const l of this.layers.values()) if (!by.has(l.key)) l.items = []
     for (const [key, items] of by) { const l = this.layer(key); if (l) l.items = items }
+    this.bars.look([...this.layers.values()], this.surface)
     if (!this.following && [...this.layers.values()].some(l => l.restless)) this.following = requestAnimationFrame(this.follow)
   }
 
@@ -407,7 +423,18 @@ export class Writer {
     for (const l of this.layers.values()) { const moved = l.measure(); if (!l.sync() && moved) l.redraw() }
     this.editor?.place(); this.sizeLive(); this.drawLiveSoon()
   }
-  private scrolled = () => { for (const l of this.layers.values()) l.sync(); this.editor?.place(); this.drawLiveSoon() }
+  private bars = new Bars()
+  private scrolledNow = () => this.scrolled()
+  private scrolled = (e?: Event) => {
+    const box = e?.target instanceof Element ? e.target : null
+    for (const l of this.layers.values()) {
+      // Ink that isn't carried by this box but is glued to something in it has to be moved by hand.
+      const stuck = box && l.el !== box && !(l.el && box.contains(l.el)) && l.items.some(i => { const t = i.anchor && thingOf(i.anchor); return t && t !== box && box.contains(t) })
+      if (!l.sync() && stuck && l.measure()) l.redraw()
+    }
+    this.bars.cut([...this.layers.values()])
+    this.editor?.place(); this.drawLiveSoon()
+  }
 
   /** Look at the page itself, as if our input surface weren't there. */
   private under<T>(f: () => T): T {
@@ -415,37 +442,84 @@ export class Writer {
     try { return f() } finally { this.surface.style.pointerEvents = '' }
   }
 
+  private get glassy() { return this.prefs.pinned || this.env.kind === 'mac' }
+
+  /** The layer to draw on while a stroke is under way. Where it finally belongs is decided when it is finished. */
   private layerAt(x: number, y: number): Layer {
-    if (this.prefs.pinned || this.env.kind === 'mac') return this.layer('screen')!
-    const s = this.under(() => spaceAt(x, y))
-    if (typeof s === 'string') return this.layer(s)!
-    return this.layer(`in:${pathTo(s)}`, s) ?? this.layer('page')!
+    if (this.glassy) return this.layer('screen')!
+    const { home } = this.under(() => chooseHome(x, y, r => (x >= r.x && y >= r.y && x <= r.x + r.w && y <= r.y + r.h ? 1 : 0)))
+    return (home && this.layer(`${home.how}:${pathTo(home.el)}`, home.el)) ?? this.layer('page')!
   }
 
-  private anchorFor(layer: Layer, box: Rect): Anchor | undefined {
-    const glass = layer.key === 'screen'
-    if (glass && (this.prefs.pinned || this.env.kind === 'mac')) return undefined
-    // Letters of one word must move as one, so writing close in time and place shares its anchor.
-    const last = this.lastAnchor, now = performance.now(), near = 90
-    if (last && last.layer === layer.key && now - last.t < 5000 &&
-      box.x < last.box.x + last.box.w + near && box.x + box.w > last.box.x - near &&
-      box.y < last.box.y + last.box.h + near / 2 && box.y + box.h > last.box.y - near / 2) {
-      last.t = now; last.box = union(last.box, box)
-      return last.a
+  /**
+   * Put finished ink where it belongs. `box` is its size and place on `from`,
+   * the layer it was drawn on. Returns what to store with it, and how far to
+   * shift it if it ends up somewhere else.
+   */
+  private settle(from: Layer, box: Rect): { layer: LayerKey; anchor?: Anchor; dx: number; dy: number } {
+    if (this.glassy) return { layer: 'screen', dx: 0, dy: 0 }
+    const o = from.origin(), win: Rect = { x: o.x + box.x, y: o.y + box.y, w: box.w, h: box.h }
+    const fat: Rect = { x: win.x - 2, y: win.y - 2, w: win.w + 4, h: win.h + 4 }
+    const share = (r: Rect) => { const m = meet(fat, r); return (m.w * m.h) / (fat.w * fat.h) }
+    // Letters of one word must move as one, so writing close in time and place shares its home and anchor.
+    const last = this.lastAnchor, now = performance.now(), near = 90, was = last && this.layers.get(last.layer)
+    if (last && was && now - last.t < 5000) {
+      const p = was.origin(), here: Rect = { ...win, x: win.x - p.x, y: win.y - p.y }
+      if (here.x < last.box.x + last.box.w + near && here.x + here.w > last.box.x - near &&
+        here.y < last.box.y + last.box.h + near / 2 && here.y + here.h > last.box.y - near / 2 &&
+        (was.how !== 'in' || share(viewOf(was.el!)) >= 0.6)) {
+        last.t = now; last.box = union(last.box, here)
+        return { layer: last.layer, anchor: last.a, dx: o.x - p.x, dy: o.y - p.y }
+      }
     }
-    const o = layer.origin()
     // An underline belongs to the words above its start; anything else to what is behind its middle.
-    const flat = box.w > 40 && box.h < box.w / 4
-    const x = o.x + (flat ? box.x + Math.min(14, box.w / 2) : box.x + box.w / 2)
-    const y = o.y + (flat ? box.y + box.h / 2 - 4 : box.y + box.h / 2)
-    const a = this.under(() => makeAnchor(clamp(x, 1, innerWidth - 2), clamp(y, 1, innerHeight - 2), o, this.slide !== null, glass))
-    this.lastAnchor = { a, box, t: now, layer: layer.key }
-    return a
+    const flat = win.w > 40 && win.h < win.w / 4
+    const x = clamp(win.x + (flat ? Math.min(14, win.w / 2) : win.w / 2), 1, innerWidth - 2)
+    const y = clamp(win.y + (flat ? win.h / 2 - 4 : win.h / 2), 1, innerHeight - 2)
+    return this.under(() => {
+      const { home, around } = chooseHome(x, y, share)
+      const to = (home && this.layer(`${home.how}:${pathTo(home.el)}`, home.el)) ?? this.layer('page')!, p = to.origin()
+      const a = makeAnchor(x, y, p, this.slide !== null, around)
+      if (a && !around) {
+        const el = thingOf(a), seen = el && windowOf(el, false, to.el)
+        if (seen && share(seen) >= 0.92) a.within = true
+      }
+      this.lastAnchor = { a, box: { ...win, x: win.x - p.x, y: win.y - p.y }, t: now, layer: to.key }
+      return { layer: to.key, anchor: a, dx: o.x - p.x, dy: o.y - p.y }
+    })
   }
 
-  private base(layer: Layer, box: Rect, color: string) {
-    const made = { id: uid(), z: this.doc.topZ + 1, layer: layer.key, anchor: this.anchorFor(layer, box), color }
+  /** Finish a new item drawn on `from`: give it a place in the pile, and a home. */
+  private home<T extends Item>(from: Layer, item: T, box: Rect = bounds(item)): T {
+    const { layer, anchor, dx, dy } = this.settle(from, box)
+    const at = dx || dy ? transform(item, p => ({ x: p.x + dx, y: p.y + dy }), 1) : item
+    const made = { ...at, id: uid(), z: this.doc.topZ + 1, layer, anchor }
+    if (!anchor) delete made.anchor
     return this.slide === null ? made : { ...made, slide: this.prefs.pinned ? 0 : this.slide }
+  }
+
+  /** Ink saved by an older version, or dragged elsewhere, may sit in the wrong place. Move it to the box its words are in. */
+  private placed = new Set<string>()
+  private rehome() {
+    if (this.env.kind === 'mac' || !this.doc.items.length) return
+    const moves: Item[] = []
+    for (const i of this.doc.items) {
+      if (this.placed.has(i.id) || i.layer !== 'page' || !i.anchor || i.anchor.h !== undefined || !this.visible(i)) continue
+      const l = this.layers.get('page'), el = l && thingOf(i.anchor)
+      if (el) this.placed.add(i.id)
+      const box = el && homesOf(above(el))[0]
+      if (!l || !box || box.how !== 'in' || box.el === el) continue
+      l.measure()
+      const o = l.origin(), b = l.box(i), v = viewOf(box.el), x = o.x + b.x
+      // Only when it fits across the box; otherwise it was meant to spill out.
+      if (x < v.x - 4 || x + b.w > v.x + v.w + 4 || i.type === 'cover') continue
+      const to = this.layer(`in:${pathTo(box.el)}`, box.el)
+      if (!to) continue
+      const p = to.origin(), t = l.tf(i), a = i.anchor
+      const go = (q: Pt) => ({ x: q.x * t.s + t.dx + o.x - p.x, y: q.y * t.s + t.dy + o.y - p.y })
+      moves.push({ ...transform(i, go, t.s), layer: to.key, anchor: { ...a, ...go(a) } })
+    }
+    if (moves.length) { this.doc.amend(moves); this.spread() }
   }
 
   /* ---------- pointer ---------- */
@@ -561,7 +635,8 @@ export class Writer {
     this.bar.stepAside(null)
     if (!g) return
     if (g.kind === 'pen') { this.commitPen(g.live); this.checkContrast(g.live, e) }
-    else if (g.kind === 'erase' || g.kind === 'move' || g.kind === 'scale') this.doc.end()
+    else if (g.kind === 'move' || g.kind === 'scale') { this.resettle(g.start); this.doc.end() }
+    else if (g.kind === 'erase') this.doc.end()
     else if (g.kind === 'lasso') this.closeLasso(g)
     else if (g.kind === 'shape' || g.kind === 'cover') {
       const { a, b, layer } = g
@@ -569,10 +644,10 @@ export class Writer {
       if (Math.max(box.w, box.h) < 5) {
         if (g.kind === 'cover') { const c = this.hit(e.clientX, e.clientY, 2); if (c?.type === 'cover') this.flip(c.id) }
       } else if (g.kind === 'cover') {
-        this.doc.change([], [{ ...this.base(layer, box, '#c9d6e8'), type: 'cover', at: { x: box.x, y: box.y }, w: Math.max(16, box.w), h: Math.max(16, box.h), open: false }])
+        this.doc.change([], [this.home<Cover>(layer, { id: '', z: 0, layer: layer.key, color: '#c9d6e8', type: 'cover', at: { x: box.x, y: box.y }, w: Math.max(16, box.w), h: Math.max(16, box.h), open: false })])
       } else {
         const { kind, size, alpha, fill, color } = this.prefs.shape
-        this.doc.change([], [{ ...this.base(layer, box, color), type: 'shape', kind, size, alpha, fill, a, b }])
+        this.doc.change([], [this.home<Shape>(layer, { id: '', z: 0, layer: layer.key, color, type: 'shape', kind, size, alpha, fill, a, b })])
       }
     }
     Object.assign(this.liveHost.host.style, { mixBlendMode: '', opacity: '' })
@@ -591,8 +666,7 @@ export class Writer {
     clearTimeout(l.held)
     const s = l.snapped ?? this.liveStroke(l)
     if (l.fade) { if (s.type === 'stroke') this.fading.push({ layer: l.layer, item: s, t: performance.now() }); return }
-    const b = this.base(l.layer, bounds(s), l.style.color)
-    this.doc.change([], [{ ...s, ...b }])
+    this.doc.change([], [this.home(l.layer, s)])
   }
 
   private judged = new Set<string>()
@@ -620,7 +694,7 @@ export class Writer {
   /** A window position in the item's own coordinates. */
   private local(item: Item, x: number, y: number): { x: number; y: number; s: number } | null {
     const l = this.layers.get(item.layer)
-    if (!l || !l.items.includes(item)) return null
+    if (!l || !l.items.includes(item) || !l.reaches(x, y)) return null
     const o = l.origin(), t = l.tf(item)
     return { x: (x - o.x - t.dx) / t.s, y: (y - o.y - t.dy) / t.s, s: t.s }
   }
@@ -653,8 +727,15 @@ export class Writer {
 
   selected(): Item[] { return this.doc.items.filter(i => this.selection.has(i.id)) }
   private selectionBox(): { layer: Layer; box: Rect } | null {
-    let box: Rect | null = null, layer: Layer | undefined
-    for (const i of this.selected()) { layer = this.layers.get(i.layer); if (layer) box = union(box, layer.box(i)) }
+    // Measured on the first item's layer; the others may scroll with something else.
+    let box: Rect | null = null, layer: Layer | undefined, o: Pt = { x: 0, y: 0 }
+    for (const i of this.selected()) {
+      const l = this.layers.get(i.layer)
+      if (!l) continue
+      if (!layer) { layer = l; o = l.origin() }
+      const p = l.origin(), b = l.box(i)
+      box = union(box, { ...b, x: b.x + p.x - o.x, y: b.y + p.y - o.y })
+    }
     return box && layer ? { layer, box } : null
   }
 
@@ -680,27 +761,55 @@ export class Writer {
   }
 
   private closeLasso(g: { layer: Layer; loop: Pt[] }) {
-    for (const it of g.layer.items) {
-      const t = g.layer.tf(it), pts = samples(it)
-      const inside = pts.filter(p => inPolygon(p.x * t.s + t.dx, p.y * t.s + t.dy, g.loop)).length
-      if (inside > pts.length * 0.6) this.selection.add(it.id)
+    const o = g.layer.origin()
+    for (const l of this.layers.values()) {
+      const q = l.origin(), sx = q.x - o.x, sy = q.y - o.y
+      for (const it of l.items) {
+        const t = l.tf(it), pts = samples(it)
+        const inside = pts.filter(p => { const x = p.x * t.s + t.dx, y = p.y * t.s + t.dy; return l.reaches(q.x + x, q.y + y) && inPolygon(x + sx, y + sy, g.loop) }).length
+        if (inside > pts.length * 0.6) this.selection.add(it.id)
+      }
     }
     this.emit()
   }
 
+  /** How an item's own numbers relate to `layer`, which may not be the one it is on. */
+  private tfOn(i: Item, layer: Layer) {
+    const l = this.layers.get(i.layer) ?? layer, t = l.tf(i)
+    if (l === layer) return t
+    const p = l.origin(), o = layer.origin()
+    return { s: t.s, dx: t.dx + p.x - o.x, dy: t.dy + p.y - o.y }
+  }
   private dragBy(start: Item[], dx: number, dy: number, scale: number, layer: Layer) {
-    this.replace(start, i => { const s = layer.tf(i).s; return transform(i, p => ({ x: p.x + dx / s, y: p.y + dy / s }), scale) })
+    this.replace(start, i => { const s = this.tfOn(i, layer).s; return transform(i, p => ({ x: p.x + dx / s, y: p.y + dy / s }), scale) })
   }
   private dragScale(g: { layer: Layer; box: Rect; start: Item[] }, p: Pt) {
     const k = clamp(Math.max((p.x - 8 - g.box.x) / g.box.w, (p.y - 8 - g.box.y) / g.box.h), 0.1, 10)
     this.replace(g.start, i => {
-      const t = g.layer.tf(i), ox = (g.box.x - t.dx) / t.s, oy = (g.box.y - t.dy) / t.s
+      const t = this.tfOn(i, g.layer), ox = (g.box.x - t.dx) / t.s, oy = (g.box.y - t.dy) / t.s
       return transform(i, q => ({ x: ox + (q.x - ox) * k, y: oy + (q.y - oy) * k }), k)
     })
   }
   private replace(start: Item[], f: (i: Item) => Item) {
     const now = start.map(i => this.doc.get(i.id)).filter(i => !!i)
     this.doc.change(now, start.map(f))
+  }
+
+  /** Things that were dragged belong to wherever they were let go, all of them together. */
+  private resettle(start: Item[]) {
+    const now = start.map(i => this.doc.get(i.id)).filter(i => !!i)
+    if (this.glassy || !now.length || now.every(i => start.includes(i))) return
+    const sel = this.selected().length ? this.selectionBox() : null
+    if (!sel) return
+    this.lastAnchor = null
+    const { layer, anchor, dx, dy } = this.settle(sel.layer, sel.box)
+    this.lastAnchor = null
+    this.doc.change(now, now.map(i => {
+      const t = this.tfOn(i, sel.layer)
+      const made = { ...transform(i, p => ({ x: p.x * t.s + t.dx + dx, y: p.y * t.s + t.dy + dy }), t.s), layer, anchor }
+      if (!anchor) delete made.anchor
+      return made
+    }))
   }
 
   deleteSelection() { const s = this.selected(); this.selection.clear(); this.doc.change(s, []) }
@@ -754,9 +863,8 @@ export class Writer {
       if (isNew) {
         if (!text) return
         const made = { ...item, text } as TextItem | Note
-        const box = bounds(made)
         this.lastAnchor = null
-        this.doc.change([], [{ ...made, ...this.base(layer, box, item.color) }])
+        this.doc.change([], [this.home(layer, made)])
       } else if (!text) this.doc.change([item], [])
       else if (text !== item.text) this.doc.change([item], [{ ...item, text }])
     }

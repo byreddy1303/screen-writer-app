@@ -1,4 +1,4 @@
-import { above, findPath, foreign, inFrame, joinPath, rectOf, reported, reportOf, stackAt, windowOf } from './frames'
+import { above, findPath, foreign, inFrame, joinPath, joinShadow, meet, rectOf, reported, reportOf, stackAt, windowOf } from './frames'
 import type { Anchor, Pt, Rect } from './types'
 
 export const OURS = 'data-screen-writer'
@@ -24,23 +24,58 @@ export function scrollerAt(x: number, y: number): Element | null {
   return null
 }
 
-/**
- * Where ink written at this point belongs. Small scrolling boxes (a code
- * sample, a menu) are treated as part of the page, since writing usually runs
- * past their edges and would be cut off.
- */
-export function spaceAt(x: number, y: number): 'page' | 'screen' | Element {
-  // Things inside a frame are followed one by one, so only the frame's own place matters here.
-  const start = elementsAt(x, y).find(el => !foreign(el)) ?? null
-  for (let el: Element | null = start; el && el !== document.documentElement; el = el.parentElement) {
-    if (canScroll(el) && el.clientHeight >= innerHeight * 0.4 && el.clientWidth >= innerWidth * 0.3) return el
-    if (getComputedStyle(el).position === 'fixed') return 'screen'
+/** A box that keeps its contents behind its own edges and can scroll them, whether or not there is enough to scroll yet. */
+function isBox(el: Element): boolean {
+  const doc = el.ownerDocument
+  if (el === doc.scrollingElement || el === doc.documentElement) return false
+  const cs = getComputedStyle(el), flow = `${cs.overflowX} ${cs.overflowY}`
+  if (flow === 'visible visible' || el.clientHeight < 24 || el.clientWidth < 24) return false
+  if (el === doc.body && getComputedStyle(doc.documentElement).overflowY === 'visible') return false
+  if (/auto|scroll|overlay/.test(flow)) return true
+  // Some sites hide the real scrollbar and draw their own.
+  return /hidden/.test(flow) && (el.scrollTop !== 0 || el.scrollLeft !== 0 || (el.scrollHeight > el.clientHeight + 24 && el.clientHeight >= 80))
+}
+
+/** Something with its own idea of what stays still: `in` a scrolling box, or `on` a bar that sticks. */
+export interface Home { how: 'in' | 'on'; el: Element }
+
+/** Every home around an element, innermost first. Things inside frames are followed one by one instead, so only the frame's own place counts. */
+export function homesOf(el: Element | null): Home[] {
+  const out: Home[] = []
+  while (el && foreign(el)) el = above(el)
+  for (; el && el !== document.documentElement; el = above(el)) {
+    if (isBox(el)) out.push({ how: 'in', el })
+    if (/fixed|sticky/.test(getComputedStyle(el).position)) out.push({ how: 'on', el })
   }
-  return 'page'
+  return out
+}
+
+/**
+ * Choose where ink belongs: the innermost home that holds nearly all of it.
+ * Ink that runs past the edge of a small box belongs to whatever is around it,
+ * or it would be cut off. `share` says how much of the ink lies in a rectangle.
+ */
+export function chooseHome(x: number, y: number, share: (r: Rect) => number): { home: Home | null; around: Element | null } {
+  let around: Element | null = null
+  for (const home of homesOf(elementsAt(x, y)[0] ?? null)) {
+    const { how, el } = home
+    if (how === 'on') { if (share(rectOf(el)) >= 0.6) return { home, around }; around = above(el); continue }
+    if (share(viewOf(el)) >= 0.92) return { home, around }
+    around = el
+  }
+  return { home: null, around }
+}
+
+/** The part of the window a scrolling box shows its contents in. */
+export function viewOf(el: Element): Rect {
+  const r = rectOf(el), own = { x: r.x + el.clientLeft, y: r.y + el.clientTop, w: el.clientWidth, h: el.clientHeight }, w = windowOf(el)
+  return w ? meet(own, w) : own
 }
 
 export function pathTo(el: Element): string {
   const parts: string[] = [], doc = el.ownerDocument
+  const root = el.getRootNode()
+  if (root.nodeType === 11 && 'host' in root) return joinShadow(pathTo((root as ShadowRoot).host), el)
   if (foreign(el)) return joinPath(pathTo(doc.defaultView!.frameElement!), localPath(el, doc, parts))
   return localPath(el, doc, parts)
 }
@@ -103,11 +138,16 @@ export function darkAt(x: number, y: number): boolean {
  * follows a word when text re-wraps; otherwise the element beneath it.
  * `origin` is where the layer's 0,0 is on screen.
  */
-export function makeAnchor(x: number, y: number, origin: Pt, slides = false, graphicOnly = false): Anchor | undefined {
+export function makeAnchor(x: number, y: number, origin: Pt, slides = false, around: Element | null = null): Anchor | undefined {
   const page = elementsAt(x, y).map(e => e.closest('[data-sheet]')).find(Boolean) ?? nearestSheet(x, y)
   if (page) {
     const r = page.getBoundingClientRect()
     return { path: `[data-sheet="${page.getAttribute('data-sheet')}"]`, x: r.left - origin.x, y: r.top - origin.y, w: r.width }
+  }
+  if (around && around !== document.documentElement && around !== document.body) {
+    // Ink that spills out of a small box is glued to the box, not to what scrolls inside it.
+    const r = rectOf(around)
+    return { path: pathTo(around), x: r.x - origin.x, y: r.y - origin.y }
   }
   const top = graphicAt(x, y, slides)
   // Long PDF viewers throw canvases away when they scroll off, but keep the page around them.
@@ -125,12 +165,9 @@ export function makeAnchor(x: number, y: number, origin: Pt, slides = false, gra
     const r = rectOf(el)
     return { path: pathTo(el), sig: sigOf(el), x: r.x - origin.x, y: r.y - origin.y }
   }
-  if (graphicOnly) return undefined
   if (!el || el === document.documentElement || el === document.body) return undefined
-  // Something that sticks to the window has no fixed place in the page to be glued to.
-  for (let e: Element | null = el; e; e = e.parentElement) if (/sticky|fixed/.test(getComputedStyle(e).position)) return undefined
 
-  const caret = caretAt(x, y)
+  const caret = caretAt(x, y, el)
   if (caret) {
     const host = caret.node.parentElement
     if (host && (el === host || el.contains(host) || host.contains(el))) {
@@ -147,18 +184,24 @@ export function makeAnchor(x: number, y: number, origin: Pt, slides = false, gra
 }
 
 const found = new WeakMap<Anchor, Element>()
-
-/** Ink on something that can move without any event reaching us: a slide, a picture, or anything in a frame. */
-export const restless = (a: Anchor) => a.h !== undefined || inFrame(a.path)
-
-/** Where the glued-to thing is now, or null if the page no longer has it. `clip` is the part of the window it can show in. */
-export function locate(a: Anchor, origin: Pt): { x: number; y: number; w: number; clip?: Rect } | null {
+/** The element ink is glued to, if the page still has it. */
+export function thingOf(a: Anchor): Element | null {
   let el = found.get(a) ?? null
   if (!el?.isConnected || !el.ownerDocument.defaultView) {
     el = find(a.path)
     if (!el || (a.sig !== undefined && sigOf(el) !== a.sig)) return null
     found.set(a, el)
   }
+  return el
+}
+
+/** Ink on something that can move without any event reaching us: a slide, a picture, or anything in a frame. */
+export const restless = (a: Anchor) => a.h !== undefined || inFrame(a.path)
+
+/** Where the glued-to thing is now, or null if the page no longer has it. `clip` is the part of the window it can show in. */
+export function locate(a: Anchor, origin: Pt, home: Element | null = null): { x: number; y: number; w: number; clip?: Rect } | null {
+  const el = thingOf(a)
+  if (!el) return null
   let r: Rect | null | undefined = inFrame(a.path) ? reported(a.path, el) : undefined
   const told = r !== undefined
   if (r === undefined) {
@@ -169,7 +212,7 @@ export function locate(a: Anchor, origin: Pt): { x: number; y: number; w: number
     if (r && !r.w && !r.h && !r.x && !r.y) r = null
   }
   if (!r) return null
-  const clip = restless(a) ? windowOf(el, told) : null
+  const clip = restless(a) ? windowOf(el, told) : a.within ? windowOf(el, false, home) : null
   return { x: r.x - origin.x, y: r.y - origin.y, w: r.w, ...(clip && { clip: { ...clip, x: clip.x - origin.x, y: clip.y - origin.y } }) }
 }
 
@@ -183,12 +226,15 @@ function nearestSheet(x: number, y: number): Element | null {
   return best
 }
 
-function caretAt(x: number, y: number): { node: Text; offset: number } | null {
+function caretAt(x: number, y: number, el: Element): { node: Text; offset: number } | null {
   const d = document as Document & {
-    caretPositionFromPoint?(x: number, y: number): { offsetNode: Node; offset: number } | null
+    caretPositionFromPoint?(x: number, y: number, o?: { shadowRoots: ShadowRoot[] }): { offsetNode: Node; offset: number } | null
     caretRangeFromPoint?(x: number, y: number): Range | null
   }
-  const pos = d.caretPositionFromPoint?.(x, y)
+  // The browser won't mention text inside a web component unless told which ones we know of.
+  const roots: ShadowRoot[] = []
+  for (let r = el.getRootNode(); r.nodeType === 11 && 'host' in r; r = (r as ShadowRoot).host.getRootNode()) roots.push(r as ShadowRoot)
+  const pos = d.caretPositionFromPoint?.(x, y, { shadowRoots: roots })
   const range = pos ? null : d.caretRangeFromPoint?.(x, y)
   const node = pos?.offsetNode ?? range?.startContainer, offset = pos?.offset ?? range?.startOffset ?? 0
   return node instanceof Text && node.data.trim() ? { node, offset: Math.min(offset, node.data.length - 1) } : null

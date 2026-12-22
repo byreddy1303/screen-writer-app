@@ -18,6 +18,14 @@ function biggest(): Element | null {
   }
   return best
 }
+/** What scrolls in here: the page itself, or if that stands still, the box in the middle of it. */
+function scroller(): Element | null {
+  const root = document.scrollingElement
+  if (root && root.scrollHeight > root.clientHeight + 1) return root
+  for (let e = document.elementFromPoint(innerWidth / 2, innerHeight / 2); e; e = e.parentElement)
+    if (e !== root && e.scrollHeight > e.clientHeight + 1 && e.clientHeight > innerHeight / 3 && /auto|scroll/.test(getComputedStyle(e).overflowY)) return e
+  return root
+}
 function isDark(el: Element | null): boolean {
   if (!el || el.localName === 'video') return false
   try {
@@ -31,17 +39,17 @@ function isDark(el: Element | null): boolean {
 
 function start() {
   const pager = new Pager()
-  let saidSlide = '', saidPlace = '', el: Element | null = null, looked = 0, dark = false
+  let saidSlide = '', saidPlace = '', el: Element | null = null, box: Element | null = null, looked = 0, dark = false
   const step = () => {
     if (!chrome.runtime?.id) return
     requestAnimationFrame(step)
     const now = performance.now()
     if (now - looked > 250) {
-      looked = now; el = biggest(); dark = isDark(el)
+      looked = now; el = biggest(); dark = isDark(el); box = scroller()
       const slide = pager.read(now), s = JSON.stringify(slide)
       if (s !== saidSlide) { saidSlide = s; void chrome.runtime.sendMessage({ type: 'slide', slide, where: location.origin + location.pathname, download: pager.download }).catch(() => {}) }
     }
-    const r = el?.getBoundingClientRect(), box = document.scrollingElement
+    const r = el?.getBoundingClientRect()
     const m: FromFrame = { screenWriter: 'frame', art: r ? { x: r.x, y: r.y, w: r.width, h: r.height } : null, dark, scroll: { x: box?.scrollLeft ?? 0, y: box?.scrollTop ?? 0 } }
     const s = JSON.stringify(m)
     if (s !== saidPlace) { saidPlace = s; window.top!.postMessage(m, '*') }

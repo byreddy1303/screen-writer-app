@@ -1,6 +1,7 @@
 import type { Placed } from '../export/compose'
 import type { Writer } from '../core/writer'
 import type { Rect } from '../core/types'
+import { viewOf } from '../core/anchor'
 import { fileName } from '../platform/library'
 import { ask, type CaptureSpec } from './messages'
 
@@ -66,11 +67,11 @@ export async function savePage(w: Writer, format: CaptureSpec['format']): Promis
       const height = cut ? MAX_SHOTS * viewH : el.scrollHeight
       const placed: Placed[] = []
       for (const l of w.layers.values()) {
-        const main = box ? l.scroller === box : l.key === 'page'
+        const main = box ? l.key.startsWith('in:') && l.el === box : l.key === 'page'
         if (box && !main) continue
         const o = l.origin(), shift = main ? { x: 0, y: 0 } : { x: o.x + scrollX, y: o.y + scrollY }
         let clip: Rect | undefined
-        if (!main && l.scroller) { const r = l.scroller.getBoundingClientRect(); clip = { x: r.left + scrollX, y: r.top + scrollY, w: r.width, h: r.height } }
+        if (!main && l.how === 'in') { const r = viewOf(l.el!); clip = { ...r, x: r.x + scrollX, y: r.y + scrollY } }
         l.measure()
         for (const item of l.items) { const t = l.tf(item); placed.push({ item, clip: t.clip ? { ...t.clip, x: t.clip.x + shift.x, y: t.clip.y + shift.y } : clip, tf: { s: t.s, dx: t.dx + shift.x, dy: t.dy + shift.y } }) }
       }

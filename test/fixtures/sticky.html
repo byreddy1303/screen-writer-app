@@ -1,0 +1,8 @@
+<!doctype html><meta charset=utf-8><title>Sticky</title>
+<style>*{box-sizing:border-box}body{margin:0;font:18px/1.6 system-ui;color:#222;background:#fff}
+#bar{position:fixed;inset:0 0 auto 0;height:60px;background:#fff;border-bottom:1px solid #ccc;padding:16px}
+#panel{position:fixed;left:0;top:60px;bottom:0;width:240px;overflow:auto;background:#f4f4f8}#panel p{margin:0;height:50px;padding:12px}
+article{margin:80px 40px 0 280px}article p{height:90px;margin:0}h2{position:sticky;top:60px;background:#ffe;margin:0;height:44px}</style>
+<div id=bar><b id=logo>Site</b></div><div id=panel></div><article id=art></article>
+<script>for(let i=0;i<40;i++)panel.insertAdjacentHTML('beforeend','<p id=f'+i+'>Menu entry '+i+'</p>')
+for(let s=0;s<6;s++)art.insertAdjacentHTML('beforeend','<section><h2 id=h'+s+'>Section '+s+'</h2>'+Array.from({length:12},(_,i)=>'<p id=a'+s+'_'+i+'>Paragraph '+i+' in section '+s+'</p>').join('')+'</section>')</script>

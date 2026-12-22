@@ -1,4 +1,5 @@
-import { find, locate, OURS, restless } from './anchor'
+import { find, homesOf, locate, OURS, restless, thingOf, viewOf } from './anchor'
+import { above, meet, rectOf, stackAt, windowOf } from './frames'
 import { bounds, overlaps } from './geometry'
 import { paint } from './paint'
 import type { Cover, Item, LayerKey, Pt, Rect } from './types'
@@ -23,7 +24,13 @@ export interface Tf { s: number; dx: number; dy: number; clip?: Rect }
 const STILL: Tf = { s: 1, dx: 0, dy: 0 }
 const GONE: Tf = { s: 1, dx: 0, dy: 0, clip: { x: 0, y: 0, w: 0, h: 0 } }
 
-interface Sheet { wrap: HTMLElement; mover: HTMLElement; canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D; slide?: Animation }
+/**
+ * Two boxes that put a layer in its place: `wrap` is the window it shows
+ * through, `mover` carries the ink and scrolls. A layer inside another sits in
+ * the outer one's mover, so it is carried along and cut off by both.
+ */
+interface Nest { wrap: HTMLElement; across: HTMLElement; mover: HTMLElement; slides: Partial<Record<'x' | 'y', Animation>>; travel: string }
+interface Sheet { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D }
 
 /**
  * One coordinate space of ink.
@@ -35,6 +42,7 @@ interface Sheet { wrap: HTMLElement; mover: HTMLElement; canvas: HTMLCanvasEleme
  */
 export class Layer {
   private sheets: Partial<Record<Kind, Sheet>> = {}
+  private nests: Partial<Record<Kind, Nest>> = {}
   private tile: Rect = { x: 0, y: 0, w: 0, h: 0 }
   private scale = 1
   private tfs = new Map<string, Tf>()
@@ -43,29 +51,40 @@ export class Layer {
 
   constructor(
     readonly key: LayerKey,
-    public scroller: Element | null,
+    /** The scrolling box or bar this layer belongs to. */
+    public el: Element | null,
+    /** The layer around this one, for a box inside a box. */
+    readonly parent: Layer | null,
     private hosts: Record<Kind, ShadowRoot>,
     private onCover: (id: string) => void,
-  ) {}
+    private onScroll: () => void,
+  ) {
+    // Scrolling inside a web component is not announced to the page around it.
+    if (el && this.how === 'in' && el.getRootNode() !== document) el.addEventListener('scroll', onScroll, { passive: true })
+  }
+
+  get how(): 'page' | 'screen' | 'in' | 'on' { return this.key === 'page' || this.key === 'screen' ? this.key : (this.key.slice(0, 2) as 'in' | 'on') }
 
   /** Where this layer's 0,0 is in the window right now. */
   origin(): Pt {
-    if (this.key === 'screen') return { x: 0, y: 0 }
-    if (this.key === 'page') return { x: -scrollX, y: -scrollY }
-    const r = this.scroller!.getBoundingClientRect()
-    return {
-      x: r.left + this.scroller!.clientLeft - this.scroller!.scrollLeft,
-      y: r.top + this.scroller!.clientTop - this.scroller!.scrollTop,
-    }
+    if (this.how === 'screen') return { x: 0, y: 0 }
+    if (this.how === 'page') return { x: -scrollX, y: -scrollY }
+    const el = this.el!, r = rectOf(el)
+    return this.how === 'on' ? { x: r.x, y: r.y } : { x: r.x + el.clientLeft - el.scrollLeft, y: r.y + el.clientTop - el.scrollTop }
   }
 
+  /** The part of the layer on show, in its own coordinates. */
   private view(): Rect {
+    if (this.how === 'in') { const s = this.el!; return { x: s.scrollLeft, y: s.scrollTop, w: s.clientWidth, h: s.clientHeight } }
     const o = this.origin()
-    if (this.key.startsWith('in:')) {
-      const s = this.scroller!
-      return { x: s.scrollLeft, y: s.scrollTop, w: s.clientWidth, h: s.clientHeight }
-    }
     return { x: -o.x, y: -o.y, w: innerWidth, h: innerHeight }
+  }
+
+  /** Whether ink of this layer could show at a point of the window. */
+  reaches(x: number, y: number): boolean {
+    if (this.how !== 'in') return true
+    const v = viewOf(this.el!)
+    return x >= v.x && y >= v.y && x <= v.x + v.w && y <= v.y + v.h
   }
 
   tf(item: Item): Tf { return (item.anchor && this.tfs.get(anchorKey(item))) || STILL }
@@ -78,9 +97,12 @@ export class Layer {
       if (!it.anchor) continue
       const k = anchorKey(it)
       if (next.has(k)) continue
-      const at = locate(it.anchor, o), was = this.tfs.get(k)
+      const at = locate(it.anchor, o, this.el), was = this.tfs.get(k)
       // If the page dropped that element, leave the ink where it last was.
       let t = was ?? STILL
+      // Folded away, such as a closed section or another tab: its ink goes with it.
+      const thing = at ? null : thingOf(it.anchor)
+      if (thing && !thing.getClientRects().length) t = GONE
       // ...unless it was on a slide or in a frame, which may be loading something else entirely.
       if (!at && restless(it.anchor)) t = GONE
       if (at) {
@@ -97,7 +119,7 @@ export class Layer {
   }
 
   /** Whether any ink here sits on something that can move by itself. */
-  get restless() { return this.items.some(i => i.anchor && restless(i.anchor)) }
+  get restless() { return this.items.length > 0 && (this.how === 'on' || this.items.some(i => i.anchor && restless(i.anchor))) }
 
   /** Item bounds in layer coordinates. */
   box(item: Item): Rect {
@@ -105,17 +127,24 @@ export class Layer {
     return { x: b.x * t.s + t.dx, y: b.y * t.s + t.dy, w: b.w * t.s, h: b.h * t.s }
   }
 
+  private nest(which: Kind): Nest {
+    const made = this.nests[which]
+    if (made) return made
+    const wrap = div(`position:${this.how === 'screen' || this.how === 'on' ? 'fixed' : 'absolute'};left:0;top:0;pointer-events:none;${this.how === 'in' || this.how === 'on' ? 'overflow:clip;' : ''}`)
+    const across = div('position:absolute;left:0;top:0;width:0;height:0;'), mover = div('position:absolute;left:0;top:0;width:0;height:0;')
+    across.append(mover); wrap.append(across)
+    // A bar that holds still takes its place from the window, so it isn't put inside what scrolls past it.
+    ;(this.how === 'in' && this.parent ? this.parent.nest(which).mover : this.hosts[which]).append(wrap)
+    return (this.nests[which] = { wrap, across, mover, slides: {}, travel: '' })
+  }
+
   private sheet(which: Kind): Sheet {
     const made = this.sheets[which]
     if (made) return made
-    const nested = this.key.startsWith('in:')
-    const wrap = div(`position:${this.key === 'screen' ? 'fixed' : 'absolute'};left:0;top:0;pointer-events:none;${nested ? 'overflow:clip;' : ''}`)
-    const mover = div('position:absolute;left:0;top:0;width:0;height:0;')
     const canvas = document.createElement('canvas')
     canvas.style.cssText = 'position:absolute;display:block;pointer-events:none;'
-    mover.append(canvas); wrap.append(mover)
-    this.hosts[which].append(wrap)
-    const s: Sheet = { wrap, mover, canvas, ctx: canvas.getContext('2d')! }
+    this.nest(which).mover.append(canvas)
+    const s: Sheet = { canvas, ctx: canvas.getContext('2d')! }
     this.sheets[which] = s
     this.fit(s)
     return s
@@ -146,45 +175,55 @@ export class Layer {
   private wantScale() { return Math.min(3, devicePixelRatio || 1) }
 
   private extent() {
-    if (this.key === 'screen') return { w: innerWidth, h: innerHeight }
+    if (this.how === 'screen') return { w: innerWidth, h: innerHeight }
+    if (this.how === 'on') { const v = this.view(); return { w: v.x + v.w, h: v.y + v.h } }
     // In full screen the page behind may be smaller than the window.
     if (document.fullscreenElement) return { w: scrollX + innerWidth, h: scrollY + innerHeight }
-    const el = this.key === 'page' ? document.documentElement : this.scroller!
+    const el = this.how === 'page' ? document.documentElement : this.el!
     return { w: Math.max(el.scrollWidth, el.clientWidth), h: Math.max(el.scrollHeight, el.clientHeight) }
   }
 
   private retile() {
     // Our own canvas can prop the page open after its content shrinks, so measure without it.
-    for (const s of Object.values(this.sheets)) s.wrap.style.display = 'none'
+    const mine = Object.values(this.nests)
+    for (const n of mine) n.wrap.style.display = 'none'
     const v = this.view(), max = this.extent()
-    for (const s of Object.values(this.sheets)) s.wrap.style.display = ''
+    for (const n of mine) n.wrap.style.display = ''
     this.scale = this.wantScale()
-    const over = this.key === 'screen' ? 0 : v.h * 0.9
-    const y = Math.max(0, Math.floor(v.y - over)), x = Math.max(0, Math.floor(v.x))
+    const still = this.how === 'screen' || this.how === 'on', free = this.how === 'on' ? -Infinity : 0
+    const down = still ? 0 : v.h * 0.9, side = still || max.w <= v.x + v.w + 1 && v.x <= 0 ? 0 : v.w * 0.5
+    const x = Math.max(free, Math.floor(v.x - side)), y = Math.max(free, Math.floor(v.y - down))
     this.tile = {
       x, y,
-      w: Math.max(1, Math.min(max.w, Math.ceil(v.x + v.w)) - x),
-      h: Math.max(1, Math.min(max.h, Math.ceil(v.y + v.h + over)) - y),
+      w: Math.max(1, Math.min(max.w, Math.ceil(v.x + v.w + side)) - x),
+      h: Math.max(1, Math.min(max.h, Math.ceil(v.y + v.h + down)) - y),
     }
     for (const s of Object.values(this.sheets)) this.fit(s)
   }
 
   /** Line the layer up with the thing it scrolls with. */
-  private place() {
-    for (const s of Object.values(this.sheets)) {
-      if (this.key === 'screen') continue
-      const host = (s.wrap.getRootNode() as ShadowRoot).host.getBoundingClientRect()
-      if (this.key === 'page') {
-        s.wrap.style.left = `${-scrollX - host.left}px`; s.wrap.style.top = `${-scrollY - host.top}px`
+  place() {
+    if (this.how === 'screen') return
+    this.parent?.place()
+    for (const n of Object.values(this.nests)) {
+      // Where our box starts from. Inside another layer that is worked out, not measured, because the browser
+      // moves its scrolled boxes a moment after telling us about the scroll.
+      const h = this.how === 'in' && this.parent ? null : (n.wrap.getRootNode() as ShadowRoot).host.getBoundingClientRect()
+      const o = h ?? this.parent!.origin(), base = { left: o.x, top: o.y }
+      if (this.how === 'page') { n.wrap.style.left = `${-scrollX - base.left}px`; n.wrap.style.top = `${-scrollY - base.top}px`; continue }
+      const el = this.el as HTMLElement, r = rectOf(el)
+      if (this.how === 'on') {
+        // Show only where the bar itself could show, then move to the bar.
+        const all = { x: 0, y: 0, w: innerWidth, h: innerHeight }, w = windowOf(el), v = w ? meet(all, w) : all
+        Object.assign(n.wrap.style, { left: `${v.x}px`, top: `${v.y}px`, width: `${v.w}px`, height: `${v.h}px` })
+        n.across.style.left = `${r.x - v.x}px`; n.mover.style.top = `${r.y - v.y}px`
         continue
       }
-      const el = this.scroller as HTMLElement, r = el.getBoundingClientRect()
-      Object.assign(s.wrap.style, {
-        left: `${r.left + el.clientLeft - host.left}px`, top: `${r.top + el.clientTop - host.top}px`,
+      Object.assign(n.wrap.style, {
+        left: `${r.x + el.clientLeft - base.left}px`, top: `${r.y + el.clientTop - base.top}px`,
         width: `${el.clientWidth}px`, height: `${el.clientHeight}px`,
       })
-      s.mover.style.left = `${-el.scrollLeft}px`
-      this.slide(s, el)
+      this.slide(n, el)
     }
   }
 
@@ -192,24 +231,24 @@ export class Layer {
    * Move with a scrolling box. Tying the movement to the box's own scroll
    * timeline lets the browser keep the two in step without waiting for script.
    */
-  private slide(s: Sheet, el: HTMLElement) {
-    const travel = el.scrollHeight - el.clientHeight
-    const tag = `${travel}`
+  private slide(n: Nest, el: HTMLElement) {
+    const down = el.scrollHeight - el.clientHeight, side = el.scrollWidth - el.clientWidth, travel = `${down} ${side}`
     const Timeline = (window as unknown as { ScrollTimeline?: new (o: object) => AnimationTimeline }).ScrollTimeline
-    if (Timeline && s.mover.dataset.travel !== tag) {
-      s.slide?.cancel()
-      s.slide = undefined
-      s.mover.dataset.travel = tag
-      s.mover.style.top = '0px'
-      if (el.scrollTop >= 0 && getComputedStyle(el).flexDirection !== 'column-reverse') {
-        s.slide = s.mover.animate(
-          [{ transform: 'translateY(0)' }, { transform: `translateY(${-travel}px)` }],
-          { timeline: new Timeline({ source: el, axis: 'block' }), fill: 'both' } as KeyframeAnimationOptions,
-        )
+    if (n.travel !== travel) {
+      n.travel = travel
+      n.slides.x?.cancel(); n.slides.y?.cancel(); n.slides = {}
+      n.mover.style.top = n.across.style.left = '0px'
+      const cs = getComputedStyle(el)
+      const tie = (box: HTMLElement, axis: 'x' | 'y', far: number) => {
+        const move = (px: number) => `translate${axis.toUpperCase()}(${px}px)`
+        n.slides[axis] = box.animate([{ transform: move(0) }, { transform: move(-far) }], { timeline: new Timeline!({ source: el, axis }), fill: 'both' } as KeyframeAnimationOptions)
       }
+      // Boxes that start from the bottom or the right count backwards, so those are placed by hand.
+      if (Timeline && down > 0 && el.scrollTop >= 0 && cs.flexDirection !== 'column-reverse') tie(n.mover, 'y', down)
+      if (Timeline && side > 0 && el.scrollLeft >= 0 && cs.direction !== 'rtl' && cs.flexDirection !== 'row-reverse') tie(n.across, 'x', side)
     }
-    // Boxes that scroll upwards from the bottom, or no timeline support: place it by hand.
-    if (!s.slide) s.mover.style.top = `${-el.scrollTop}px`
+    if (!n.slides.y) n.mover.style.top = `${-el.scrollTop}px`
+    if (!n.slides.x) n.across.style.left = `${-el.scrollLeft}px`
   }
 
   redraw() {
@@ -248,7 +287,7 @@ export class Layer {
         b.className = 'cover'
         b.addEventListener('click', e => { e.stopPropagation(); this.onCover(c.id) })
         this.covers.set(c.id, b)
-        this.sheet('ink').mover.append(b)
+        this.nest('ink').mover.append(b)
       }
       const r = this.box(c)
       b.setAttribute('aria-label', c.open ? 'Hide the answer again' : 'Show what is under this cover')
@@ -257,9 +296,26 @@ export class Layer {
     }
   }
 
+  private hidden = ''
+  /** Cut these parts of the window out of the layer. */
+  hide(rects: Rect[]) {
+    const seen = this.how === 'in' ? viewOf(this.el!) : { x: 0, y: 0, w: innerWidth, h: innerHeight }
+    const over = rects.map(r => meet(r, seen)).filter(r => r.w > 0 && r.h > 0)
+    for (const n of Object.values(this.nests)) {
+      if (!over.length) { if (this.hidden) n.wrap.style.clipPath = ''; continue }
+      // The corners go round clockwise and each hole the same way, so "evenodd" leaves the holes empty.
+      const b = n.wrap.getBoundingClientRect(), far = 1e5
+      const box = (x: number, y: number, x2: number, y2: number) => `M${x} ${y}H${x2}V${y2}H${x}Z`
+      const path = this.how === 'in' ? box(0, 0, b.width, b.height) : box(-far, -far, far, far)
+      n.wrap.style.clipPath = `path(evenodd, "${path}${apart(over).map(r => box(Math.round(r.x - b.x), Math.round(r.y - b.y), Math.round(r.x + r.w - b.x), Math.round(r.y + r.h - b.y))).join('')}")`
+    }
+    this.hidden = over.length ? 'some' : ''
+  }
+
   destroy() {
-    for (const s of Object.values(this.sheets)) { s.slide?.cancel(); s.wrap.remove() }
-    this.sheets = {}; this.covers.clear()
+    this.el?.removeEventListener('scroll', this.onScroll)
+    for (const n of Object.values(this.nests)) { n.slides.x?.cancel(); n.slides.y?.cancel(); n.wrap.remove() }
+    this.sheets = {}; this.nests = {}; this.covers.clear()
   }
 
   /** Where the ink canvas is on screen, against where it should be. Used by the tests. */
@@ -274,6 +330,71 @@ export class Layer {
 const shifted = (a?: Rect, b?: Rect) => !!a !== !!b || (!!a && !!b && Math.abs(a.x - b.x) + Math.abs(a.y - b.y) + Math.abs(a.w - b.w) + Math.abs(a.h - b.h) > 1)
 const anchorKey = (i: Item) => { const a = i.anchor!; return `${a.path}|${a.text ?? ''}|${a.x}|${a.y}|${a.w ?? ''}` }
 
-export function scrollerFor(key: LayerKey): Element | null {
-  return key.startsWith('in:') ? find(key.slice(3)) : null
+/** The element a layer belongs to, found again from its key. */
+export const elementFor = (key: LayerKey): Element | null => (key === 'page' || key === 'screen' ? null : find(key.slice(3)))
+
+/** The parts of a bar that hide what is behind it. */
+const solid = (el: Element | null, bar: Element) => {
+  for (; el; el = above(el)) {
+    if (/^(img|video|canvas|iframe)$/.test(el.localName)) return true
+    const cs = getComputedStyle(el), m = cs.backgroundColor.match(/[\d.]+/g)
+    if (cs.backgroundImage !== 'none' || (m && (m.length < 4 || +m[3] >= 0.5)) || (cs.backdropFilter && cs.backdropFilter !== 'none')) return true
+    if (el === bar) return false
+  }
+  return false
+}
+
+/**
+ * Headers, side panels and pop-ups that stay put while the page slides under
+ * them. Ink on the page should slide under them too, so it is cut away there.
+ */
+export class Bars {
+  private bars: Element[] = []
+  private looked = 0
+
+  /** Find them by feeling along the window's edges and middle, which is far cheaper than searching the whole page. */
+  look(layers: Layer[], surface: HTMLElement) {
+    if (!layers.some(l => l.items.length && l.how !== 'screen')) { this.bars = []; this.cut(layers); return }
+    const now = performance.now()
+    if (now - this.looked > 400) {
+      this.looked = now
+      const seen = new Set<Element>(), w = innerWidth, h = innerHeight, was = surface.style.pointerEvents
+      surface.style.pointerEvents = 'none'
+      for (const x of [w * 0.02, w * 0.15, w * 0.32, w * 0.5, w * 0.68, w * 0.85, w * 0.98]) for (const y of [4, 28, 60, 110, h * 0.3, h * 0.5, h * 0.75, h - 60, h - 8]) {
+        const top = stackAt(x, y).find(e => !e.hasAttribute(OURS))
+        if (!top) continue
+        for (const { how, el } of homesOf(top)) if (how === 'on' && !seen.has(el) && solid(top, el)) seen.add(el)
+      }
+      surface.style.pointerEvents = was
+      this.bars = [...seen]
+    }
+    this.cut(layers)
+  }
+
+  cut(layers: Layer[]) {
+    const live = this.bars.filter(b => b.isConnected).map(el => ({ el, r: rectOf(el) })).filter(b => b.r.w > 0 && b.r.h > 0)
+    for (const l of layers) {
+      if (!l.items.length || l.how === 'screen') continue
+      // A bar doesn't hide its own ink, nor that of anything inside it.
+      l.hide(live.filter(b => { for (let e = l.el; e; e = above(e)) if (e === b.el) return false; return true }).map(b => b.r))
+    }
+  }
+}
+
+/** Cut rectangles up so that none overlap, since two holes on top of each other would make a patch. */
+function apart(list: Rect[]): Rect[] {
+  const out: Rect[] = []
+  for (const r of list) {
+    let bits = [r]
+    for (const o of out) bits = bits.flatMap(b => {
+      const m = meet(b, o)
+      if (m.w <= 0 || m.h <= 0) return [b]
+      return [
+        { x: b.x, y: b.y, w: b.w, h: m.y - b.y }, { x: b.x, y: m.y + m.h, w: b.w, h: b.y + b.h - m.y - m.h },
+        { x: b.x, y: m.y, w: m.x - b.x, h: m.h }, { x: m.x + m.w, y: m.y, w: b.x + b.w - m.x - m.w, h: m.h },
+      ].filter(q => q.w > 0 && q.h > 0)
+    })
+    out.push(...bits)
+  }
+  return out
 }

@@ -16,8 +16,22 @@ export function innerDoc(el: Element): Document | null {
 }
 const outerFrame = (el: Element): Element | null => { try { return el.ownerDocument.defaultView?.frameElement ?? null } catch { return null } }
 
-/** The element above this one, stepping out of a frame when it runs out of page. */
-export const above = (el: Element): Element | null => el.parentElement ?? outerFrame(el)
+/** Web components keep their insides in a private tree. An extension may look into closed ones too. */
+export function shadowOf(el: Element): ShadowRoot | null {
+  if (el.shadowRoot) return el.shadowRoot
+  if (!el.localName.includes('-')) return null
+  const dom = (globalThis as { chrome?: { dom?: { openOrClosedShadowRoot?(e: Element): ShadowRoot | null } } }).chrome?.dom
+  try { return dom?.openOrClosedShadowRoot?.(el) ?? null } catch { return null }
+}
+const isShadow = (n: Node): n is ShadowRoot => n.nodeType === 11 && 'host' in n
+
+/** The element this one is laid out inside, stepping out of slots, web components and frames. */
+export function above(el: Element): Element | null {
+  if (el.assignedSlot) return el.assignedSlot
+  if (el.parentElement) return el.parentElement
+  const root = el.getRootNode()
+  return isShadow(root) ? root.host : outerFrame(el)
+}
 export const foreign = (el: Element) => el.ownerDocument !== document
 
 const inside = (f: Element) => { const r = rectOf(f); return { x: r.x + f.clientLeft, y: r.y + f.clientTop, w: f.clientWidth, h: f.clientHeight } }
@@ -30,9 +44,11 @@ export function rectOf(el: Element): Rect {
   return { x: r.x + o.x, y: r.y + o.y, w: r.width, h: r.height }
 }
 
-/** Everything under a point, topmost first, looking into frames. */
-export function stackAt(x: number, y: number, doc: Document = document): Element[] {
-  return doc.elementsFromPoint(x, y).flatMap(el => {
+/** Everything under a point, topmost first, looking into frames and web components. */
+export function stackAt(x: number, y: number, doc: Document | ShadowRoot = document): Element[] {
+  return doc.elementsFromPoint(x, y).filter(el => el.getRootNode() === doc).flatMap(el => {
+    const shadow = shadowOf(el)
+    if (shadow) return [...stackAt(x, y, shadow), el]
     const inner = innerDoc(el)
     if (!inner) return [el]
     const r = el.getBoundingClientRect()
@@ -40,16 +56,27 @@ export function stackAt(x: number, y: number, doc: Document = document): Element
   })
 }
 
-const STEP = ' >>> '
+const STEP = ' >>> ', INTO = ' >> '
+/** Follow a path written by `pathTo`, into frames (" >>> ") and web components (" >> "). */
 export function findPath(path: string): Element | null {
-  let doc: Document | null = document, el: Element | null = null
-  for (const part of path.split(STEP)) {
+  let root: Document | ShadowRoot | null = document, el: Element | null = null
+  for (const part of path.split(/ >>>? /)) {
     if (part[0] === '@') return el
-    if (!doc) return null
-    try { el = doc.querySelector(part) } catch { return null }
-    doc = el && innerDoc(el)
+    if (!root) return null
+    if (part[0] === '/') {
+      // Selectors can't say "directly under the root", so a component's insides are found by counting.
+      let at: ParentNode | undefined = root
+      for (const n of part.slice(1).split('/')) at = at?.children[+n]
+      el = (at as Element | undefined) ?? null
+    } else try { el = root.querySelector(part) } catch { return null }
+    root = el && (innerDoc(el) ?? shadowOf(el))
   }
   return el
+}
+export const joinShadow = (host: string, el: Element) => {
+  const steps: number[] = []
+  for (let e: Element | null = el; e; e = e.parentElement) steps.unshift([...(e.parentNode?.children ?? [])].indexOf(e))
+  return `${host}${INTO}/${steps.join('/')}`
 }
 export const joinPath = (outer: string, inner: string) => outer + STEP + inner
 export const inFrame = (path: string) => path.includes(STEP)
@@ -65,23 +92,31 @@ export function reported(path: string, frame: Element): Rect | null | undefined 
 }
 
 const clippers = new WeakMap<Element, Element[]>()
-/** The part of the window an element can show in: its frames, and any scrolling boxes around it. */
-export function windowOf(el: Element, itself = false): Rect | null {
-  let list = clippers.get(el)
+/**
+ * The part of the window an element can show in: its frames, and any boxes
+ * around it that hide what overflows. Stops at `until`, whose own edges are
+ * looked after elsewhere.
+ */
+export function windowOf(el: Element, itself = false, until: Element | null = null): Rect | null {
+  const key = itself ? el : above(el)
+  if (!key) return null
+  let list = clippers.get(key)
   if (!list) {
     list = []
-    for (let e: Element | null = itself ? el : above(el); e; e = above(e)) {
+    for (let e: Element | null = key; e; e = above(e)) {
       const root = e.ownerDocument.documentElement
       if (e.localName === 'iframe' || (e !== root && e !== e.ownerDocument.body && getComputedStyle(e).overflow !== 'visible')) list.push(e)
     }
-    clippers.set(el, list)
+    clippers.set(key, list)
   }
   let r: Rect | null = null
   for (const e of list) {
-    const b = inside(e)
-    if (!r) { r = b; continue }
-    const x = Math.max(r.x, b.x), y = Math.max(r.y, b.y)
-    r = { x, y, w: Math.max(0, Math.min(r.x + r.w, b.x + b.w) - x), h: Math.max(0, Math.min(r.y + r.h, b.y + b.h) - y) }
+    if (e === until) break
+    r = r ? meet(r, inside(e)) : inside(e)
   }
   return r
+}
+export function meet(a: Rect, b: Rect): Rect {
+  const x = Math.max(a.x, b.x), y = Math.max(a.y, b.y)
+  return { x, y, w: Math.max(0, Math.min(a.x + a.w, b.x + b.w) - x), h: Math.max(0, Math.min(a.y + a.h, b.y + b.h) - y) }
 }

@@ -23,14 +23,17 @@ export interface Anchor {
   w?: number
   /** Height when drawn, for slides and pictures on websites. */
   h?: number
+  /** Written entirely inside a box that hides what overflows, so it is hidden with the rest. */
+  within?: true
 }
 
 /**
- * Which coordinate space an item lives in:
- * `page` scrolls with the document, `screen` is fixed to the glass, and
- * `in:<css path>` scrolls with a scrolling box inside the page.
+ * Which coordinate space an item lives in: `page` scrolls with the document,
+ * `screen` is fixed to the glass, `in:<path>` scrolls with a box inside the
+ * page, and `on:<path>` rides on a bar or panel that holds its place while
+ * things scroll past it.
  */
-export type LayerKey = 'page' | 'screen' | `in:${string}`
+export type LayerKey = 'page' | 'screen' | `in:${string}` | `on:${string}`
 
 interface Base {
   id: string; z: number; layer: LayerKey; anchor?: Anchor; color: string
