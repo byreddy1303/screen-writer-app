@@ -95,6 +95,8 @@ The save button then offers the PDF with your ink, only the slides you wrote on,
 
 ## Shapes and highlighting
 
+![A state diagram, a table, axes, wavy underlines and a highlighted line](docs/shapes.png)
+
 - **Shapes** (G) has 35, from boxes and brackets to logic gates, axes and tables, drawn in any pen. Pull a shape's dots to resize it. Click one to change its pen, colour or thickness, or turn it into another.
 - **Wavy underlines** (U) can be as thick, tight and high as you like. Pull an end and it gains waves instead of stretching.
 - **A curved arrow** bends by its middle dot, right round into a loop, for state diagrams.
