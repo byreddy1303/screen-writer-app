@@ -84,6 +84,23 @@ An open document and the library both need to change its details. If both saved 
 
 Private notes are encrypted with a random key (AES-GCM) that is only in memory while the safe is open. The key itself is stored locked by the password (PBKDF2) and, if wanted, in the Mac's keychain, handed over only after Touch ID. Private notes never reach the search index, a pasted link in one is never looked up, and the window is kept out of screen sharing while one is showing.
 
+## Notes beside a slide
+
+A white note slide is a page of the document like any other, with a key of its own (`+notes-960x540-k3f9`) that says how large it began. That one decision gives it ink, undo, the page panel, PDFs and backups without special cases. What sets it apart is that it belongs to a page: `Doc.arrange` always puts it right behind its slide, whatever is moved, copied or removed, and it has no number of its own.
+
+What is on it is a **board** (`src/notes/graph.ts`): cards with a place and a width, and lines between them. A card's text is the same document the note editor uses, so anything a note can hold, a card can. Everything about boards that can be worked out without a page (trees, arranging, finding free room, shrinking and opening) is plain functions on plain data, with tests.
+
+- **It grows on any side.** A board measures 800 across to begin with, and the slide is the box round its cards. Growing to the left or upwards moves the slide's corner, so ink is measured from where the corner first was (`.origin`) and never has to be rewritten.
+- **One history.** Moving a card carries the handwriting lying on it, so both go into one step of the ink's own undo (`InkDoc.alongside`).
+- **An editor only where it is needed.** Cards are drawn by the editor that would edit them, but only the one being written in can be typed in. It costs a few milliseconds a card, and only the slide in sight has any.
+- **The same look everywhere.** Thumbnails, PDFs, the wall of notes and the maker's preview all come from one place (`src/notes/face.ts`), which lays the slide out off-screen in a shadow root. In the Mac app a PDF gets the page as printed by Chromium, so words stay words. The extension can't print, so it uses the picture.
+
+**Pasting** (`src/notes/paste.ts`) reads the HTML a chat site puts on the clipboard. Formulas are taken from the TeX that KaTeX and MathJax leave inside them, code keeps its language, buttons and line numbers go, and code that is really a diagram is drawn. When only plain text was copied it is read as Markdown.
+
+**When a slide comes back** (`src/notes/due.ts`): missed, the next day; shaky, in two; known, after 3, 7, 16, 35, 75 and 150 days, moving one step along each time it is known again. A slip starts it over.
+
+**Reading words in pictures** (`src/mac/eyes.ts`) uses the Mac's own Vision framework through `osascript`, so the app needs nothing compiled. Pages go four at a time, nearest first, only while nobody is writing. The lines are kept with their places and laid over the page unseen, as pdf.js does with printed text.
+
 ## The Telugu calendar
 
 `src/calendar/sky.ts` finds the Sun and Moon with Astronomy Engine and turns them into dates. A tithi is each 12° the Moon gains on the Sun. A star is each 13°20′ of the Moon's own path, measured from a fixed star (Lahiri ayanamsa). A month is named by where the Sun is at the new moon that begins it, and repeats if the Sun doesn't change rasi during it.
@@ -105,7 +122,8 @@ The body is plain, so writing stands out. Every edge carries a woven border, and
 | `src/calendar` | The Telugu calendar and its lessons |
 | `src/guide` | The guide to the arts, its drawings and its map |
 | `src/ext` | The extension: background worker, page script, full-page capture |
-| `src/pages` | The PDF reader and notebooks, used by both, and the extension's library |
+| `src/pages` | The PDF reader and notebooks, used by both, the PDF maker, and the extension's library |
+| `src/notes` | White slides: cards and lines, pasting, diagrams, recall, and when a slide is due |
 | `src/export` | PNG, PDF and HTML output |
 | `src/platform` | Storage |
 | `src/mac` | The windows, menus, Touch ID and printing that only the Mac can do |

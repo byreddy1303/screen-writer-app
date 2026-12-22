@@ -2,7 +2,7 @@
 
 # Kalam కలం
 
-A writing app for the Mac, dressed in the weaves of Andhra and Telangana. Type notes, write by hand, keep a journal, and open any PDF to write on it and add pages of your own. A Telugu calendar and a guide to the arts are part of it.
+A writing app for the Mac, dressed in the weaves of Andhra and Telangana. Type notes, write by hand, keep a journal, and open any PDF to write on it, with a white slide for your own notes beside every slide of it. A Telugu calendar and a guide to the arts are part of it.
 
 It comes with **Screen Writer**, a Chrome extension that writes on any web page. Everything stays on your Mac. There is no account, no server and no tracking.
 
@@ -13,6 +13,7 @@ It comes with **Screen Writer**, a Chrome extension that writes on any web page.
 | | |
 |---|---|
 | **Library** గ్రంథాలయం | Notes, notebooks and PDFs, on shelves you name. Search looks inside every PDF, page by page |
+| **Revise** పునశ్చరణ | The slides whose turn has come round again, and every doubt, formula, trap and earlier question you marked, from every PDF, in one place |
 | **Calendar** పంచాంగం | Telugu and English dates side by side, with festivals, fasts and the day's timings for 15 cities. Ugadi and Deepavali, and also Medaram, Bonalu, the nine evenings of Bathukamma and Sirimanotsavam. Includes a way to learn to read it |
 | **Journal** దినచర్య | A page a day, with its Telugu date, its festival, and one of the nine rasas for how it felt |
 | **Tijori** తిజోరీ | Private notes, encrypted, opened with a password or Touch ID |
@@ -28,6 +29,25 @@ A long note is laid out as pages, with a woven border between each and the next.
 ![A woven border between two pages of a note](docs/note.png)
 
 To revise, select words and press the striped button to cover them, then press the eye to test yourself.
+
+Paste an answer from ChatGPT and its headings, tables, formulas, code and diagrams come in as they should. Mermaid and Graphviz code is drawn. There are 33 typefaces, nine of them Telugu, and any other on your Mac.
+
+### Notes beside every slide
+
+![A slide with a map of notes on the white slide beside it](docs/slides.png)
+
+Press **Notes** (B) in any PDF or notebook. Every page has a plain white slide of its own, the same size, that belongs to it: it moves, copies and leaves with its page, and page numbers stay as they were.
+
+- Put any number of notes on it, joined to each other and to exact places on the slide. **N** starts one, **⇥** hangs one from it, **⇧↵** adds the next, and one button arranges them all.
+- A note holds text, tables, formulas, code, diagrams, pictures, links, checklists and handwriting. Cut a part out of the slide (**S**), or select its words, and it becomes a note that knows where it came from.
+- The white slide grows on any side as you fill it. Shrink one note, fold a branch, or shrink the whole map to its titles and open it again. Any slide can be tucked away to a strip.
+- Mark a note as a key point, formula, example, trap, doubt or PYQ, and see all of one kind together.
+- **Recall** covers your notes with a cloth. Say what you remember, lift it, and mark how it went. Missed slides come back the next day, known ones after three days, then a week, then longer.
+- **Make a PDF** of exactly the slides you want, chosen by hand or by rule, such as only those with doubts. Notes go after, beside or below their slide, at the end, on their own, or not at all, on slide-sized pages or A4. You see the real pages before saving. It can also go into your library as a new document in which everything can still be changed.
+
+If your slides are pictures, the Mac reads the words in them by itself, so they can be found, selected and highlighted.
+
+![Everything due and everything marked, across every PDF](docs/revise.png)
 
 ### PDFs and notebooks
 
@@ -113,13 +133,22 @@ The save button then offers the PDF with your ink, only the slides you wrote on,
 | ⌘O | Open a PDF | A, G, U | Free-form highlighter, shapes, wavy underline |
 | | | T, N | Text, sticky note |
 | ⌘J | Today's journal | S | Select, move, resize |
-| ⌘1 to ⌘5 | Library, Calendar, Journal, Tijori, Culture | C | Cover, tap to reveal |
+| ⌘1 to ⌘6 | Library, Revise, Calendar, Journal, Tijori, Culture | C | Cover, tap to reveal |
 | ⌘F | Search | L, F, O | Laser, fading ink, spotlight |
 | ⌘L | Lock Tijori | 1 to 6 | Colours |
 | ⌃⇥, ⌘W | Next tab, close tab | [ and ] | Thinner, thicker |
 | ⌘E | Pen in a note | ← → and X | Turn slides, leave one out |
 | ⌘\\ | Hide the side | M | Smaller tray |
 | ⌃⌥W | Write over any app | Esc | Put the pen down |
+
+| Notes beside a slide, with the pen down | |
+|---|---|
+| B, N, S | Show the notes, new note, cut a part out of the slide |
+| ⇥, ⇧↵, ↵ | Add a branch, add the next one, write in it |
+| Arrows, ⌥ with arrows | Go to the note on that side, move it |
+| Space, M, F | Open it large, shrink it, fold what hangs from it |
+| 1 to 6, 0 | Mark it, take the mark off |
+| J, L | Join it to something, arrange everything |
 
 In Chrome, **⌥W** takes the pens out and **⌥Q** switches between writing and using the page.
 
@@ -140,6 +169,7 @@ If line width doesn't change with pressure, the driver isn't sending pressure. T
 - Chrome lets no extension write on its own pages (`chrome://`, the Web Store). Use **Write on screen** there.
 - If you forget Tijori's password and can't use Touch ID, nobody can open it. That is what makes it private.
 - A web page's PDF and HTML copies are pictures, so their text can't be selected.
+- Only the Mac app can read words in slides that are pictures, and only it puts typed notes into PDFs as real text. In Chrome they go in as pictures.
 - If a site rewrites the text you wrote on, that ink goes back to its original position on the page.
 - Slides are told apart by a page-number box you can type in. A viewer without one is treated as a single page.
 - A picture that a page loads from another site is private to that site, so the pens can't tell whether it is dark. Highlighter on it goes by the page around it.

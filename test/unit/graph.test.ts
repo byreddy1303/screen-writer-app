@@ -38,10 +38,10 @@ test('separate notes fill the slide across before going down, and stay as wide a
   assert.equal(sheetFor(out, size, base).w, ACROSS); assert.ok(out.cards[1].x > out.cards[0].x); assert.equal(out.cards[1].y, out.cards[0].y)
 })
 
-test('one topic with several branches becomes a map around it', () => {
+test('one topic with several branches can be a map around it', () => {
   let b = EMPTY; const top = addCard(b, { x: 0, y: 0 }, { id: SLIDE }); b = top.board
   for (let i = 0; i < 6; i++) b = addCard(b, { x: 0, y: 0 }, { id: top.card.id }).board
-  const out = arrange(b, () => ({ w: 200, h: 60 }), base), c = out.cards[0]
+  const out = arrange(b, () => ({ w: 200, h: 60 }), base, 'middle'), c = out.cards[0]
   assert.equal(out.cards.filter(k => k.x > c.x + 200).length, 3); assert.equal(out.cards.filter(k => k.x + 200 < c.x).length, 3)
   const s = sheetFor(out, () => ({ w: 200, h: 60 }), base); assert.ok(Math.abs(c.x + 100 - (s.x + s.w / 2)) < 21, 'and the slide grows evenly round it')
 })
@@ -185,4 +185,15 @@ test('nothing is put down on top of a note', () => {
   const { b, size } = some(12), open = arrange(b, size, base), boxes = open.cards.map(c => boxOf(c, size)), s = { w: CARD, h: 90 }
   for (const o of boxes) { const p = clearOf(open, size, { x: o.x + 10, y: o.y + 10 }, s); for (const z of boxes) assert.ok(!meets({ ...p, ...s }, z)) }
   assert.deepEqual(clearOf(open, size, { x: 5000, y: 40 }, s), { x: 5000, y: 40 }, 'where there is room, it stays')
+})
+
+test('left to itself, a map is laid out the way it can be shown largest', () => {
+  // One idea with three things under it, one of which leads further: side by side it would be half as wide again.
+  let b: Board = EMPTY, c; const put = (from: string, h: number, w = CARD) => { ({ board: b, card: c } = addCard(b, { x: 0, y: 0, h, w }, { id: from })); return c.id }
+  const root = put(SLIDE, 90), f = put(root, 60), t = put(root, 180), trap = put(root, 66), d = put(trap, 76, 380), e = put(trap, 66); void [f, t, d, e]
+  const wide = (x: Board) => { const a = sheetFor(x, sizeIn(x), base); return a.w }
+  const auto = arrange(b, sizeIn(b), base), middle = arrange(b, sizeIn(b), base, 'middle'); assert.ok(wide(auto) <= wide(middle)); assert.ok(wide(auto) < 1100, `${wide(auto)}`)
+  // A chain of many steps goes down the page rather than off its side.
+  b = EMPTY; let last: string = SLIDE; for (let i = 0; i < 8; i++) last = put(last, 50)
+  assert.ok(wide(arrange(b, sizeIn(b), base)) <= 800)
 })

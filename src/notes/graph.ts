@@ -252,7 +252,14 @@ interface Block extends Size { at: Map<string, { x: number; y: number }> }
 export function arrange(b: Board, size: (id: string) => Size, base: Size, way: Way = 'auto'): Board {
   const t = treeOf(b), gone = folded(b, t), to = new Map<string, { x: number; y: number }>(), kids = (id: string) => (t.kids.get(id) ?? []).filter(k => !gone.has(k))
   const first = [...kids(SLIDE), ...t.loose], total = (l: number[], gap: number) => l.reduce((a, v) => a + v, 0) + Math.max(0, l.length - 1) * gap
-  if (way === 'auto') way = first.every(id => !kids(id).length) ? 'columns' : first.length === 1 && kids(first[0]).length > 2 ? 'middle' : 'right'
+  if (way === 'auto') {
+    if (first.every(id => !kids(id).length)) way = 'columns'
+    else {
+      // Whichever way can be shown largest beside the slide, where height is easier to come by than width.
+      const tries = (['right', ...(first.length === 1 && kids(first[0]).length > 2 ? ['middle'] : []), 'down'] as Way[]).map(w => { const next = arrange(b, size, base, w), a = around(next.cards.filter(c => !gone.has(c.id)).map(c => boxOf(c, size))); return { next, s: Math.min(1, ACROSS / (a.w + EDGE * 2), 1000 / (a.h + EDGE * 2)) } })
+      return tries.reduce((best, x) => (x.s > best.s * 1.06 ? x : best)).next
+    }
+  }
   // A line with words on it needs room for them.
   const said = new Map(b.links.filter(l => l.text).map(l => [`${l.a} ${l.b}`, l.text!.length])), gap = (k: string) => OUT + Math.min(130, Math.max(0, ...kids(k).map(c => said.get(`${k} ${c}`) ?? said.get(`${c} ${k}`) ?? 0)) * 6.6)
   const block = (id: string, dir: Way): Block => {
