@@ -94,8 +94,18 @@ test('before the update everything works', async () => {
   await clearErrors(); assert.deepEqual(await errors(), [])
 })
 
+// Hours can pass between new files landing in the folder and someone pressing reload.
+test('with the new files in place but not reloaded yet, open tabs and new ones still write and save', async () => {
+  await cp(TO, dir, { recursive: true, force: true })
+  await video.bringToFront(); await pause(400); await line(video, 340); assert.equal(await count(video), 2, 'the tab that was open')
+  const late = await open('watch?v=late'); await pause(1200)
+  assert.equal(await bars(late), 1, 'a new tab gets the pens'); await line(late, 300); await line(late, 360); assert.equal(await count(late), 2, 'and keeps its ink')
+  await late.reload(); await pause(1200); assert.equal(await count(late), 2); assert.equal(await bars(late), 1)
+  assert.deepEqual(await errors(), []); await late.close()
+})
+
 test('pages that were open keep working without a refresh, and what is written there is saved', async () => {
-  await cp(TO, dir, { recursive: true, force: true }); await press()
+  await press()
   assert.equal(await info('i.version'), JSON.parse(await readFile(join(TO, 'manifest.json'), 'utf8')).version)
   await video.bringToFront(); await pause(1500)
   // Pens that were out are out again. Versions before 1.2.1 didn't leave a note of it.
@@ -104,7 +114,7 @@ test('pages that were open keep working without a refresh, and what is written t
   assert.equal(await bars(video), 1, 'exactly one tray')
   assert.equal(await hosts(video), 5, 'exactly one copy on the page')
   await line(video, 380); await line(video, 440)
-  assert.equal(await count(video), 3, 'new ink is saved')
+  assert.equal(await count(video), 4, 'new ink is saved')
 })
 
 test('keys, moving to another address, and closing work in that tab', async () => {
@@ -112,7 +122,7 @@ test('keys, moving to another address, and closing work in that tab', async () =
   await video.evaluate(() => history.pushState(null, '', '/watch?v=two')); await pause(900)
   await pen(video); await line(video, 320)
   assert.equal(await count(video), 1, 'the next video has its own ink')
-  await video.evaluate(() => history.back()); await pause(900); assert.equal(await count(video), 3)
+  await video.evaluate(() => history.back()); await pause(900); assert.equal(await count(video), 4)
 })
 
 test('slides in another site’s frame turn one at a time and keep their own ink', async () => {
