@@ -57,9 +57,11 @@ export interface Meta {
   /** Pages shown only as a strip with their name. */
   small?: string[]
   /** How well each page was known when last revised. */
-  knows?: Record<string, { how: Knows; at: number }>
+  knows?: Record<string, Known>
 }
 export type Knows = 'known' | 'shaky' | 'missed'
+/** How it went, when, and how many times in a row it was known. */
+export interface Known { how: Knows; at: number; n?: number }
 interface Stored extends SavedInk { stamp: string }
 
 const JUNK = /^(utm_|fbclid|gclid|mc_|igshid|ref_src|si$)/

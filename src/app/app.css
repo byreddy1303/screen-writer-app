@@ -1,6 +1,9 @@
 @import "./theme.css";
 @import "./calendar.css";
 @import "./guide.css";
+@import "katex/dist/katex.min.css";
+@import "./text.css";
+@import "./revise.css";
 body { display: grid; grid-template-columns: 226px 16px 1fr; height: 100vh; overflow: hidden; background: var(--wall); user-select: none; -webkit-user-select: none }
 /* The side is a length of cloth, with its woven border facing the page. */
 #side { background: var(--side); color: var(--side-ink); display: flex; flex-direction: column; padding: 46px 10px 10px 12px; gap: 1px; min-height: 0; -webkit-app-region: drag; background-image: repeating-linear-gradient(90deg, rgb(255 255 255 / .028) 0 1px, transparent 1px 3px), repeating-linear-gradient(0deg, rgb(0 0 0 / .04) 0 1px, transparent 1px 3px) }

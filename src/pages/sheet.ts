@@ -17,9 +17,10 @@ import { Eyes } from './eyes'
 import { pickedWords } from './picked'
 import { Panel } from './panel'
 import { drawPaper, isDark, PAPERS } from './paper'
-import { copyIn, copyOut, EMPTY, SLIDE, turned } from '../notes/graph'
+import { amend, copyIn, copyOut, EMPTY, SLIDE, turned, type Card } from '../notes/graph'
 import type { Desk, Reader } from '../notes/desk'
 import type { DeskBar } from '../notes/bar'
+import type { Which } from '../notes/recall'
 
 /** True in the Mac app, where this page sits in a tab. Set when the app is built. */
 declare const APP: boolean
@@ -720,7 +721,6 @@ async function main() {
     doc = await Doc.open(meta)
   } catch (e) { return say(reason(e as Error)) }
   document.body.classList.remove('loading')
-  const page = q.get('page')
   history.replaceState(null, '', `?id=${encodeURIComponent(meta.id)}`)
   tell('title', { id: meta.id, title: meta.title })
   { const c = coverOf(meta); keepTo(EDGE_OF[c.cloth], c.way) }
@@ -771,7 +771,18 @@ async function main() {
     await putMeta({ ...meta, count: w.doc.size })
   } })
   if (meta.beside) await pair(true, true)
-  if (page) goTo(page)
+  /** Where an address leads inside this document: a page, one note, or a round of recall. */
+  const arrive = async (at: URLSearchParams) => {
+    const n = at.get('page'), card = at.get('card')?.split('|'), round = at.get('recall')
+    if (n) goTo(n)
+    if (card) { const d = await notes(); if (doc.page(card[0]) || doc.boards.has(card[0])) await d.show(card[0], card[1]) }
+    if (round) { await notes(); (await import('../notes/recall')).recall(desk!, bar!, round as Which) }
+  }
+  Object.assign(window, {
+    arrive: (s: string) => void arrive(new URLSearchParams(s)),
+    async amendNote(key: string, card: string, c: Partial<Card>) { const d = await notes(); if (!doc.boards.has(key)) return false; d.change(key, amend(doc.boardOf(key), card, c)); await d.flush(); return true },
+  })
+  setTimeout(() => void arrive(q))
   const lighten = () => { if (isDark(meta.paper) && luminance(w.color ?? '#ffffff') < 0.35) w.setColor('#ffffff') }
   lighten()
   if (from && meta.kind === 'pdf') await bringOver(from)

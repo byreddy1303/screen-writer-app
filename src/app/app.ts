@@ -26,15 +26,15 @@ interface Tab { id: string; href: string; frame: HTMLIFrameElement; title: strin
 let tabs: Tab[] = [], on: Tab | null = null
 /** Tabs with something not yet on the disk. */
 const unsaved = new Set<string>()
-type Room = 'library' | 'calendar' | 'journal' | 'tijori' | 'guide' | 'settings'
+type Room = 'library' | 'revise' | 'calendar' | 'journal' | 'tijori' | 'guide' | 'settings'
 type Place = { at: Room; shelf?: string; kind?: Meta['kind'] }
 let place: Place = { at: 'library' }
 const idOf = (href: string) => new URL(href, location.href).searchParams.get('id') ?? href
-type Inner = Window & { flush?(): Promise<void>; goto?(page: string): void; absorb?(c: Partial<Meta>): Promise<void> }
+type Inner = Window & { flush?(): Promise<void>; goto?(page: string): void; absorb?(c: Partial<Meta>): Promise<void>; /** Go to a page, a note or a round of recall, as asked for in an address. */ arrive?(q: string): void; amendNote?(key: string, card: string, c: object): Promise<boolean> }
 
 async function openTab(href: string) {
   const id = idOf(href), had = tabs.find(t => t.id === id), page = new URL(href, location.href).searchParams.get('page')
-  if (had) { show(had); if (page) (had.frame.contentWindow as Inner | null)?.goto?.(page); return }
+  if (had) { show(had); const w = had.frame.contentWindow as Inner | null, q = new URL(href, location.href).searchParams; if (w?.arrive) w.arrive(q.toString()); else if (page) w?.goto?.(page); return }
   const frame = h('iframe', { title: 'Document', allow: 'fullscreen; clipboard-write; clipboard-read' }), t: Tab = { id, href, frame, title: '', used: 0 }
   frame.addEventListener('load', () => listen(frame.contentWindow!))
   tabs.push(t)
@@ -103,7 +103,7 @@ function drawSide() {
   }
   $('side').replaceChildren(
     h('div', { class: 'mark' }, h('b', {}, NAME), h('i', { lang: 'te' }, 'కలం')),
-    item('library', 'Library', { at: 'library' }, '⌘1', 'గ్రంథాలయం'), item('calendar', 'Calendar', { at: 'calendar' }, '⌘2', 'పంచాంగం'), item('journal', 'Journal', { at: 'journal' }, '⌘3', 'దినచర్య'), item('tijori', vault.open ? 'Tijori, open' : 'Tijori', { at: 'tijori' }, '⌘4', 'తిజోరీ'), item('guide', 'Culture', { at: 'guide' }, '⌘5', 'సంస్కృతి'),
+    item('library', 'Library', { at: 'library' }, '⌘1', 'గ్రంథాలయం'), item('recall', 'Revise', { at: 'revise' }, '⌘2', 'పునశ్చరణ'), item('calendar', 'Calendar', { at: 'calendar' }, '⌘3', 'పంచాంగం'), item('journal', 'Journal', { at: 'journal' }, '⌘4', 'దినచర్య'), item('tijori', vault.open ? 'Tijori, open' : 'Tijori', { at: 'tijori' }, '⌘5', 'తిజోరీ'), item('guide', 'Culture', { at: 'guide' }, '⌘6', 'సంస్కృతి'),
     h('div', { class: 'heading' }, h('span', {}, 'Shelves '), iconButton('plus', 'New shelf', () => void newShelf())),
     h('div', { class: 'shelves' }, ...shelves.map(shelf), ...(shelves.length ? [] : [h('p', {}, 'Make a shelf for each subject, then drag things onto it.')])),
     h('div', { class: 'foot' }, moonToday, h('button', { type: 'button', class: 'go', title: 'Write on top of any app  ⌃⌥W', onclick: () => native.overlay(), html: `${I.screen}<span>Write on screen</span>` }), item('gear', 'Settings', { at: 'settings' }, '⌘,', 'అమరికలు')))
@@ -415,7 +415,7 @@ async function settings() {
       act('Safety copies', 'Kalam also keeps the last three full copies by itself.', 'Show them', () => native.showCopies()),
       act('Bring a copy in', 'From another Mac, or from Screen Writer in Chrome. Nothing you have is replaced.', 'Choose a file', () => void choosePdf())),
     group('Chrome', h('p', {}, 'Screen Writer in Chrome writes on any web page. To bring its notebooks and PDFs here, open its library, choose “Save a full copy”, then bring that file in above.')),
-    group('Keys', h('dl', { class: 'keys' }, ...([['⌘N', 'New note'], ['⇧⌘N', 'New notebook'], ['⌘O', 'Open a PDF'], ['⌘J', 'Today’s journal'], ['⌘2', 'Calendar'], ['⌘5', 'Culture'], ['⌘F', 'Search'], ['⌘L', 'Lock Tijori'], ['⌘W', 'Close this tab'], ['⌃⇥', 'Next tab'], ['⌘\\', 'Hide the side'], ['⌘E', 'Pen in a note'], ['⌃⌥W', 'Write on the screen, from any app']]).flatMap(([k, v]) => [h('dt', {}, h('kbd', {}, k)), h('dd', {}, v)]))),
+    group('Keys', h('dl', { class: 'keys' }, ...([['⌘N', 'New note'], ['⇧⌘N', 'New notebook'], ['⌘O', 'Open a PDF'], ['⌘J', 'Today’s journal'], ['⌘2', 'Revise'], ['⌘3', 'Calendar'], ['⌘6', 'Culture'], ['⌘F', 'Search'], ['⌘L', 'Lock Tijori'], ['⌘W', 'Close this tab'], ['⌃⇥', 'Next tab'], ['⌘\\', 'Hide the side'], ['⌘E', 'Pen in a note'], ['⌃⌥W', 'Write on the screen, from any app']]).flatMap(([k, v]) => [h('dt', {}, h('kbd', {}, k)), h('dd', {}, v)]))),
     group('About', act(`${NAME} ${VERSION}`, 'Everything stays on this Mac. No account, no server, no tracking.', 'Show licences', async () => {
       const text = await (await fetch('licences.txt')).text(), d = h('dialog', { class: 'licences' }, h('h2', {}, 'Built with'), h('p', {}, 'The fonts, libraries and map in this app, and the terms their makers share them on.'), h('pre', { tabindex: '0' }, text), h('div', { class: 'row' }, h('button', { type: 'button', class: 'act', onclick: () => d.close() }, 'Close')))
       d.addEventListener('close', () => d.remove()); document.body.append(d); d.showModal()
@@ -430,12 +430,16 @@ async function go(to: Place, keep = false, day?: string) {
   if (!keep) { picked.clear(); if (on) show(null) }
   if (to.at !== 'library') query = ''
   const y = view.scrollTop
-  await { library: () => library(keep), calendar: () => almanac(day), journal, tijori, guide: culture, settings }[to.at]()
+  await { library: () => library(keep), revise: revision, calendar: () => almanac(day), journal, tijori, guide: culture, settings }[to.at]()
   if (moved || !$('ground').firstChild) { $('ground').innerHTML = groundSvg(GROUNDS[to.at]); void weave() }
   if (keep) view.scrollTop = y; else view.scrollTop = 0
   drawSide(); shield()
 }
-const GROUNDS: Record<Room, Ground> = { library: 'vine', calendar: 'muggu', journal: 'bathukamma', tijori: 'thread', guide: 'vine', settings: 'river' }
+const GROUNDS: Record<Room, Ground> = { library: 'vine', revise: 'thread', calendar: 'muggu', journal: 'bathukamma', tijori: 'thread', guide: 'vine', settings: 'river' }
+async function revision() {
+  const { revise } = await import('./revise')
+  await revise({ view, shelves, stay: () => place.at === 'revise', open: href => void openTab(href), async amend(id, key, card, c) { const t = tabs.find(x => x.id === id); return !!(await (t?.frame.contentWindow as Inner | null)?.amendNote?.(key, card, c)) } })
+}
 async function almanac(day?: string) {
   const { calendar } = await import('../calendar/page')
   await calendar({ view, openDay: d => void openTab(pageFor(dayId(d))), written: async () => new Set((await entries()).map(m => m.day!)), async keep(bytes, title) { const { keepPdf } = await import('../pages/document'), m = await keepPdf(bytes, title, { cover: { cloth: 'gadwal', way: 2 } }); void openTab(pageFor(m.id)) } }, day ? { tab: 'month', day } : undefined)
@@ -466,7 +470,7 @@ function keys(e: KeyboardEvent) {
   if (e.ctrlKey && k === 'tab') { e.preventDefault(); if (tabs.length) { const i = on ? tabs.indexOf(on) : -1; show(tabs[(i + (e.shiftKey ? tabs.length - 1 : 1) + tabs.length) % tabs.length]) } return }
   if (!mod || e.altKey) return
   const does: Record<string, () => void> = {
-    n: () => (e.shiftKey ? bookDialog() : void addNote()), o: () => void choosePdf(), j: () => openTab(pageFor(dayId(dayOf()))), w: () => { if (on) void closeTab(on); else window.close() }, ',': () => void go({ at: 'settings' }), '1': () => void go({ at: 'library' }), '2': () => void go({ at: 'calendar' }), '3': () => void go({ at: 'journal' }), '4': () => void go({ at: 'tijori' }), '5': () => void go({ at: 'guide' }), '\\': () => document.body.classList.toggle('bare'),
+    n: () => (e.shiftKey ? bookDialog() : void addNote()), o: () => void choosePdf(), j: () => openTab(pageFor(dayId(dayOf()))), w: () => { if (on) void closeTab(on); else window.close() }, ',': () => void go({ at: 'settings' }), '1': () => void go({ at: 'library' }), '2': () => void go({ at: 'revise' }), '3': () => void go({ at: 'calendar' }), '4': () => void go({ at: 'journal' }), '5': () => void go({ at: 'tijori' }), '6': () => void go({ at: 'guide' }), '\\': () => document.body.classList.toggle('bare'),
     ...(vault.open && { l: () => void lock() }), ...(!on && { f: async () => { if (place.at !== 'library') await go({ at: 'library' }); $('search').focus() } }),
   }
   if (does[k]) { e.preventDefault(); e.stopPropagation(); does[k]() }
@@ -524,7 +528,7 @@ async function main() {
       const m = await newNote({ title: `Screen, ${new Date().toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}` }), box = boxFor(m.id), src = await box.addFile(new Blob([arg as BlobPart], { type: 'image/png' }))
       await box.save(m, { doc: { type: 'doc', content: [{ type: 'picture', attrs: { src } }, { type: 'paragraph' }] }, items: [] }, m.title)
       openTab(pageFor(m.id))
-    } else if (what === 'do') ({ note: () => void addNote(), book: bookDialog, open: () => void choosePdf(), today: () => openTab(pageFor(dayId(dayOf()))), close: () => { if (on) void closeTab(on) }, library: () => void go({ at: 'library' }), calendar: () => void go({ at: 'calendar' }), journal: () => void go({ at: 'journal' }), tijori: () => void go({ at: 'tijori' }), guide: () => void go({ at: 'guide' }), settings: () => void go({ at: 'settings' }), lock: () => void lock() } as Record<string, () => void>)[arg as string]?.()
+    } else if (what === 'do') ({ note: () => void addNote(), book: bookDialog, open: () => void choosePdf(), today: () => openTab(pageFor(dayId(dayOf()))), close: () => { if (on) void closeTab(on) }, library: () => void go({ at: 'library' }), revise: () => void go({ at: 'revise' }), calendar: () => void go({ at: 'calendar' }), journal: () => void go({ at: 'journal' }), tijori: () => void go({ at: 'tijori' }), guide: () => void go({ at: 'guide' }), settings: () => void go({ at: 'settings' }), lock: () => void lock() } as Record<string, () => void>)[arg as string]?.()
   })
   const start = new URLSearchParams(location.search).get('open')
   if (start) openTab(start)

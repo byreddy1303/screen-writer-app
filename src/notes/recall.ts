@@ -1,28 +1,31 @@
 import { petals } from '../app/flourish'
 import { coverOf } from '../app/store'
-import { h } from '../app/ui'
+import { h, tell } from '../app/ui'
 import { clothTile, tileSvg, WAYS } from '../core/cloth'
 import type { Knows } from '../platform/library'
 import type { DeskBar } from './bar'
 import type { Desk } from './desk'
+import { after, loadOf } from './due'
 
 const HOW: { id: Knows; name: string; c: string; key: string }[] = [{ id: 'missed', name: 'Missed it', c: '#c0282d', key: '1' }, { id: 'shaky', name: 'Shaky', c: '#d9930d', key: '2' }, { id: 'known', name: 'Knew it', c: '#2f7d43', key: '3' }]
-type Which = 'notes' | 'weak' | 'starred' | 'all'
+export type Which = 'due' | 'fresh' | 'notes' | 'weak' | 'starred' | 'all'
 
 /**
  * Look at a slide, say to yourself what you noted about it, and only then lift
  * the cloth off your notes. How it went is kept with the slide, so the next
  * round, or a PDF, can be made of only what didn't stick.
  */
-export function recall(d: Desk, bar: DeskBar) {
+export function recall(d: Desk, bar: DeskBar, start?: Which) {
   const { r } = d, { doc, meta } = r
   if (document.getElementById('recall')) return
   const noted = doc.slides().filter(s => doc.notesOf(s).some(k => d.boardOf(k).cards.length || r.items().some(i => i.anchor?.path === `[data-sheet="${k}"]`)))
-  const weak = doc.slides().filter(s => /missed|shaky/.test(meta.knows?.[s]?.how ?? '')), sets: Record<Which, string[]> = { notes: noted, weak, starred: doc.slides().filter(s => meta.stars?.includes(s)), all: doc.slides() }
+  const weak = doc.slides().filter(s => /missed|shaky/.test(meta.knows?.[s]?.how ?? '')), load = loadOf(meta, doc.slides(), s => noted.includes(s)), sets: Record<Which, string[]> = { due: load.due, fresh: load.fresh, notes: noted, weak, starred: doc.slides().filter(s => meta.stars?.includes(s)), all: doc.slides() }
   const word = d.word.toLowerCase(), many = (n: number) => `${n} ${word}${n === 1 ? '' : 's'}`
   if (!noted.length) return r.w.toast('Write a note or two first. Then you can test yourself on them here.')
-  let which: Which = weak.length ? 'weak' : 'notes', shuffled = false
-  const list = h('div', { class: 'choices', role: 'radiogroup' }), say: [Which, string, string][] = [['weak', 'What didn’t stick last time', 'Missed or shaky'], ['notes', 'Everything with notes', ''], ['starred', 'Only what is starred', ''], ['all', `Every ${word}`, '']]
+  // Asked for from outside, there is nothing left to choose.
+  if (start && sets[start].length) return void run([...sets[start]])
+  let which: Which = load.due.length ? 'due' : weak.length ? 'weak' : 'notes', shuffled = false
+  const list = h('div', { class: 'choices', role: 'radiogroup' }), say: [Which, string, string][] = [['due', 'What is due today', 'Missed ones come back the next day, known ones after longer and longer'], ['weak', 'What didn’t stick last time', 'Missed or shaky'], ...(load.fresh.length < noted.length ? [['fresh', 'What you haven’t tried yet', ''] as [Which, string, string]] : []), ['notes', 'Everything with notes', ''], ['starred', 'Only what is starred', ''], ['all', `Every ${word}`, '']]
   const draw = () => list.replaceChildren(...say.filter(([w]) => sets[w].length).map(([w, label, hint]) => h('button', { type: 'button', role: 'radio', 'aria-checked': which === w, onclick: () => { which = w; draw() } }, h('b', {}, label), h('span', {}, hint ? `${hint}, ${many(sets[w].length)}` : many(sets[w].length)))))
   draw()
   const mix = h('label', { class: 'tick' }, h('input', { type: 'checkbox', onchange: (e: Event) => { shuffled = (e.target as HTMLInputElement).checked } }), 'Mix up the order')
@@ -54,7 +57,7 @@ export function recall(d: Desk, bar: DeskBar) {
       i = n; open = false; look(); clearTimeout(rising); d.veil(true); await r.go(all[i]); show(false)
     }
     const mark = (m: Knows, at: HTMLElement) => {
-      how.set(all[i], m); meta.knows = { ...meta.knows, [all[i]]: { how: m, at: Date.now() } }; r.keep(); r.stale()
+      how.set(all[i], m); meta.knows = { ...meta.knows, [all[i]]: after(meta.knows?.[all[i]], m) }; r.keep(); r.stale(); tell('changed')
       if (m === 'known') { const b = at.getBoundingClientRect(); petals(b.left + b.width / 2, b.top, 7, ['#f2c230', '#e9a21b', '#ffd76a']) }
       void go(i + 1)
     }

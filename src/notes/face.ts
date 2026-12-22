@@ -72,11 +72,7 @@ export class Press implements Artist {
   }
 
   async html(key: string) { return (await this.copy(key)).html }
-  sheet(title: string, parts: string[]) {
-    return `<!doctype html><html lang="en" class="plainly"><meta charset="utf-8"><base href="${new URL('.', location.href).href}"><title>${title.replace(/</g, '&lt;')}</title><link rel="stylesheet" href="faces.css"><link rel="stylesheet" href="sheet.css"><style>@page{size:A4;margin:14mm 13mm 15mm}
-      html,body{background:#fff!important;min-height:0;margin:0;color:#1b2142} h1{font:600 24px/1.25 var(--book);margin:0 0 14px} .ones{columns:2;column-gap:16px} .one{break-inside:avoid;margin:0 0 14px} .one .card{position:relative;box-shadow:none!important;outline:1px solid color-mix(in srgb,var(--c) 30%,#fff);width:auto!important} .one small{display:block;text-align:right;color:#59617d;font-size:12.5px;padding-top:3px} .one .card .tiptap{font-size:15px}</style>
-      <body><h1>${title.replace(/</g, '&lt;')}</h1><div class="ones noted">${parts.join('')}</div></body></html>`
-  }
+  sheet(title: string, parts: string[]) { return sheetOf(title, parts) }
 
   /* ---------- as a picture ---------- */
 
@@ -124,4 +120,11 @@ export class Press implements Artist {
     // The bytes belong to the window around this one, and pdf-lib only takes its own.
     return new Uint8Array(await native.printPdf(page))
   }
+}
+
+/** Loose notes one after another on A4, in two columns. */
+export function sheetOf(title: string, parts: string[]) {
+  return `<!doctype html><html lang="en" class="plainly"><meta charset="utf-8"><base href="${new URL('.', location.href).href}"><title>${title.replace(/</g, '&lt;')}</title><link rel="stylesheet" href="faces.css"><link rel="stylesheet" href="sheet.css"><style>@page{size:A4;margin:14mm 13mm 15mm}
+    html,body{background:#fff!important;min-height:0;margin:0;color:#1b2142} h1{font:600 24px/1.25 var(--book);margin:0 0 14px} .ones{columns:2;column-gap:16px} .one{break-inside:avoid;margin:0 0 14px} .one .card{position:relative;box-shadow:none!important;outline:1px solid color-mix(in srgb,var(--c) 30%,#fff);width:auto!important} .one small{display:block;text-align:right;color:#59617d;font-size:12.5px;padding-top:3px} .one .card .tiptap{font-size:15px} .from{column-span:all;font:600 16px/1.3 var(--book);margin:14px 0 10px;padding-bottom:4px;border-bottom:1.5px solid #cfd6e2}</style>
+    <body><h1>${title.replace(/</g, '&lt;')}</h1><div class="ones noted">${parts.join('')}</div></body></html>`
 }

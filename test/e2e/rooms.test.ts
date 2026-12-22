@@ -9,8 +9,6 @@ import { deck } from './deck.ts'
 import { OUT, pause, pixels as PNG, stroke, wave } from './helpers.ts'
 
 let a: App, p: Page, f: Frame
-interface R { doc: { order: string[]; meta: Record<string, any>; slides(): string[]; notesOf(s: string): string[]; boardOf(k: string): { cards: any[]; links: any[] }; page(k: string): any; numberOf(k: string): string }; desk: any; w: { doc: { items: any[] } } }
-declare global { interface Window { reader: R; goto(n: string): void } }
 const put = async (slide: string, list: { html: string; mark?: string; under?: number; spot?: object }[]) => {
   await f.evaluate(k => window.goto(k), slide); await pause(400)
   await f.evaluate(async list => { const d = window.reader.desk, k = d.target(), ids: string[] = []; for (const x of list) { const [id] = await d.put_([d.parse(x.html)], k, { mark: x.mark, from: x.under === undefined ? null : ids[x.under], spot: x.spot }); ids.push(id) } d.done(); d.pick(null) }, list); await pause(350)

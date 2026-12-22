@@ -36,3 +36,6 @@ export async function app(o: { width?: number; height?: number; dpr?: number; da
 }
 /** The page inside the tab that is showing. */
 export const inner = async (p: Page) => { const f = await (await p.waitForSelector('iframe.on')).contentFrame(); await f!.waitForLoadState('load'); return f! }
+/** What the reader leaves out for tests to look into. */
+export interface R { doc: { order: string[]; meta: Record<string, any>; slides(): string[]; notesOf(s: string): string[]; boardOf(k: string): { cards: any[]; links: any[] }; page(k: string): any; numberOf(k: string): string }; desk: any; w: { doc: { items: any[] } } }
+declare global { interface Window { reader: R; goto(n: string): void } }

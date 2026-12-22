@@ -69,7 +69,7 @@ test('a PDF opened from Finder lands in the library', async () => {
 
 test('the Go menu has every place, under the keys the side shows', async () => {
   const menu = await app.evaluate(({ Menu }) => Menu.getApplicationMenu()!.items.find(i => i.label === 'Go')!.submenu!.items.filter(i => i.type !== 'separator').map(i => [i.label, i.accelerator?.replace('CommandOrControl+', '')]))
-  assert.deepEqual(menu.slice(0, 5), [['Library', '1'], ['Calendar', '2'], ['Journal', '3'], ['Tijori', '4'], ['Culture', '5']])
+  assert.deepEqual(menu.slice(0, 6), [['Library', '1'], ['Revise', '2'], ['Calendar', '3'], ['Journal', '4'], ['Tijori', '5'], ['Culture', '6']])
   await app.evaluate(({ Menu }) => Menu.getApplicationMenu()!.items.find(i => i.label === 'Go')!.submenu!.items.find(i => i.label === 'Culture')!.click()); await pause(900)
   assert.equal(await page.locator('.head h1').textContent(), 'Cultureసంస్కృతి')
 })
