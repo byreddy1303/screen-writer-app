@@ -21,6 +21,8 @@ It comes with **Screen Writer**, a Chrome extension that writes on any web page.
 | **Write on screen** | The same pens over any other app |
 | **Rough sheet** | Squared paper for sums that floats over whatever is open, with a calculator like the one in GATE |
 
+The side folds down to a strip of icons and opens again with the button at its top, or **⌃⌘S**, or a click on its woven border.
+
 ### Notes
 
 Type **/** for anything a note can hold: headings, checklists, tables, formulas, code, pictures, fold-away answers, woven borders, and space to write by hand. Type **[[** to link to another note, or to one slide of a PDF: `[[flip 16`. Press **⌘E** to write by hand on top of the words; ink follows its paragraph when the text moves.
@@ -135,7 +137,7 @@ Press ⌥R in Kalam or on any page in Chrome, or ⌃⌥R over any other app, and
 - **The calculator** works like GATE's: the number first, then the function.
 - **Ready-made drawings**: K-maps, truth tables, trees, timelines, axes and matrices, to write on.
 - **Copy a figure** from the page onto the sheet, and look past the sheet with the eye.
-- Sheets are kept, and save as one PDF that begins with the time each question took.
+- Sheets are kept, and save as one PDF that begins with the time each question took. In Kalam a sheet can also stay with the notes of the slide it was for, or in a note.
 
 In an online test use the one in Chrome. A test can notice when you click on another app, and Kalam is one. Some tests don't allow extensions at all, so check the rules first.
 
@@ -152,7 +154,7 @@ In an online test use the one in Chrome. A test can notice when you click on ano
 | ⌘L | Lock Tijori | 1 to 6 | Colours |
 | ⌃⇥, ⌘W | Next tab, close tab | [ and ] | Thinner, thicker |
 | ⌘E | Pen in a note | ← → and X | Turn slides, leave one out |
-| ⌘\\ | Hide the side | M | Smaller tray |
+| ⌃⌘S | Fold the side, or open it | M | Smaller tray |
 | ⌃⌥W | Write over any app | Esc | Put the pen down |
 | ⌥R, ⌃⌥R | Rough sheet, here or over any app | R | Rough sheet |
 

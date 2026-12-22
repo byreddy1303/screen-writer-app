@@ -14,7 +14,9 @@ from mac_alias.alias import ALIAS_EJECTABLE_DISK, ALIAS_KIND_FILE, TargetInfo, V
 from PIL import Image
 
 app, out = map(os.path.abspath, sys.argv[1:3]); here = os.path.dirname(os.path.abspath(__file__)); tools = os.environ.get('LIBDMG', '')
-NAME, W, H, ICON = 'Kalam', 660, 440, 116
+# Its version is in the name, so that it isn't mistaken for an older one that is still open.
+NAME = 'Kalam ' + plistlib.load(open(os.path.join(app, 'Contents/Info.plist'), 'rb'))['CFBundleShortVersionString']
+W, H, ICON = 660, 440, 116
 hfs, dmg = [os.path.join(tools, p) if tools else os.path.basename(p) for p in ('hfs/hfsplus', 'dmg/dmg')]
 run = lambda *a, **k: sp.run(a, check=True, stdout=sp.PIPE, stderr=sp.STDOUT, text=True, **k).stdout
 

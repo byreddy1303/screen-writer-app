@@ -52,7 +52,7 @@ test('pages of your own go in after any slide, and the saved PDF has them', asyn
   await f.getByRole('button', { name: 'Next page' }).click(); await pause(300); await f.locator('#rail').getByRole('button', { name: /Remove/ }).click(); await pause(400)
   await f.locator('#rail').getByRole('button', { name: 'Turn to the right' }).click(); await pause(600)
   await f.getByRole('button', { name: 'Next page' }).click(); await pause(400)
-  await f.locator('#rail').getByRole('button', { name: 'Make room for notes' }).click(); await f.getByRole('menuitemradio', { name: 'Beside this page' }).click(); await pause(700)
+  await f.locator('#rail').getByRole('button', { name: /^Stretch this (slide|page) to write on/ }).click(); await f.getByRole('menuitemradio', { name: 'Beside this page' }).click(); await pause(700)
   const r = (await f.locator('.sheet.now').boundingBox())!
   await stroke(p, wave(r.x + r.width * 0.75, r.y + 80, 120, 10)); await pause(400)
   await f.getByRole('button', { name: 'Save a copy' }).click()

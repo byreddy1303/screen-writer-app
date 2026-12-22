@@ -38,7 +38,9 @@ A PDF taken from the tab is put together from the tab's own ink and marks (`asIn
 
 ## Handwriting
 
-A pad reports where the pen is, not what the hand meant: positions are rounded to whole pixels, shake a little, and stumble as the tip lands. `src/core/hand.ts` resamples the trail evenly, finds the corners that were meant and keeps them sharp, and smooths the rest with a Whittaker smoother, which looks both ways along the line and so adds no lag and doesn't shrink loops. The line then gets its width from pressure, speed and direction. If a pad reports the same pressure for a whole stroke, speed decides instead.
+Writing has to look like the person's own. A stroke is kept as the pad reported it, every point and its pressure, and drawn with `perfect-freehand` and a light steadying that can be turned down to nothing. If a pad reports the same pressure for a whole stroke, speed decides the width instead.
+
+From 2.0.0 to 2.1.0 strokes were reshaped first (`src/core/hand.ts`): the trail resampled, its corners found and kept sharp, the rest smoothed. Lines were cleaner, but people's writing stopped looking like theirs, so only the highlighter still goes through it. Ink from those versions is drawn as it was kept.
 
 Pencil, chalk and brush are filled with tileable noise fixed to the paper, so the grain doesn't crawl. The calligraphy pen sweeps a flat nib held at an angle.
 
@@ -110,6 +112,10 @@ A festival (`festivals.ts`) is a tithi together with a part of the day: Deepaval
 ## Dressed like a sari
 
 The body is plain, so writing stands out. Every edge carries a woven border, and the rich end piece, the pallu, is kept for covers and empty rooms. `src/core/cloth.ts` draws the weaves, `woven.ts` turns them into pictures that the stylesheets use as variables (`--edge-s`, `--zari`), so any new part of the app is dressed by using them. The pen tray inherits the same variables through its shadow root.
+
+**The side folds like cloth.** Its icons never move: the border slides over the words and stops beside them, with pleats showing on the way. A view transition does it, so the page beside it, a frame with a whole PDF in it, is moved as a picture and laid out only once. That page takes its new size inside the transition (`settle`), so a slide grows together with the room it gets.
+
+**The tray keeps out of the way.** `Writer.inset` says how much of the window belongs to buttons, and the tray stands clear of that on every side. A slide shown by itself is then fitted into what the tray leaves free (`makeWay` in `src/pages/sheet.ts`).
 
 `src/app/flourish.ts` holds the small movements: a block print where you press, a page folding away. None of them holds anything up, and all of them stop if the Mac is set to reduce motion or they are switched off in Settings.
 

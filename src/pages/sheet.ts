@@ -546,7 +546,8 @@ function addMenu(at: HTMLElement | { x: number; y: number }, after: string) {
 }
 function roomMenu(at: HTMLElement, key: string) {
   const r = meta.room?.[key]
-  menu(at, [{ title: 'Room for your own notes' },
+  // Someone looking for the white note slides may well come here first.
+  menu(at, [...(paired() ? [] : [{ label: 'Notes on a white slide of their own', hint: 'Any number, joined up as you like  B', icon: 'beside' as const, run: () => void pair(true) }, '-' as const]), { title: `Or stretch this ${slides() ? 'slide' : 'page'} itself, to write on` },
     { label: 'Beside this page', icon: 'widen', checked: !!r?.right, run: () => room(key, 'right') }, { label: 'Below this page', icon: 'widen', checked: !!r?.below, run: () => room(key, 'below') },
     ...(r ? ['-' as const, ...(['ruled', 'grid', 'dots', 'plain'] as const).map((p): Choice => ({ label: `${PAPERS.find(x => x.id === p)!.label} lines`.replace('Plain lines', 'No lines'), checked: r.paper === p, run: () => room(key, r.right ? 'right' : 'below', p) })), '-' as const, { label: 'Take the room away', hint: 'Ink written there is hidden, not lost', icon: 'close', run: () => room(key, null) } as Choice] : []),
     '-', { label: 'Beside every page', icon: 'widen', run: () => { for (const k of doc.slides()) if (!meta.room?.[k]) { const was = doc.page(k).w; doc.setRoom(k, { paper: 'ruled', right: Math.round(doc.page(k).own.w * 0.62) }); w.doc.amend(doc.rescale(items(), k, was)) } redo(doc.slides()) } }, ...(meta.room ? [{ label: 'Take away all added room', icon: 'close', run: () => { for (const k of Object.keys(meta.room!)) { const p = doc.page(k); if (!p) continue; const was = p.w; doc.setRoom(k, undefined); w.doc.amend(doc.rescale(items(), k, was)) } redo(doc.slides()) } } as Choice] : [])])
@@ -573,7 +574,7 @@ function rail() {
   const what = slides() ? 'slide' : 'page', open = b('beside', paired() ? 'Close the notes' : `Notes for this ${what}`, () => void pair(!paired()), paired(), 'B')
   if (!paired() && doc.notesOf(doc.slideOf(k)).length) open.dataset.n = String(doc.notesOf(doc.slideOf(k)).reduce((n, x) => n + doc.boardOf(x).cards.length, 0) || '')
   if (isNotes(k)) { el.replaceChildren(open, b('copy', 'Copy this note slide', () => void copyPages([k])), ...(slides() ? [] : [b('small', 'Shrink it to a strip', () => shrinkPages([k]))]), b('trash', 'Take this note slide away', () => desk?.dropSlide(k))); return }
-  el.replaceChildren(open, b('plus', `Add a page after this ${what}`, at => addMenu(at, k)), b('widen', 'Make room for notes', at => roomMenu(at, k), !!meta.room?.[k]), b('star', star ? 'Take the star off' : `Star this ${what}`, () => pages.star([k]), star), b('copy', 'Make a copy', () => void copyPages([k])), ...(doc.page(k).from ? [b('rotate', 'Turn to the right', () => turn([k]))] : []),
+  el.replaceChildren(open, b('plus', `Add a page after this ${what}`, at => addMenu(at, k)), b('widen', `Stretch this ${what} to write on`, at => roomMenu(at, k), !!meta.room?.[k]), b('star', star ? 'Take the star off' : `Star this ${what}`, () => pages.star([k]), star), b('copy', 'Make a copy', () => void copyPages([k])), ...(doc.page(k).from ? [b('rotate', 'Turn to the right', () => turn([k]))] : []),
     ...(slides() ? [] : [b(strip(k) ? 'big' : 'small', 'Shrink pages to strips', at => menu(at, [{ label: strip(k) ? 'Open this page' : 'Shrink this page', run: () => shrinkPages([k]) }, { label: 'Shrink every page', run: () => shrinkPages(doc.order, true) }, { label: 'Open every page', run: () => shrinkPages(doc.order, false) }]))]), b('trash', `Remove this ${what}`, () => pages.remove([k])))
 }
 
