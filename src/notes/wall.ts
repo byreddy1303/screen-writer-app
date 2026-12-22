@@ -1,4 +1,4 @@
-import { iconButton, give, h } from '../app/ui'
+import { iconButton, give, h, toast } from '../app/ui'
 import { native } from '../app/native'
 import { fileName } from '../platform/library'
 import type { DeskBar } from './bar'
@@ -55,15 +55,15 @@ export function wall(d: Desk, bar: DeskBar) {
     }
   }
   const go = async (key: string) => { await r.go(doc.slideOf(key)); if (!r.paired()) r.pair(true) }
-  const copyThem = async (l: One[]) => { await navigator.clipboard.writeText(l.map(o => `${d.markdown(o.card.doc!).trim()}\n(${word} ${doc.numberOf(o.slide)})`).join('\n\n')); r.w.toast('Copied as text.') }
+  const copyThem = async (l: One[]) => { await navigator.clipboard.writeText(l.map(o => `${d.markdown(o.card.doc!).trim()}\n(${word} ${doc.numberOf(o.slide)})`).join('\n\n')); toast('Copied as text.') }
   /** A sheet of only these, such as every formula in the lecture, to print or revise from. */
   async function print(l: One[], what: string, b: HTMLButtonElement) {
     const said = b.textContent; b.disabled = true; b.textContent = 'Making it…'
     try {
       const press = await doc.press(), parts: string[] = []
       for (const key of new Set(l.map(o => o.key))) { const page = new DOMParser().parseFromString(await press.html(key), 'text/html'); for (const o of l.filter(x => x.key === key)) { const el = page.querySelector<HTMLElement>(`[data-card="${o.card.id}"]`); if (!el) continue; el.classList.remove('min'); el.style.cssText = `--c:${el.style.getPropertyValue('--c')};${o.card.font ? `font-family:${o.card.font.replaceAll('"', "'")}` : ''}`; el.querySelectorAll(':scope > :is(.mark, .pin, .fold)').forEach(x => x.remove()); parts.push(`<div class="one">${el.outerHTML}<small>${word} ${doc.numberOf(o.slide)}</small></div>`) } }
-      give(new Uint8Array(await native.printPdf(press.sheet(`${what}, ${meta.title}`, parts))), fileName(`${meta.title} ${what.toLowerCase()}`, 'pdf')); r.w.toast('Saved in Downloads.')
-    } catch (e) { r.w.toast((e as Error).message) } finally { b.disabled = false; b.textContent = said }
+      give(new Uint8Array(await native.printPdf(press.sheet(`${what}, ${meta.title}`, parts))), fileName(`${meta.title} ${what.toLowerCase()}`, 'pdf')); toast('Saved in Downloads.')
+    } catch (e) { toast((e as Error).message) } finally { b.disabled = false; b.textContent = said }
   }
   let wait = 0
   find.addEventListener('input', () => { query = find.value; clearTimeout(wait); wait = window.setTimeout(() => void show(), 160) })

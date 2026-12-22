@@ -203,7 +203,7 @@ function shrinkPages(keys: string[], on = !keys.every(strip)) {
   for (const k of keys) { if (on) hide(doc.page(k)); size(doc.page(k)); if (!on && elOf(k).isConnected) void show(doc.page(k)) }
   keep(); sync(); w.refresh(); rail()
 }
-const makePdf = () => void import('./maker').then(m => m.maker({ doc, meta, items, now: () => doc.order[now], picked: () => panel.chosen(), give, toast: (t: string, a?: { label: string; run(): void }) => w.toast(t, a), slides: slides() }))
+const makePdf = () => void import('./maker').then(m => m.maker({ doc, meta, items, now: () => doc.order[now], picked: () => panel.chosen(), give, slides: slides() }))
 
 /* ---------- pages on the desk ---------- */
 
@@ -468,7 +468,7 @@ async function copyPages(keys: string[]) {
     if (isNotes(k)) {
       if (keys.includes(doc.slideOf(k))) continue
       const d = await notes(), key = d.addSlide(doc.slideOf(k)), b = doc.boardOf(k)
-      d.change(key, copyIn(EMPTY, copyOut(b, b.cards.map(c => c.id)), { x: 0, y: 0 }, SLIDE), { del: [], add: items().filter(i => keyOf(i) === k).map(i => ({ ...i, id: uid(), anchor: { ...i.anchor!, path: `[data-sheet="${key}"]` } }) as Item) })
+      d.change(key, copyIn(EMPTY, copyOut(b, b.cards.map(c => c.id), true), { x: 0, y: 0 }, SLIDE), { del: [], add: items().filter(i => keyOf(i) === k).map(i => ({ ...i, id: uid(), anchor: { ...i.anchor!, path: `[data-sheet="${key}"]` } }) as Item) })
       sync(); w.toast('Copied.'); continue
     }
     const from = doc.origin(k), p = doc.page(k)
@@ -736,7 +736,8 @@ async function main() {
   layPages()
   await w.start()
   room(); percent(); $('controls').hidden = $('tools').hidden = false
-  w.showBar(true); w.setMode('draw'); panel.render()
+  // With notes beside the page there is as much to press and move as to write on.
+  w.showBar(true); w.setMode(meta.beside ? 'browse' : 'draw'); panel.render()
   if (slides()) await go(0)
   rail()
   // A link to one page, by its number in the PDF as it came.

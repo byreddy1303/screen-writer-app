@@ -1,5 +1,5 @@
 import { degrees, PDFDocument, rgb, StandardFonts, type PDFImage } from 'pdf-lib'
-import { h, iconButton, menu, open, pageFor, tell } from '../app/ui'
+import { h, iconButton, menu, open, pageFor, tell, toast } from '../app/ui'
 import { native } from '../app/native'
 import { coverOf } from '../app/store'
 import { clothTile, tileSvg, WAYS } from '../core/cloth'
@@ -12,7 +12,7 @@ import { fileName, saveInk, type Meta } from '../platform/library'
 import { Doc, inLight, isDark, isNotes, keyOf, pathOf } from './document'
 import { brief, plan, range, type Box, type Leaf, type Options, type Where } from './plan'
 
-export interface Making { doc: Doc; meta: Meta; items(): readonly Item[]; now(): string; picked(): string[]; give(b: Blob | Uint8Array, name: string): void; toast(t: string, a?: { label: string; run(): void }): void; slides: boolean }
+export interface Making { doc: Doc; meta: Meta; items(): readonly Item[]; now(): string; picked(): string[]; give(b: Blob | Uint8Array, name: string): void; slides: boolean }
 interface Extra { ink: boolean; hand: boolean; open: boolean; pins: boolean; light: boolean; /** Only notes with these marks; null for all of them. */ kinds: (MarkKind | 'plain')[] | null }
 type Wish = Options & Extra
 const USUAL: Wish = { where: 'after', paper: 'same', per: 'fit', lines: false, numbers: false, title: false, front: false, ink: true, hand: true, open: true, pins: true, light: false, kinds: null }
@@ -73,7 +73,7 @@ export function maker(m: Making) {
     if (had?.of === of && had.how === how) return had.made
     const made = (async () => {
       let b = of
-      if (wish.open && b.cards.some(c => c.min || c.fold)) for (const c of b.cards) if (c.min || c.fold) b = amend(b, c.id, { min: undefined, fold: undefined, ...(c.was ?? {}) })
+      if (wish.open && b.cards.some(c => c.min || c.fold)) for (const c of b.cards) if (c.min || c.fold) b = amend(b, c.id, { min: undefined, fold: undefined, was: undefined, ...(c.was ?? {}) })
       const ok = wish.kinds && ((c: { mark?: MarkKind }) => wish.kinds!.includes(c.mark ?? 'plain'))
       if (ok && b.cards.some(c => !ok(c))) { const left = new Set(b.cards.filter(ok).map(c => c.id)); b = { ...EMPTY, cards: b.cards.filter(c => left.has(c.id)), links: b.links.filter(l => left.has(l.b) && (left.has(l.a) || l.a === 'slide')) }; if (b.cards.length) { b = await (await mine!.press()).settle(key, b); b = arrange(b, sizeIn(b), freshSize(doc.page(key).own), 'columns') } }
       return b === of || !b.cards.length ? b : (await mine!.press()).settle(key, b)
@@ -185,9 +185,9 @@ export function maker(m: Making) {
     if (pdf) { const [p] = await out.copyPages(pdf, [0]); out.addPage(p); return }
     const pic = await press.picture_(frontHtml(), w, tall, 2.6); if (pic) out.addPage([w, tall]).drawImage(await out.embedPng(await (await blobOf(pic)).arrayBuffer()), { x: 0, y: 0, width: w, height: tall })
   }
-  const busy = async (b: HTMLButtonElement, saying: string, f: () => Promise<void>) => { const was = b.textContent; save.disabled = keep.disabled = true; b.textContent = saying; try { await f() } catch (e) { m.toast((e as Error).message) } finally { save.disabled = keep.disabled = false; b.textContent = was } }
-  save.onclick = () => void busy(save, 'Making the PDF…', async () => { m.give(await bytes(), fileName(name, 'pdf')); m.toast('Saved in Downloads.') })
-  keep.onclick = () => void busy(keep, 'Adding it…', async () => { const id = await asDocument(); tell('changed'); m.toast(`“${name}” is in your library, with its notes and ink.`, { label: 'Open it', run: () => { close(); open(pageFor(id)) } }) })
+  const busy = async (b: HTMLButtonElement, saying: string, f: () => Promise<void>) => { const was = b.textContent; save.disabled = keep.disabled = true; b.textContent = saying; try { await f() } catch (e) { toast((e as Error).message) } finally { save.disabled = keep.disabled = false; b.textContent = was } }
+  save.onclick = () => void busy(save, 'Making the PDF…', async () => { m.give(await bytes(), fileName(name, 'pdf')); toast('Saved in Downloads.') })
+  keep.onclick = () => void busy(keep, 'Adding it…', async () => { const id = await asDocument(); tell('changed'); toast(`“${name}” is in your library, with its notes and ink.`, { label: 'Open it', run: () => { close(); open(pageFor(id)) } }) })
 
   /** A new document of the chosen slides. Notes and ink are copied into it as they are, so all of it can still be changed. */
   async function asDocument(): Promise<string> {
@@ -199,7 +199,7 @@ export function maker(m: Making) {
       const key = String(i + 1), p = doc.page(s), over = (from: string, to: string) => async (x: Item) => fresh.push({ ...((await deep(structuredClone(x))) as Item), id: crypto.randomUUID().slice(0, 13), anchor: { ...x.anchor!, path: pathOf(to) }, ...(from ? {} : {}) } as Item)
       if (wish.ink) for (const x of m.items()) if (keyOf(x) === s) await over(s, key)(x)
       if (wish.where !== 'none') for (const n of doc.notesOf(s)) {
-        const b = doc.boardOf(n), to = `+notes-${Math.round(p.own.w)}x${Math.round(p.own.h)}-${crypto.randomUUID().slice(0, 8)}`, c = copyOut(b, b.cards.map(x => x.id))
+        const b = doc.boardOf(n), to = `+notes-${Math.round(p.own.w)}x${Math.round(p.own.h)}-${crypto.randomUUID().slice(0, 8)}`, c = copyOut(b, b.cards.map(x => x.id), true)
         // Room added beside a slide is part of the slide now, so places on it are a smaller share of the whole.
         boards[to] = (await deep({ ...c, more: b.more, links: c.links.map(l => (l.spot ? { ...l, spot: { x: (l.spot.x * p.own.w) / p.w, y: (l.spot.y * p.own.h) / p.h, ...(l.spot.w && { w: (l.spot.w * p.own.w) / p.w, h: (l.spot.h! * p.own.h) / p.h }) } } : l)) })) as Board
         ;(notes[key] ??= []).push(to)

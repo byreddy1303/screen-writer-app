@@ -206,10 +206,10 @@ export function roomFor(b: Board, ids: string[], size: (id: string) => Size, bas
   }
   return next
 }
-/** A copy of some cards and the lines between them, with new names, ready to put on this or another page. */
-export function copyOut(b: Board, ids: Iterable<string>): Board {
+/** A copy of some cards and the lines between them, with new names, ready to put on this or another page. `whole` is for all of them together, which also keeps where they go back to once opened. */
+export function copyOut(b: Board, ids: Iterable<string>, whole = false): Board {
   const pick = new Set(ids), name = new Map([...pick].map(i => [i, newId()]))
-  return { v: 1, cards: b.cards.filter(c => pick.has(c.id)).map(c => ({ ...structuredClone(c), was: undefined, id: name.get(c.id)! })), links: b.links.filter(l => pick.has(l.b) && (pick.has(l.a) || l.a === SLIDE)).map(l => ({ ...structuredClone(l), id: newId(), a: name.get(l.a) ?? l.a, b: name.get(l.b)! })) }
+  return { v: 1, cards: b.cards.filter(c => pick.has(c.id)).map(c => ({ ...structuredClone(c), ...(!whole && { was: undefined }), id: name.get(c.id)! })), links: b.links.filter(l => pick.has(l.b) && (pick.has(l.a) || l.a === SLIDE)).map(l => ({ ...structuredClone(l), id: newId(), a: name.get(l.a) ?? l.a, b: name.get(l.b)! })) }
 }
 /** Put copied cards down. Those with nothing above them are joined to `on`. */
 export function copyIn(b: Board, add: Board, by: { x: number; y: number }, on: string | null): Board {

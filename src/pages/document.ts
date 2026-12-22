@@ -230,7 +230,7 @@ export class Doc {
   copyNotes(from: Doc, slide: string, to: string, items: readonly Item[]): Item[] {
     const ink: Item[] = []
     for (const k of from.notesOf(slide)) {
-      const b = from.boardOf(k), key = this.addNotes(to, copyOut(b, b.cards.map(c => c.id)))
+      const b = from.boardOf(k), key = this.addNotes(to, copyOut(b, b.cards.map(c => c.id), true))
       for (const i of items) if (i.anchor?.path === pathOf(k)) ink.push({ ...structuredClone(i), id: crypto.randomUUID(), anchor: { ...i.anchor, path: pathOf(key) } } as Item)
     }
     return ink

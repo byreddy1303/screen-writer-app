@@ -7,14 +7,14 @@
 /* The shared parts are named after the app's own colours; here they take the reader's. */
 :root { --wall: #e6ece7; --wall2: #dae3dc; --paper: #fdfefc; --go: #b0135a; --go-ink: #fff; --soft: #f6e6ee; --shade: rgb(27 33 66 / .28) }
 @media (prefers-color-scheme: dark) { :root { --wall: #161a2c; --wall2: #1f2439; --paper: #1d2135; --go: #f0609b; --go-ink: #22081a; --soft: #3a2036; --shade: rgb(0 0 0 / .5) } }
-header { position: fixed; inset: 0 0 auto; z-index: 12; height: 46px; display: grid; grid-template-columns: 1fr minmax(90px, 320px) auto; align-items: center; gap: 14px; padding: 0 14px 0 18px; background: var(--tray); box-shadow: 0 1px 0 rgb(23 33 58 / .16) }
+body > header { position: fixed; inset: 0 0 auto; z-index: 12; height: 46px; display: grid; grid-template-columns: 1fr minmax(90px, 320px) auto; align-items: center; gap: 14px; padding: 0 14px 0 18px; background: var(--tray); box-shadow: 0 1px 0 rgb(23 33 58 / .16) }
 nav, #controls, #tools { display: flex; align-items: center; gap: 6px; font-size: 14px; white-space: nowrap }
 nav { gap: 14px }
 nav a { color: inherit; text-underline-offset: 3px }
-header button { border: 0; background: none; border-radius: 7px; padding: 4px 10px; line-height: 20px }
-header button:hover:enabled, header button[aria-expanded=true] { background: var(--page) }
-header button[aria-pressed=true] { background: var(--page); color: var(--go); font-weight: 600 }
-header button:disabled { opacity: .35; cursor: default }
+body > header button { border: 0; background: none; border-radius: 7px; padding: 4px 10px; line-height: 20px }
+body > header button:hover:enabled, body > header button[aria-expanded=true] { background: var(--page) }
+body > header button[aria-pressed=true] { background: var(--page); color: var(--go); font-weight: 600 }
+body > header button:disabled { opacity: .35; cursor: default }
 #title { border: 0; background: none; text-align: center; font-weight: 600; padding: 4px 8px; border-radius: 7px; width: 100%; text-overflow: ellipsis }
 #title:hover, #title:focus { background: var(--page) }
 select { border: 0; border-radius: 7px; background: var(--page); padding: 4px 6px; margin-left: 4px }
@@ -54,7 +54,7 @@ select { border: 0; border-radius: 7px; background: var(--page); padding: 4px 6p
 .slides #stage { padding: 62px 76px 100px 32px }
 .slides.paneled #stage { padding-left: 228px }
 .slides #stage > .sheet:not(.now) { display: none }
-.full header, .full #panel { display: none }
+.full > header, .full #panel { display: none }
 .full, .full #stage { background: #000 }
 .full #stage { padding: 0 12px; min-height: calc(100vh - 78px); justify-content: center }
 /* Shown only if opening takes long enough to notice. */
@@ -69,7 +69,7 @@ select { border: 0; border-radius: 7px; background: var(--page); padding: 4px 6p
 .textLayer .markedContent { display: contents }
 .textLayer ::selection { background: rgb(60 102 214 / .28) }
 @media (max-width: 1080px) { #present, #paperbox { display: none } }
-@media (max-width: 860px) { #view, #add { display: none } header { grid-template-columns: auto 1fr auto } }
+@media (max-width: 860px) { #view, #add { display: none } body > header { grid-template-columns: auto 1fr auto } }
 
 /* ---------- beside the page ---------- */
 #rail { position: fixed; right: 14px; top: 50%; translate: 0 -50%; z-index: 15; display: grid; gap: 2px; padding: 4px; border-radius: 12px; background: var(--tray); box-shadow: 0 0 0 1px rgb(23 33 58 / .1), 0 8px 24px -10px var(--shade) }
