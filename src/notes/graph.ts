@@ -1,0 +1,301 @@
+import type { JSONContent } from '@tiptap/core'
+
+/**
+ * What is on one note slide: cards, and the lines that join them to each other
+ * or to a spot on the slide they are about. Nothing here knows about the
+ * screen. A board is never changed in place; every edit makes a new one, so
+ * undo only has to remember the old.
+ *
+ * A note slide starts out the same shape as its slide and 800 units across,
+ * whatever the slide's real size, so writing is always the same size on it. It
+ * grows to hold what is put there.
+ */
+export type MarkKind = 'key' | 'formula' | 'example' | 'trap' | 'doubt' | 'pyq'
+export const MARKS: { id: MarkKind; name: string; many: string; te: string; c: string; hint: string }[] = [
+  { id: 'key', name: 'Key point', many: 'Key points', te: 'ముఖ్యం', c: '#b97a00', hint: 'What to remember' },
+  { id: 'formula', name: 'Formula', many: 'Formulas', te: 'సూత్రం', c: '#2b3fa0', hint: 'For the formula sheet' },
+  { id: 'example', name: 'Example', many: 'Examples', te: 'ఉదాహరణ', c: '#2f7d43', hint: 'Worked out' },
+  { id: 'trap', name: 'Trap', many: 'Traps', te: 'పొరపాటు', c: '#c0282d', hint: 'A mistake to avoid' },
+  { id: 'doubt', name: 'Doubt', many: 'Doubts', te: 'సందేహం', c: '#b0135a', hint: 'To clear up' },
+  { id: 'pyq', name: 'PYQ', many: 'PYQs', te: 'పాత ప్రశ్న', c: '#6b3590', hint: 'Asked in an earlier paper' },
+]
+export const markOf = (id?: string) => MARKS.find(m => m.id === id)
+
+/** A place on the slide itself, as parts of its width and height, so it holds however big the slide is drawn. */
+export interface Spot { x: number; y: number; w?: number; h?: number }
+export interface Card {
+  id: string; x: number; y: number; w: number
+  doc: JSONContent | null
+  mark?: MarkKind
+  hue?: number
+  font?: string
+  /** What hangs from it is folded away. */
+  fold?: boolean
+  /** A doubt that has been cleared up. */
+  done?: boolean
+  at: number
+}
+export type Look = 'line' | 'arrow' | 'both' | 'dash'
+export interface Link { id: string; a: string; b: string; spot?: Spot; text?: string; look?: Look }
+export interface Board { v: 1; cards: Card[]; links: Link[] }
+export interface Size { w: number; h: number }
+export interface Box extends Size { x: number; y: number }
+
+/** Stands for the slide the notes are about, as one end of a line. Cards joined to nothing else are joined to it. */
+export const SLIDE = 'slide'
+export const EMPTY: Board = { v: 1, cards: [], links: [] }
+export const ACROSS = 800, EDGE = 26, CARD = 236, OUT = 58, APART = 20
+/** A fresh note slide: the shape of its slide. */
+export const freshSize = (slide: Size): Size => ({ w: ACROSS, h: Math.round((ACROSS * slide.h) / slide.w) })
+
+/** The colours branches take in turn, from natural dyes. */
+export const HUES = ['#2b3fa0', '#b0135a', '#2f7d43', '#c96a12', '#0b7482', '#6b3590', '#c0282d', '#a07400']
+
+/* ---------- shape ---------- */
+
+export interface Tree {
+  parent: Map<string, string>
+  kids: Map<string, string[]>
+  /** Everything in reading order, with how deep it hangs. */
+  order: { id: string; deep: number }[]
+  /** Cards that no line leads to from the page. */
+  loose: string[]
+  hue: Map<string, number>
+}
+/**
+ * What hangs from what. Any card may be joined to any other, so each is given
+ * the neighbour nearest the page to hang from, and the lines left over are
+ * just lines. Lines are read in the order they were made.
+ */
+export function treeOf(b: Board): Tree {
+  const near = new Map<string, string[]>(), have = new Set(b.cards.map(c => c.id))
+  const add = (a: string, z: string) => { const l = near.get(a); if (l) l.push(z); else near.set(a, [z]) }
+  for (const l of b.links) if ((l.a === SLIDE || have.has(l.a)) && have.has(l.b)) { add(l.a, l.b); if (l.a !== SLIDE) add(l.b, l.a) }
+  const parent = new Map<string, string>(), kids = new Map<string, string[]>(), seen = new Set<string>([SLIDE]), loose: string[] = []
+  const reach = (from: string) => {
+    for (const row = [from]; row.length;) {
+      const at = row.shift()!
+      for (const n of near.get(at) ?? []) if (!seen.has(n)) { seen.add(n); parent.set(n, at); kids.set(at, [...(kids.get(at) ?? []), n]); row.push(n) }
+    }
+  }
+  reach(SLIDE)
+  for (const c of b.cards) if (!seen.has(c.id)) { seen.add(c.id); loose.push(c.id); reach(c.id) }
+  const order: Tree['order'] = [], hue = new Map<string, number>(), own = new Map(b.cards.map(c => [c.id, c.hue]))
+  const walk = (id: string, deep: number, h: number) => { const mine = own.get(id) ?? h; hue.set(id, mine); order.push({ id, deep }); for (const k of kids.get(id) ?? []) walk(k, deep + 1, mine) }
+  ;[...(kids.get(SLIDE) ?? []), ...loose].forEach((id, i) => walk(id, 0, i % HUES.length))
+  return { parent, kids, order, loose, hue }
+}
+export const cardOf = (b: Board, id: string) => b.cards.find(c => c.id === id)
+/** A card and everything hanging from it. */
+export function branch(t: Tree, id: string): string[] { return [id, ...(t.kids.get(id) ?? []).flatMap(k => branch(t, k))] }
+/** Cards out of sight because something above them is folded. */
+export function folded(b: Board, t = treeOf(b)): Set<string> {
+  const out = new Set<string>()
+  for (const c of b.cards) if (c.fold) for (const k of branch(t, c.id)) if (k !== c.id) out.add(k)
+  return out
+}
+
+/* ---------- changing ---------- */
+
+export const newId = () => crypto.randomUUID().slice(0, 8)
+export const amend = (b: Board, id: string, c: Partial<Card>): Board => ({ ...b, cards: b.cards.map(x => (x.id === id ? { ...x, ...c } : x)) })
+export const amendLink = (b: Board, id: string, l: Partial<Link>): Board => ({ ...b, links: b.links.map(x => (x.id === id ? { ...x, ...l } : x)) })
+export const addCard = (b: Board, c: Partial<Card> & { x: number; y: number }, from?: { id: string; spot?: Spot }): { board: Board; card: Card } => {
+  const card: Card = { id: newId(), w: CARD, doc: null, at: Date.now(), ...c }
+  return { card, board: { ...b, cards: [...b.cards, card], links: from ? [...b.links, { id: newId(), a: from.id, b: card.id, ...(from.spot && { spot: from.spot }) }] : b.links } }
+}
+/** Draw a line between two things. Joining them again only updates the line there is. */
+export function join(b: Board, a: string, z: string, extra: Partial<Link> = {}): Board {
+  if (a === z || z === SLIDE && a === SLIDE) return b
+  if (z === SLIDE) [a, z] = [z, a]
+  const had = b.links.find(l => (l.a === a && l.b === z) || (l.a === z && l.b === a))
+  if (had) return Object.keys(extra).length ? amendLink(b, had.id, extra) : b
+  return { ...b, links: [...b.links, { id: newId(), a, b: z, ...extra }] }
+}
+/** Take cards away. What hung from them now hangs from whatever they hung from, so nothing is lost with them. */
+export function remove(b: Board, ids: Iterable<string>, whole = false): Board {
+  const t = treeOf(b), out = new Set<string>()
+  for (const id of ids) for (const x of whole ? branch(t, id) : [id]) out.add(x)
+  const up = (id: string): string | undefined => { const p = t.parent.get(id); return p !== undefined && out.has(p) ? up(p) : p }
+  const links: Link[] = []
+  for (const l of b.links) {
+    if (!out.has(l.a) && !out.has(l.b)) { links.push(l); continue }
+    const kid = out.has(l.a) && !out.has(l.b) && t.parent.get(l.b) === l.a ? l.b : out.has(l.b) && !out.has(l.a) && t.parent.get(l.a) === l.b ? l.a : null, to = kid && up(kid)
+    if (kid && to && !links.some(x => (x.a === to && x.b === kid) || (x.b === to && x.a === kid))) {
+      // It takes the place the removed card had among its neighbours, and its spot on the page.
+      const held = to === SLIDE ? b.links.find(x => x.a === SLIDE && x.b === (out.has(l.a) ? l.a : l.b))?.spot : undefined
+      links.push({ ...l, a: to, b: kid, ...(held ? { spot: held } : { spot: undefined }) })
+    }
+  }
+  return { ...b, cards: b.cards.filter(c => !out.has(c.id)), links }
+}
+/** Hang a card from something else, at a place among what already hangs there. */
+export function hang(b: Board, id: string, on: string, before?: string): Board {
+  const t = treeOf(b)
+  if (id === on || branch(t, id).includes(on)) return b
+  const was = t.parent.get(id), old = b.links.find(l => (l.a === was && l.b === id) || (l.b === was && l.a === id))
+  const rest = b.links.filter(l => l !== old), line: Link = { ...(old ?? { id: newId() }), a: on, b: id }
+  if (was !== on) delete line.spot
+  const next = before ? rest.findIndex(l => (l.a === on && l.b === before) || (l.b === on && l.a === before)) : -1
+  if (next >= 0) rest.splice(next, 0, line)
+  else {
+    // After the last thing already hanging there.
+    const last = rest.findLastIndex(l => l.a === on)
+    rest.splice(last < 0 ? rest.length : last + 1, 0, line)
+  }
+  return { ...b, links: rest }
+}
+/** A copy of some cards and the lines between them, with new names, ready to put on this or another page. */
+export function copyOut(b: Board, ids: Iterable<string>): Board {
+  const pick = new Set(ids), name = new Map([...pick].map(i => [i, newId()]))
+  return { v: 1, cards: b.cards.filter(c => pick.has(c.id)).map(c => ({ ...structuredClone(c), id: name.get(c.id)! })), links: b.links.filter(l => pick.has(l.b) && (pick.has(l.a) || l.a === SLIDE)).map(l => ({ ...structuredClone(l), id: newId(), a: name.get(l.a) ?? l.a, b: name.get(l.b)! })) }
+}
+/** Put copied cards down. Those with nothing above them are joined to `on`. */
+export function copyIn(b: Board, add: Board, by: { x: number; y: number }, on: string | null): Board {
+  const inner = new Set(add.links.filter(l => l.a !== SLIDE).map(l => l.b)), keep = add.links.filter(l => l.a !== SLIDE || on === SLIDE)
+  const tied = new Set(keep.map(l => l.b)), more = on ? add.cards.filter(c => !inner.has(c.id) && !tied.has(c.id)).map(c => ({ id: newId(), a: on, b: c.id })) : []
+  return { ...b, cards: [...b.cards, ...add.cards.map(c => ({ ...c, x: c.x + by.x, y: c.y + by.y }))], links: [...b.links, ...keep, ...more] }
+}
+/** The page was turned a quarter to the right: every spot on it goes round with it. */
+export const turned = (b: Board): Board => ({ ...b, links: b.links.map(l => (l.spot ? { ...l, spot: { x: 1 - l.spot.y - (l.spot.h ?? 0), y: l.spot.x, ...(l.spot.w && { w: l.spot.h, h: l.spot.w }) } } : l)) })
+
+/* ---------- laying out ---------- */
+
+export type Way = 'auto' | 'columns' | 'right' | 'down' | 'middle'
+export const boxOf = (c: Card, size: (id: string) => Size): Box => ({ x: c.x, y: c.y, ...size(c.id) })
+export const meets = (a: Box, b: Box, gap = 0) => a.x < b.x + b.w + gap && b.x < a.x + a.w + gap && a.y < b.y + b.h + gap && b.y < a.y + a.h + gap
+export function around(boxes: Box[]): Box {
+  if (!boxes.length) return { x: 0, y: 0, w: 0, h: 0 }
+  const x = Math.min(...boxes.map(b => b.x)), y = Math.min(...boxes.map(b => b.y))
+  return { x, y, w: Math.max(...boxes.map(b => b.x + b.w)) - x, h: Math.max(...boxes.map(b => b.y + b.h)) - y }
+}
+/** How big the white slide has to be to hold everything, growing a little at a time and never smaller than it began. */
+export function sheetFor(b: Board, size: (id: string) => Size, base: Size): Size {
+  const gone = folded(b), a = around(b.cards.filter(c => !gone.has(c.id)).map(c => boxOf(c, size))), step = (v: number, by: number, least: number) => (v <= least ? least : least + Math.ceil((v - least) / by) * by)
+  return { w: step(a.x + a.w + EDGE, 40, base.w), h: step(a.y + a.h + EDGE, 30, base.h) }
+}
+
+/** One branch laid out by itself, from its own top left corner. */
+interface Block extends Size { at: Map<string, { x: number; y: number }> }
+/**
+ * Put every card where it reads well: branches fan out without touching, and
+ * separate branches lie side by side while there is room across the slide.
+ */
+export function arrange(b: Board, size: (id: string) => Size, base: Size, way: Way = 'auto'): Board {
+  const t = treeOf(b), gone = folded(b, t), to = new Map<string, { x: number; y: number }>(), kids = (id: string) => (t.kids.get(id) ?? []).filter(k => !gone.has(k))
+  const first = [...kids(SLIDE), ...t.loose], total = (l: number[], gap: number) => l.reduce((a, v) => a + v, 0) + Math.max(0, l.length - 1) * gap
+  if (way === 'auto') way = first.every(id => !kids(id).length) ? 'columns' : first.length === 1 && kids(first[0]).length > 2 ? 'middle' : 'right'
+  const block = (id: string, dir: Way): Block => {
+    const at: Block['at'] = new Map()
+    if (dir === 'down') {
+      const wide = (k: string): number => Math.max(size(k).w, total(kids(k).map(wide), APART))
+      const put = (k: string, x: number, y: number) => { const s = size(k), w = wide(k), row = kids(k); at.set(k, { x: x + w / 2 - s.w / 2, y }); let go = x + w / 2 - total(row.map(wide), APART) / 2; for (const r of row) { put(r, go, y + s.h + 46); go += wide(r) + APART } }
+      put(id, 0, 0)
+    } else {
+      const tall = (k: string): number => Math.max(size(k).h, total(kids(k).map(tall), APART))
+      const put = (k: string, x: number, y: number, right: boolean) => {
+        const s = size(k), h = tall(k), row = kids(k)
+        at.set(k, { x: right ? x : x - s.w, y: y + h / 2 - s.h / 2 })
+        let go = y + h / 2 - total(row.map(tall), APART) / 2
+        for (const r of row) { put(r, right ? x + s.w + OUT : x - s.w - OUT, go, right); go += tall(r) + APART }
+      }
+      if (dir === 'middle' && kids(id).length > 1) {
+        // The first of it to the right, the rest to the left, near enough equal in height.
+        const row = kids(id), half = total(row.map(tall), APART) / 2, right: string[] = [], left: string[] = [], s = size(id)
+        let sum = 0
+        for (const r of row) { (sum < half - tall(r) / 3 ? right : left).push(r); sum += tall(r) + APART }
+        at.set(id, { x: 0, y: -s.h / 2 })
+        for (const [side, out] of [[right, true], [left, false]] as const) { let go = -total(side.map(tall), APART) / 2; for (const r of side) { put(r, out ? s.w + OUT : -OUT, go, out); go += tall(r) + APART } }
+      } else put(id, 0, 0, true)
+    }
+    const a = around([...at].map(([k, p]) => ({ ...p, ...size(k) })))
+    for (const p of at.values()) { p.x -= a.x; p.y -= a.y }
+    return { w: a.w, h: a.h, at }
+  }
+  const lay = (k: Block, x: number, y: number) => { for (const [id, p] of k.at) to.set(id, { x: x + p.x, y: y + p.y }) }
+  if (way === 'columns') {
+    // Reading order, each into whichever column is shortest so far. A wide card, such as a table, takes the full width of several.
+    const n = Math.max(1, Math.floor((base.w - EDGE * 2 + APART) / (CARD + APART))), step = (base.w - EDGE * 2 + APART) / n, foot = Array<number>(n).fill(EDGE)
+    for (const { id } of t.order) {
+      if (gone.has(id)) continue
+      const s = size(id), span = Math.min(n, Math.max(1, Math.ceil((s.w + APART) / step - 0.08)))
+      let best = 0, top = Infinity
+      for (let i = 0; i + span <= n; i++) { const y = Math.max(...foot.slice(i, i + span)); if (y < top - 1) { top = y; best = i } }
+      to.set(id, { x: EDGE + best * step, y: top })
+      for (let i = best; i < best + span; i++) foot[i] = top + s.h + APART
+    }
+  } else {
+    const all = first.map(id => block(id, way!)), room = Math.max(base.w, ...all.map(k => k.w + EDGE * 2)) - EDGE
+    let x = EDGE, y = EDGE, row = 0
+    for (const k of all) { if (x > EDGE && x + k.w > room) { x = EDGE; y += row + APART * 1.7; row = 0 } lay(k, x, y); x += k.w + APART * 1.7; row = Math.max(row, k.h) }
+    // Alone on the slide, a map sits in the middle of it.
+    if (all.length === 1) { const k = all[0], dx = Math.max(0, (base.w - k.w) / 2 - EDGE), dy = Math.max(0, (base.h - k.h) / 2 - EDGE); for (const p of to.values()) { p.x += dx; p.y += dy } }
+  }
+  return { ...b, cards: b.cards.map(c => { const p = to.get(c.id); return p ? { ...c, x: Math.round(p.x), y: Math.round(p.y) } : c }) }
+}
+
+/** A free place for a new card: beside or below the one it hangs from, or else the first gap in reading order. */
+export function placeFor(b: Board, size: (id: string) => Size, base: Size, from: string, s: Size): { x: number; y: number } {
+  const t = treeOf(b), gone = folded(b, t), boxes = b.cards.filter(c => !gone.has(c.id)).map(c => ({ id: c.id, ...boxOf(c, size) })), free = (x: number, y: number) => !boxes.some(o => meets({ x, y, ...s }, o, APART - 2))
+  const sheet = sheetFor(b, size, base), fits = (x: number, y: number) => x >= EDGE - 1 && x + s.w <= sheet.w - EDGE + 1 && y >= EDGE - 1 && free(x, y)
+  if (from !== SLIDE) {
+    const at = boxes.find(o => o.id === from)!, kin = (t.kids.get(from) ?? []).map(k => boxes.find(o => o.id === k)).filter(o => !!o), right = at.x + at.w + OUT, left = at.x - s.w - OUT, last = kin.length ? kin.reduce((a, k) => (k.y + k.h > a.y + a.h ? k : a)) : null
+    // On the side its other branches are, under the last of them; otherwise wherever there is room.
+    const sides = (last && last.x < at.x ? [left, right] : [right, left]).filter(x => x >= EDGE - 1 && (x + s.w <= sheet.w - EDGE + 1 || x === right))
+    for (const x of sides) for (let y = last && (last.x < at.x) === (x < at.x) ? last.y + last.h + APART : Math.max(EDGE, at.y + at.h / 2 - s.h / 2), i = 0; i < 40; i++) { if (free(x, y)) { if (x + s.w <= sheet.w - EDGE + 1 || i < 1) return { x: Math.round(x), y: Math.round(y) }; break } const hit = boxes.filter(o => meets({ x, y, ...s }, o, APART - 2)); y = Math.max(...hit.map(o => o.y + o.h)) + APART; if (y > at.y + at.h + 500) break }
+    for (let y = at.y + at.h + APART * 2; ; y += 10) if (free(at.x, y)) return { x: Math.round(at.x), y: Math.round(y) }
+  }
+  const ys = [EDGE, ...boxes.map(o => o.y + o.h + APART)].sort((p, q) => p - q), xs = [EDGE, ...boxes.map(o => o.x + o.w + APART)].sort((p, q) => p - q)
+  for (const y of ys) for (const x of xs) if (fits(x, y)) return { x: Math.round(x), y: Math.round(y) }
+  return { x: EDGE, y: Math.round(Math.max(EDGE, ...boxes.map(o => o.y + o.h + APART))) }
+}
+
+/** A card grew: whatever it now covers moves down out of its way, and so on from there. */
+export function makeWay(b: Board, size: (id: string) => Size, id: string): Board {
+  const gone = folded(b), at = new Map(b.cards.filter(c => !gone.has(c.id)).map(c => [c.id, boxOf(c, size)])), me = at.get(id), queue = [id]
+  if (!me) return b
+  let moved = false
+  for (let i = 0; queue.length && i < 400; i++) {
+    const from = queue.shift()!, a = at.get(from)!
+    for (const [k, o] of at) if (k !== from && k !== id && meets(a, o, 4) && o.y + o.h / 2 > a.y + Math.min(a.h / 2, 40)) { o.y = a.y + a.h + APART; moved = true; queue.push(k) }
+  }
+  return moved ? { ...b, cards: b.cards.map(c => { const o = at.get(c.id); return o && o.y !== c.y ? { ...c, y: Math.round(o.y) } : c }) } : b
+}
+
+/* ---------- lines ---------- */
+
+export interface Path { d: string; /** The middle, for its words. */ at: { x: number; y: number }; /** Where it leaves and arrives. */ from: { x: number; y: number }; to: { x: number; y: number } }
+/** The curve joining two cards, leaving and arriving squarely. */
+export function lineOf(a: Box, z: Box): Path {
+  const ac = { x: a.x + a.w / 2, y: a.y + a.h / 2 }, zc = { x: z.x + z.w / 2, y: z.y + z.h / 2 }, r = (v: number) => Math.round(v * 10) / 10
+  const across = Math.max(z.x - (a.x + a.w), a.x - (z.x + z.w)), updown = Math.max(z.y - (a.y + a.h), a.y - (z.y + z.h)), flat = across >= updown || across > 18
+  // Where the two face each other the line runs straight; otherwise it leaves from the nearest part.
+  const meet = (lo: number, size: number, lo2: number, size2: number) => { const s = Math.max(lo, lo2), e = Math.min(lo + size, lo2 + size2); return e - s > 12 ? (s + e) / 2 : null }
+  const hold = (v: number, lo: number, size: number) => Math.max(lo + Math.min(14, size / 2), Math.min(lo + size - Math.min(14, size / 2), v))
+  let p, q, c1, c2
+  if (flat) {
+    const right = zc.x >= ac.x, y = meet(a.y, a.h, z.y, z.h)
+    p = { x: right ? a.x + a.w : a.x, y: hold(y !== null && a.h > z.h ? zc.y : ac.y, a.y, a.h) }; q = { x: right ? z.x : z.x + z.w, y: hold(y !== null && z.h > a.h ? ac.y : zc.y, z.y, z.h) }
+    const k = Math.max(20, Math.abs(q.x - p.x) * 0.5) * (right ? 1 : -1)
+    c1 = { x: p.x + k, y: p.y }; c2 = { x: q.x - k, y: q.y }
+  } else {
+    const down = zc.y >= ac.y, x = meet(a.x, a.w, z.x, z.w)
+    p = { x: hold(x !== null && a.w > z.w ? zc.x : ac.x, a.x, a.w), y: down ? a.y + a.h : a.y }; q = { x: hold(x !== null && z.w > a.w ? ac.x : zc.x, z.x, z.w), y: down ? z.y : z.y + z.h }
+    const k = Math.max(14, Math.abs(q.y - p.y) * 0.5) * (down ? 1 : -1)
+    c1 = { x: p.x, y: p.y + k }; c2 = { x: q.x, y: q.y - k }
+  }
+  return { d: `M${r(p.x)} ${r(p.y)}C${r(c1.x)} ${r(c1.y)} ${r(c2.x)} ${r(c2.y)} ${r(q.x)} ${r(q.y)}`, at: { x: (p.x + 3 * c1.x + 3 * c2.x + q.x) / 8, y: (p.y + 3 * c1.y + 3 * c2.y + q.y) / 8 }, from: p, to: q }
+}
+
+/* ---------- spots on the slide ---------- */
+
+export interface Pin { n: number; spot: Spot; cards: string[] }
+/** Spots on a slide are numbered, in the order they were made, across all its note slides. The same number goes on the notes about them. */
+export function pinsOf(boards: Board[]): Pin[] {
+  const out: Pin[] = []
+  for (const b of boards) for (const l of b.links) if (l.a === SLIDE && l.spot && b.cards.some(c => c.id === l.b)) {
+    const s = l.spot, same = out.find(p => Math.abs(p.spot.x - s.x) + Math.abs(p.spot.y - s.y) + Math.abs((p.spot.w ?? 0) - (s.w ?? 0)) + Math.abs((p.spot.h ?? 0) - (s.h ?? 0)) < 0.004)
+    if (same) same.cards.push(l.b); else out.push({ n: out.length + 1, spot: s, cards: [l.b] })
+  }
+  return out
+}

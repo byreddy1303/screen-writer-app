@@ -1,0 +1,139 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { ACROSS, addCard, APART, arrange, boxOf, branch, CARD, cardOf, copyIn, copyOut, EDGE, EMPTY, folded, freshSize, hang, join, lineOf, makeWay, meets, pinsOf, placeFor, remove, sheetFor, SLIDE, treeOf, turned, amend, type Board, type Size, type Way } from '../../src/notes/graph.ts'
+
+const base: Size = freshSize({ w: 960, h: 540 })
+/** Cards of many heights, some with others hanging from them. */
+function some(n: number, seed = 7, linked = 0.55): { b: Board; size: (id: string) => Size } {
+  let r = seed; const rnd = () => (r = (r * 48271) % 2147483647) / 2147483647
+  let b = EMPTY; const ids: string[] = [], h = new Map<string, number>()
+  for (let i = 0; i < n; i++) {
+    const from = ids.length && rnd() < linked ? ids[Math.floor(rnd() * ids.length)] : SLIDE
+    const made = addCard(b, { x: 0, y: 0, w: rnd() < 0.15 && linked ? 520 : CARD }, { id: from }); b = made.board; ids.push(made.card.id); h.set(made.card.id, 40 + Math.round(rnd() * 260))
+  }
+  return { b, size: id => ({ w: cardOf(b, id)?.w ?? CARD, h: h.get(id) ?? 100 }) }
+}
+
+test('a note slide starts the shape of its slide and grows to hold what is on it', () => {
+  assert.deepEqual(base, { w: 800, h: 450 }); assert.deepEqual(freshSize({ w: 595, h: 842 }), { w: 800, h: 1132 })
+  const size = () => ({ w: 250, h: 100 })
+  assert.deepEqual(sheetFor(EMPTY, size, base), base)
+  assert.deepEqual(sheetFor(addCard(EMPTY, { x: 26, y: 26 }).board, size, base), base)
+  const low = sheetFor(addCard(EMPTY, { x: 26, y: 700 }).board, size, base); assert.equal(low.w, 800); assert.ok(low.h >= 826 && low.h < 860)
+  assert.ok(sheetFor(addCard(EMPTY, { x: 900, y: 26 }).board, size, base).w >= 1176)
+})
+
+test('arranging never lays one card on another, or off the slide', () => {
+  for (const way of ['auto', 'columns', 'right', 'down', 'middle'] as Way[]) for (let n = 1; n < 34; n += 4) for (const seed of [3, 11, 29]) {
+    const { b, size } = some(n, seed), out = arrange(b, size, base, way), boxes = out.cards.map(c => boxOf(c, size)), sheet = sheetFor(out, size, base)
+    boxes.forEach((a, i) => { assert.ok(a.x >= EDGE - 1 && a.y >= EDGE - 1 && a.x + a.w <= sheet.w && a.y + a.h <= sheet.h, `${way} ${n}: off the slide`); for (const z of boxes.slice(i + 1)) assert.ok(!meets(a, z, 8), `${way} ${n} ${seed}: two cards touch`) })
+    assert.equal(out.cards.length, n); assert.deepEqual(out.links, b.links)
+  }
+})
+
+test('separate notes fill the slide across before going down, and stay as wide as it is', () => {
+  const { b, size } = some(9, 5, 0), out = arrange(b, size, base)
+  assert.equal(sheetFor(out, size, base).w, ACROSS); assert.ok(out.cards[1].x > out.cards[0].x); assert.equal(out.cards[1].y, out.cards[0].y)
+})
+
+test('one topic with several branches becomes a map around it', () => {
+  let b = EMPTY; const top = addCard(b, { x: 0, y: 0 }, { id: SLIDE }); b = top.board
+  for (let i = 0; i < 6; i++) b = addCard(b, { x: 0, y: 0 }, { id: top.card.id }).board
+  const out = arrange(b, () => ({ w: 200, h: 60 }), base), c = out.cards[0]
+  assert.equal(out.cards.filter(k => k.x > c.x + 200).length, 3); assert.equal(out.cards.filter(k => k.x + 200 < c.x).length, 3)
+})
+
+test('every new card finds a free place, near what it hangs from', () => {
+  let b = EMPTY; const size = () => ({ w: CARD, h: 90 })
+  for (let i = 0; i < 24; i++) { const from = i % 3 && b.cards.length ? b.cards[i % b.cards.length].id : SLIDE; b = addCard(b, placeFor(b, size, base, from, size()), { id: from }).board }
+  const boxes = b.cards.map(c => boxOf(c, size))
+  boxes.forEach((a, i) => { assert.ok(a.x >= EDGE - 1 && a.y >= EDGE - 1, JSON.stringify(a)); for (const z of boxes.slice(i + 1)) assert.ok(!meets(a, z), `${JSON.stringify(a)} ${JSON.stringify(z)}`) })
+  // The first few simply go across the top.
+  let c = EMPTY; for (let i = 0; i < 3; i++) c = addCard(c, placeFor(c, size, base, SLIDE, size()), { id: SLIDE }).board
+  assert.deepEqual(c.cards.map(k => k.y), [EDGE, EDGE, EDGE])
+})
+
+test('a graph, not only a tree: rings and cross lines are fine, and each card hangs from the nearest to the page', () => {
+  let b = EMPTY; const ids: string[] = []
+  for (let i = 0; i < 4; i++) { const m = addCard(b, { x: 0, y: 0 }, { id: i ? ids[i - 1] : SLIDE }); b = m.board; ids.push(m.card.id) }
+  const [a, c, d, e] = ids
+  assert.deepEqual(treeOf(b).order.map(o => o.deep), [0, 1, 2, 3])
+  b = join(b, a, e); b = join(b, e, a); assert.equal(b.links.length, 5, 'joining twice makes one line')
+  const t = treeOf(b); assert.equal(t.parent.get(e), a); assert.equal(t.parent.get(d), c)
+  assert.equal(join(b, a, a), b)
+  b = join(b, d, SLIDE, { text: 'see' }); assert.equal(b.links.at(-1)!.a, SLIDE, 'the page is always the first end')
+  assert.equal(treeOf(b).parent.get(d), SLIDE)
+})
+
+test('removing a card keeps what hung from it, joined where the card was', () => {
+  let b = EMPTY
+  const one = addCard(b, { x: 0, y: 0 }, { id: SLIDE, spot: { x: 0.2, y: 0.3, w: 0.1, h: 0.1 } }); b = one.board
+  const two = addCard(b, { x: 0, y: 0 }, { id: one.card.id }); b = two.board
+  const three = addCard(b, { x: 0, y: 0 }, { id: two.card.id }); b = three.board
+  const less = remove(b, [one.card.id]), t = treeOf(less)
+  assert.equal(less.cards.length, 2); assert.equal(t.parent.get(two.card.id), SLIDE); assert.equal(t.parent.get(three.card.id), two.card.id)
+  assert.deepEqual(less.links.find(l => l.b === two.card.id)!.spot, { x: 0.2, y: 0.3, w: 0.1, h: 0.1 }, 'and its spot on the page')
+  assert.equal(remove(b, [one.card.id], true).cards.length, 0, 'or the whole branch goes')
+  assert.equal(remove(b, [one.card.id, two.card.id]).links[0].b, three.card.id)
+})
+
+test('hanging a card elsewhere: order is kept, and it can’t hang from its own branch', () => {
+  let b = EMPTY; const ids: string[] = []
+  for (let i = 0; i < 3; i++) { const m = addCard(b, { x: 0, y: 0 }, { id: SLIDE }); b = m.board; ids.push(m.card.id) }
+  const kids = (x: Board, of = SLIDE) => treeOf(x).kids.get(of)
+  assert.deepEqual(kids(hang(b, ids[2], SLIDE, ids[0])), [ids[2], ids[0], ids[1]])
+  const under = hang(b, ids[1], ids[0]); assert.deepEqual(kids(under, ids[0]), [ids[1]]); assert.deepEqual(kids(under), [ids[0], ids[2]])
+  assert.equal(hang(under, ids[0], ids[1]), under)
+  assert.deepEqual(branch(treeOf(under), ids[0]), [ids[0], ids[1]])
+})
+
+test('folding hides a branch and arranging closes the gap', () => {
+  const { b, size } = some(14, 5), t = treeOf(b), top = t.order.find(o => t.kids.get(o.id)?.length)!.id
+  const shut = amend(b, top, { fold: true }), gone = folded(shut)
+  assert.equal(gone.size, branch(t, top).length - 1); assert.ok(!gone.has(top))
+  const area = (x: Board) => { const s = sheetFor(arrange(x, size, base, 'right'), size, base); return s.w * s.h }
+  assert.ok(area(shut) <= area(b))
+})
+
+test('copies get new names and keep their own lines', () => {
+  let b = EMPTY
+  const a = addCard(b, { x: 10, y: 10 }, { id: SLIDE }); b = a.board
+  const c = addCard(b, { x: 20, y: 200 }, { id: a.card.id }); b = c.board
+  const out = copyOut(b, [a.card.id, c.card.id]), back = copyIn(b, out, { x: 30, y: 30 }, SLIDE)
+  assert.equal(back.cards.length, 4); assert.equal(new Set(back.cards.map(x => x.id)).size, 4)
+  const t = treeOf(back), [na, nc] = back.cards.slice(2); assert.equal(t.parent.get(nc.id), na.id); assert.equal(t.parent.get(na.id), SLIDE); assert.equal(na.x, 40)
+  // Copying only the lower one joins it to wherever it is put.
+  const low = copyIn(b, copyOut(b, [c.card.id]), { x: 0, y: 0 }, a.card.id); assert.equal(treeOf(low).kids.get(a.card.id)!.length, 2)
+})
+
+test('a card that grows pushes the ones below it down, and nothing else', () => {
+  let b = EMPTY; const h = new Map<string, number>(), size = (id: string) => ({ w: 300, h: h.get(id)! })
+  for (const [x, y] of [[700, 0], [700, 130], [700, 260], [-400, 0]]) { const m = addCard(b, { x, y }); b = m.board; h.set(m.card.id, 100) }
+  h.set(b.cards[0].id, 300)
+  const out = makeWay(b, size, b.cards[0].id)
+  assert.equal(out.cards[0].y, 0); assert.equal(out.cards[1].y, 300 + APART); assert.equal(out.cards[2].y, 400 + 2 * APART); assert.equal(out.cards[3].y, 0)
+  assert.equal(makeWay(out, size, b.cards[0].id), out)
+})
+
+test('lines leave and arrive at the edges that face each other', () => {
+  const a = { x: 300, y: 100, w: 200, h: 80 }, card = (x: number, y: number) => ({ x, y, w: 200, h: 80 })
+  const right = lineOf(a, card(600, 100)); assert.equal(right.from.x, 500); assert.equal(right.to.x, 600); assert.equal(right.from.y, right.to.y)
+  const left = lineOf(a, card(20, 300)); assert.equal(left.from.x, 300); assert.equal(left.to.x, 220)
+  const down = lineOf(a, card(310, 300)); assert.equal(down.from.y, 180); assert.equal(down.to.y, 300)
+  // A wide card above a narrow one: the line drops straight from above the narrow one.
+  const straight = lineOf({ x: 0, y: 0, w: 700, h: 60 }, card(400, 200)); assert.equal(straight.from.x, 500); assert.equal(straight.to.x, 500)
+})
+
+test('spots on the slide are numbered once each, across all its note slides', () => {
+  const spot = { x: 0.2, y: 0.3, w: 0.1, h: 0.1 }; let b = EMPTY
+  b = addCard(b, { x: 0, y: 0 }, { id: SLIDE, spot }).board; b = addCard(b, { x: 0, y: 0 }, { id: SLIDE }).board; b = addCard(b, { x: 0, y: 0 }, { id: SLIDE, spot: { x: 0.7, y: 0.5 } }).board
+  const two = addCard(EMPTY, { x: 0, y: 0 }, { id: SLIDE, spot: { ...spot } }).board, pins = pinsOf([b, two])
+  assert.deepEqual(pins.map(p => [p.n, p.cards.length]), [[1, 2], [2, 1]]); assert.equal(pins[0].cards[1], two.cards[0].id)
+})
+
+test('turning the page four times brings every spot back', () => {
+  const b = addCard(EMPTY, { x: 0, y: 0 }, { id: SLIDE, spot: { x: 0.1, y: 0.2, w: 0.3, h: 0.05 } }).board
+  const once = turned(b).links[0].spot!; assert.ok(Math.abs(once.x - 0.75) < 1e-9); assert.equal(once.y, 0.1); assert.equal(once.w, 0.05); assert.equal(once.h, 0.3)
+  const all = turned(turned(turned(turned(b)))).links[0].spot!
+  for (const k of ['x', 'y', 'w', 'h'] as const) assert.ok(Math.abs(all[k]! - b.links[0].spot![k]!) < 1e-9)
+})
