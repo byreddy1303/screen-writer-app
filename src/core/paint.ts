@@ -1,5 +1,6 @@
+import { edgeTile, motifPath, paintTile, WAYS, type Motif } from './cloth'
 import { getStroke } from 'perfect-freehand'
-import { bounds, LINE, NOTE_FONT, NOTE_PAD, noteFont, textFont, wrap } from './geometry'
+import { LINE, NOTE_FONT, NOTE_PAD, bounds, layText, noteFont, wrap } from './geometry'
 import type { Item, PenKind, Shape, Stroke } from './types'
 
 type Ctx = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D
@@ -168,6 +169,27 @@ function grain(ctx: Ctx, kind: string, color: string): CanvasPattern | string {
   return p
 }
 
+/* ---------- pictures and blocks ---------- */
+
+const pictures = new Map<string, ImageBitmap | null>()
+let fetchPicture: (src: string) => Promise<Blob | undefined> = async () => undefined
+/** Say where picture files are kept. */
+export const setPictures = (f: typeof fetchPicture) => { fetchPicture = f }
+const pictureOf = (src: string) => pictures.get(src) ?? undefined
+/** Have every picture among these ready to paint. True if any was newly loaded. */
+export async function loadPictures(items: readonly Item[]): Promise<boolean> {
+  const need = new Set(items.flatMap(i => (i.type === 'image' && !pictures.has(i.src) ? [i.src] : [])))
+  await Promise.all([...need].map(async src => {
+    pictures.set(src, null)
+    const blob = await fetchPicture(src).catch(() => undefined)
+    if (blob) pictures.set(src, await createImageBitmap(blob).catch(() => null))
+    else pictures.delete(src)
+  }))
+  return need.size > 0
+}
+const blocks = new Map<Motif, Path2D>()
+const cut = (m: Motif) => { let p = blocks.get(m); if (!p) blocks.set(m, (p = new Path2D(motifPath(m)))); return p }
+
 /* ---------- drawing ---------- */
 
 /** On dark pages highlighter is thinned to this, so light text stays readable through it. */
@@ -201,8 +223,23 @@ export function paint(ctx: Ctx, item: Item, forExport = false) {
       return
     }
     case 'text': {
-      ctx.font = textFont(item); ctx.fillStyle = item.color; ctx.textBaseline = 'middle'
-      item.text.split('\n').forEach((l, i) => ctx.fillText(l, item.at.x, item.at.y + (i + 0.5) * item.size * LINE))
+      const { x, y } = item.at, z = item.size
+      ctx.fillStyle = ctx.strokeStyle = item.color; ctx.textBaseline = 'middle'
+      for (const l of layText(item)) {
+        const mid = y + l.y + l.h / 2
+        ctx.font = l.font
+        if (l.mark === 'done') ctx.globalAlpha = 0.5
+        ctx.fillText(l.text, x + l.x, mid)
+        ctx.globalAlpha = 1
+        if (l.mark === 'dot') { ctx.beginPath(); ctx.arc(x + z * 0.55, mid, z * 0.13, 0, 7); ctx.fill() }
+        else if (l.mark) {
+          const b = z * 0.78, bx = x + z * 0.12, by = mid - b / 2
+          ctx.lineWidth = Math.max(1, z * 0.075); ctx.lineCap = ctx.lineJoin = 'round'
+          ctx.beginPath(); ctx.roundRect(bx, by, b, b, z * 0.16)
+          if (l.mark === 'done') { ctx.moveTo(bx + b * 0.22, by + b * 0.52); ctx.lineTo(bx + b * 0.43, by + b * 0.74); ctx.lineTo(bx + b * 0.8, by + b * 0.26) }
+          ctx.stroke()
+        }
+      }
       return
     }
     case 'note': {
@@ -215,6 +252,37 @@ export function paint(ctx: Ctx, item: Item, forExport = false) {
       ctx.font = noteFont; ctx.fillStyle = luminance(item.color) > 0.45 ? '#17213a' : '#ffffff'; ctx.textBaseline = 'middle'
       wrap(item.text, noteFont, item.w - 2 * NOTE_PAD).forEach((l, i) =>
         ctx.fillText(l, b.x + NOTE_PAD, b.y + NOTE_PAD + (i + 0.5) * NOTE_FONT * LINE))
+      return
+    }
+    case 'image': {
+      const pic = pictureOf(item.src)
+      if (pic) { ctx.imageSmoothingQuality = 'high'; ctx.drawImage(pic, item.at.x, item.at.y, item.w, item.h) }
+      else { ctx.fillStyle = 'rgba(120,130,150,.18)'; ctx.fillRect(item.at.x, item.at.y, item.w, item.h) }
+      return
+    }
+    case 'stamp': {
+      ctx.save(); ctx.translate(item.at.x, item.at.y); ctx.rotate(item.turn ?? 0); ctx.scale(item.size / 100, item.size / 100)
+      ctx.fillStyle = item.color; ctx.fill(cut(item.motif), 'evenodd')
+      ctx.restore()
+      return
+    }
+    case 'tape': {
+      const { a, b, size } = item, far = Math.hypot(b.x - a.x, b.y - a.y), ways = WAYS[item.way % WAYS.length].c, t = edgeTile(item.border), k = size / t.h
+      if (far < 2) return
+      ctx.save(); ctx.translate(a.x, a.y); ctx.rotate(Math.atan2(b.y - a.y, b.x - a.x)); ctx.translate(0, -size / 2); ctx.scale(k, k)
+      // Ends are cut with pinking shears, as cloth is.
+      const w = far / k, teeth = 8, nick = 3
+      ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(w, 0)
+      for (let i = 0; i < teeth; i++) { ctx.lineTo(w - nick, ((i + 0.5) * t.h) / teeth); ctx.lineTo(w, ((i + 1) * t.h) / teeth) }
+      ctx.lineTo(0, t.h)
+      for (let i = teeth; i > 0; i--) { ctx.lineTo(nick, ((i - 0.5) * t.h) / teeth); ctx.lineTo(0, ((i - 1) * t.h) / teeth) }
+      ctx.clip()
+      ctx.fillStyle = ways[0]; ctx.fillRect(0, 0, w, t.h)
+      // Whole repeats only, centred, so a motif is never sliced by the end.
+      const n = Math.max(1, Math.round(w / t.w)), squeeze = w / (n * t.w)
+      ctx.scale(squeeze, 1)
+      for (let i = 0; i < n; i++) { ctx.save(); ctx.translate(i * t.w, 0); paintTile(ctx as CanvasRenderingContext2D, t, ways); ctx.restore() }
+      ctx.restore()
       return
     }
     case 'cover':

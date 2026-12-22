@@ -1,7 +1,9 @@
+import type { Border, Motif } from './cloth'
+
 export type PenKind = 'fountain' | 'ball' | 'pencil' | 'brush' | 'nib' | 'chalk' | 'marker'
 export type ShapeKind = 'line' | 'arrow' | 'rect' | 'ellipse' | 'triangle'
 export type Tool =
-  | PenKind | 'eraser' | 'select' | 'shape' | 'text' | 'note' | 'cover' | 'laser' | 'fade' | 'spot'
+  | PenKind | 'eraser' | 'select' | 'shape' | 'text' | 'note' | 'cover' | 'laser' | 'fade' | 'spot' | 'stamp'
 
 export interface Pt { x: number; y: number }
 export interface Rect { x: number; y: number; w: number; h: number }
@@ -60,11 +62,22 @@ export interface Shape extends Base {
   type: 'shape'; kind: ShapeKind; size: number; alpha: number; a: Pt; b: Pt; fill: boolean
 }
 export type FontKind = 'sans' | 'hand' | 'serif' | 'mono'
-export interface TextItem extends Base { type: 'text'; at: Pt; text: string; size: number; font: FontKind }
+/**
+ * Typed words. A line starting "- " gets a bullet, "[] " a box to tick and
+ * "# " is a heading. With a width, long lines wrap.
+ */
+export interface TextItem extends Base { type: 'text'; at: Pt; text: string; size: number; font: FontKind; w?: number; bold?: true }
 export interface Note extends Base { type: 'note'; at: Pt; w: number; text: string }
 export interface Cover extends Base { type: 'cover'; at: Pt; w: number; h: number; open: boolean }
 
-export type Item = Stroke | Shape | TextItem | Note | Cover
+/** A photo or picture. The file itself is kept once, under `src`. */
+export interface Picture extends Base { type: 'image'; at: Pt; w: number; h: number; src: string }
+/** One press of a carved block. `at` is its middle. */
+export interface Stamp extends Base { type: 'stamp'; at: Pt; size: number; motif: Motif; turn?: number }
+/** A strip of woven border, stuck down like tape. */
+export interface Tape extends Base { type: 'tape'; a: Pt; b: Pt; size: number; border: Border; way: number }
+
+export type Item = Stroke | Shape | TextItem | Note | Cover | Picture | Stamp | Tape
 export interface SavedInk { v: 1; title: string; updated: number; items: Item[] }
 
 export interface PenStyle { color: string; size: number; alpha: number }
@@ -73,7 +86,10 @@ export interface Prefs {
   pen: PenKind
   pens: Record<PenKind, PenStyle>
   shape: PenStyle & { kind: ShapeKind; fill: boolean }
-  text: { color: string; size: number; font: FontKind }
+  text: { color: string; size: number; font: FontKind; bold: boolean }
+  stamp: { what: 'motif' | 'border'; motif: Motif; border: Border; way: number; color: string; size: number }
+  /** How many times each stroke is repeated around a centre. 0 for ordinary writing. */
+  mirror: 0 | 2 | 4 | 8 | 12
   note: { color: string }
   eraser: { precise: boolean; size: number }
   inks: string[]
@@ -107,7 +123,9 @@ export const DEFAULT_PREFS: Prefs = {
     marker: { color: '#ffe03d', size: 22, alpha: 0.75 },
   },
   shape: { color: '#d3233b', size: 4, alpha: 1, kind: 'arrow', fill: false },
-  text: { color: '#1d2f8f', size: 22, font: 'sans' },
+  text: { color: '#1d2f8f', size: 22, font: 'sans', bold: false },
+  stamp: { what: 'motif', motif: 'mango', border: 'temple', way: 0, color: '#b0135a', size: 90 },
+  mirror: 0,
   note: { color: '#ffe98a' },
   eraser: { precise: false, size: 22 },
   inks: ['#14181f', '#1d2f8f', '#d3233b', '#0f8a5f', '#ef7d1a', '#ffffff'],
@@ -123,9 +141,9 @@ export const DEFAULT_PREFS: Prefs = {
 }
 
 export const FONTS: Record<FontKind, string> = {
-  sans: '"Avenir Next", "Segoe UI", system-ui, sans-serif',
-  hand: 'Noteworthy, "Bradley Hand", "Segoe Print", "Comic Neue", cursive',
-  serif: 'Charter, "Iowan Old Style", Georgia, serif',
+  sans: '"Anek Latin Variable", "Anek Telugu Variable", "Avenir Next", "Segoe UI", system-ui, sans-serif',
+  hand: 'Kalam, Noteworthy, "Bradley Hand", "Segoe Print", "Comic Neue", cursive',
+  serif: '"Eczar Variable", "Tiro Telugu", Charter, "Iowan Old Style", Georgia, serif',
   mono: 'Menlo, "SF Mono", Consolas, monospace',
 }
 
@@ -134,7 +152,7 @@ export function mergePrefs(saved: Partial<Prefs> | undefined): Prefs {
   if (!saved) return base
   const out = { ...base, ...saved }
   out.pens = { ...base.pens, ...saved.pens }
-  for (const k of ['shape', 'text', 'note', 'eraser', 'dock'] as const) {
+  for (const k of ['shape', 'text', 'note', 'eraser', 'dock', 'stamp'] as const) {
     Object.assign(out, { [k]: { ...base[k], ...saved[k] } })
   }
   return out

@@ -152,3 +152,15 @@ dt kbd { margin: 0; background: var(--well); display: inline-block; min-width: 2
 .editor::placeholder { color: currentColor; opacity: .5 }
 
 @media (prefers-reduced-motion: reduce) { * { transition: none !important } }
+.editor.wraps { white-space: pre-wrap; overflow-wrap: break-word; field-sizing: fixed }
+.blocks { display: grid; grid-template-columns: repeat(6, 1fr); gap: 3px }
+.blocks button { aspect-ratio: 1; border-radius: 9px; padding: 5px; color: var(--c) }
+.dark .blocks { background: #f4f5f1; border-radius: 10px; padding: 3px }
+.blocks button:hover { background: var(--well) }
+.blocks button[aria-pressed=true], .strips button[aria-pressed=true], .ways button[aria-pressed=true] { outline: 2.5px solid var(--key); outline-offset: 1px }
+.blocks svg { display: block; width: 100% }
+.strips { display: grid; grid-template-columns: 1fr 1fr; gap: 7px }
+.strips button { border-radius: 4px; overflow: hidden; height: 24px; padding: 0 }
+.strips svg { display: block; width: 100%; height: 24px }
+.ways { display: flex; justify-content: space-between }
+.ways button { width: 18px; height: 18px; border-radius: 50%; box-shadow: inset 0 0 0 1px rgb(23 33 58 / .2) }

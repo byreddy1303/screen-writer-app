@@ -2,12 +2,12 @@ import { chooseHome, darkAt, homesOf, makeAnchor, pathTo, scrollerAt, thingOf, v
 import { above, meet, windowOf } from './frames'
 import { InkDoc } from './doc'
 import { innerDoc } from './frames'
-import { bounds, dist, inPolygon, rub, samples, textFont, touches, transform, union, LINE, NOTE_FONT, NOTE_PAD } from './geometry'
+import { bounds, dist, inPolygon, layText, rub, samples, textFont, touches, transform, union, LINE, NOTE_FONT, NOTE_PAD } from './geometry'
 import { Bars, elementFor, Layer, makeHost, TOP } from './layers'
-import { DARK_MARKER, luminance, paint, paintStroke, strokePath } from './paint'
+import { DARK_MARKER, loadPictures, luminance, paint, paintStroke, strokePath } from './paint'
 import { recognise } from './recognise'
 import { DEFAULT_PREFS, FONTS, isPen, mergePrefs } from './types'
-import type { Cover, Anchor, Item, LayerKey, Note, PenKind, PenStyle, Prefs, Pt, Rect, SavedInk, Shape, Stroke, TextItem, Tool } from './types'
+import type { Stamp, Tape, Cover, Anchor, Item, LayerKey, Note, PenKind, PenStyle, Prefs, Pt, Rect, SavedInk, Shape, Stroke, TextItem, Tool } from './types'
 import css from './style.css'
 import { Toolbar } from './toolbar'
 
@@ -36,11 +36,13 @@ export interface Env {
   step?(d: number): void
   /** Leave the slide on show out of the PDF, or put it back in. */
   skip?(): void
+  /** Choose a picture to put on the page. */
+  picture?(): void
   /** Leaves out ink that belongs to something not on show, such as a removed page. */
   shows?(item: Item): boolean
 }
 
-interface Live { layer: Layer; pen: PenKind; style: PenStyle; pts: number[]; pointer: string; flat: boolean; held: number; glow: boolean; snapped?: Shape | Stroke; fade: boolean }
+interface Live { layer: Layer; pen: PenKind; style: PenStyle; pts: number[]; pointer: string; flat: boolean; held: number; glow: boolean; hub?: Pt; snapped?: Shape | Stroke; fade: boolean }
 type Gesture =
   | { kind: 'pen'; live: Live }
   | { kind: 'erase' }
@@ -50,6 +52,9 @@ type Gesture =
   | { kind: 'move'; layer: Layer; from: Pt; start: Item[] }
   | { kind: 'scale'; layer: Layer; box: Rect; start: Item[] }
   | { kind: 'laser' }
+  | { kind: 'press'; layer: Layer; a: Pt; b: Pt }
+  | { kind: 'write'; layer: Layer; a: Pt; b: Pt; tool: 'text' | 'note'; at: Pt }
+  | { kind: 'hub' }
 
 export const uid = () => crypto.randomUUID().slice(0, 13)
 const HOLD_MS = 480
@@ -232,6 +237,7 @@ export class Writer {
     const { tool, text, note } = this.prefs
     if (tool === 'text') return text.color
     if (tool === 'note') return note.color
+    if (tool === 'stamp') return this.prefs.stamp.color
     return this.style?.color ?? null
   }
 
@@ -243,6 +249,7 @@ export class Writer {
     }
     if (t === 'text') p.text.color = color
     else if (t === 'note') p.note.color = color
+    else if (t === 'stamp') { p.stamp.color = color; p.stamp.what = 'motif' }
     else {
       const s = this.style ?? p.pens[p.pen]
       s.color = color
@@ -254,13 +261,14 @@ export class Writer {
   setSize(size: number) {
     const t = this.prefs.tool
     if (t === 'text') this.prefs.text.size = clamp(Math.round(size), 10, 120)
+    else if (t === 'stamp') this.prefs.stamp.size = clamp(Math.round(size), 24, 600)
     else if (t === 'eraser') this.prefs.eraser.size = clamp(Math.round(size), 6, 120)
     else if (this.style) this.style.size = clamp(Math.round(size * 2) / 2, 1, 80)
     this.setPrefs({}); this.drawLiveSoon()
   }
   get size(): number | null {
     const t = this.prefs.tool
-    return t === 'text' ? this.prefs.text.size : t === 'eraser' ? this.prefs.eraser.size : this.style?.size ?? null
+    return t === 'text' ? this.prefs.text.size : t === 'stamp' ? this.prefs.stamp.size : t === 'eraser' ? this.prefs.eraser.size : this.style?.size ?? null
   }
 
   setHidden(hidden: boolean) {
@@ -393,6 +401,7 @@ export class Writer {
   }
 
   private spread() {
+    void loadPictures(this.doc.items).then(fresh => { if (fresh) this.refresh() })
     const by = new Map<LayerKey, Item[]>()
     for (const i of this.doc.items) { if (!this.visible(i)) continue; const a = by.get(i.layer); if (a) a.push(i); else by.set(i.layer, [i]) }
     for (const l of this.layers.values()) if (!by.has(l.key)) l.items = []
@@ -548,6 +557,7 @@ export class Writer {
     } else if (tool === 'laser') {
       this.gesture = { kind: 'laser' }; this.laser.push({ x: e.clientX, y: e.clientY, t: performance.now() })
     } else if (tool === 'spot') { /* follows the pointer, nothing to press */
+    } else if (this.mirrored && this.onHub(e.clientX, e.clientY)) { this.gesture = { kind: 'hub' }
     } else {
       const layer = this.layerAt(e.clientX, e.clientY), p = this.at(e, layer)
       if (isPen(tool) || tool === 'fade') {
@@ -557,11 +567,13 @@ export class Writer {
           pointer: e.pointerType, flat: true, held: 0, fade: tool === 'fade',
           glow: pen === 'marker' && this.under(() => darkAt(e.clientX, e.clientY)),
         }
+        if (this.mirrored) { const h = this.hubFor(e.clientX, e.clientY), o = layer.origin(); live.hub = { x: h.x - o.x, y: h.y - o.y } }
         if (pen === 'marker' && !live.fade) Object.assign(this.liveHost.host.style, { mixBlendMode: live.glow ? 'screen' : 'multiply', opacity: live.glow ? DARK_MARKER : 1 })
         this.gesture = { kind: 'pen', live }
       } else if (tool === 'shape' || tool === 'cover') this.gesture = { kind: tool, layer, a: p, b: p }
       else if (tool === 'select') this.beginSelect(e, layer)
-      else if (tool === 'text' || tool === 'note') this.write(tool, layer, p, e)
+      else if (tool === 'stamp') this.gesture = { kind: 'press', layer, a: p, b: p }
+      else if (tool === 'text' || tool === 'note') this.gesture = { kind: 'write', layer, a: p, b: p, tool, at: { x: e.clientX, y: e.clientY } }
     }
     this.drawLiveSoon()
   }
@@ -577,8 +589,10 @@ export class Writer {
       else if (g.kind === 'erase') for (const s of all) this.eraseAt(s.clientX, s.clientY)
       else if (g.kind === 'laser') { const t = performance.now(); for (const s of all) this.laser.push({ x: s.clientX, y: s.clientY, t }) }
       else {
-        const p = this.at(e, g.layer)
-        if (g.kind === 'shape' || g.kind === 'cover') g.b = e.shiftKey ? this.constrain(g.a, p) : p
+        const p = g.kind === 'hub' ? { x: 0, y: 0 } : this.at(e, g.layer)
+        if (g.kind === 'hub') { const r = this.sheetAt(e.clientX, e.clientY); this.hub = { x: clamp((e.clientX - r.x) / r.w, 0.02, 0.98), y: clamp((e.clientY - r.y) / r.h, 0.02, 0.98) } }
+        else if (g.kind === 'press' || g.kind === 'write') g.b = p
+        else if (g.kind === 'shape' || g.kind === 'cover') g.b = e.shiftKey ? this.constrain(g.a, p) : p
         else if (g.kind === 'lasso') g.loop.push(p)
         else if (g.kind === 'move') this.dragBy(g.start, p.x - g.from.x, p.y - g.from.y, 1, g.layer)
         else this.dragScale(g, p)
@@ -609,7 +623,7 @@ export class Writer {
 
   private snap(l: Live) {
     const g = recognise(l.pts)
-    if (!g || this.gesture?.kind !== 'pen' || this.gesture.live !== l) return
+    if (!g || this.gesture?.kind !== 'pen' || this.gesture.live !== l || (l.hub && g.kind !== 'line')) return
     const base = { id: '', z: 0, layer: l.layer.key, color: l.style.color, size: l.style.size, alpha: l.style.alpha }
     if (l.pen === 'marker') {
       if (g.kind !== 'line') return
@@ -638,6 +652,8 @@ export class Writer {
     else if (g.kind === 'move' || g.kind === 'scale') { this.resettle(g.start); this.doc.end() }
     else if (g.kind === 'erase') this.doc.end()
     else if (g.kind === 'lasso') this.closeLasso(g)
+    else if (g.kind === 'press') { const made = this.pressed(g); this.doc.change([], [this.home(g.layer, made)]) }
+    else if (g.kind === 'write') this.write(g.tool, g.layer, g.a, g.at, Math.abs(g.b.x - g.a.x))
     else if (g.kind === 'shape' || g.kind === 'cover') {
       const { a, b, layer } = g
       const box = { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(a.x - b.x), h: Math.abs(a.y - b.y) }
@@ -666,7 +682,54 @@ export class Writer {
     clearTimeout(l.held)
     const s = l.snapped ?? this.liveStroke(l)
     if (l.fade) { if (s.type === 'stroke') this.fading.push({ layer: l.layer, item: s, t: performance.now() }); return }
-    this.doc.change([], [this.home(l.layer, s)])
+    const first = this.home(l.layer, s)
+    if (!l.hub) return this.doc.change([], [first])
+    // Repeats share the first one's place, so the whole figure moves as one.
+    const to = this.layer(first.layer) ?? l.layer, o = l.layer.origin(), p = to.origin(), hub = { x: l.hub.x + o.x - p.x, y: l.hub.y + o.y - p.y }
+    this.doc.change([], this.turns(hub).map((f, i) => (i ? { ...transform(first, f, 1), id: uid(), z: first.z + i } : first)))
+  }
+
+  /* ---------- muggu: strokes repeated around a centre ---------- */
+
+  /** The centre, as a fraction of the page, so every page has it in the same spot. */
+  private hub: Pt = { x: 0.5, y: 0.5 }
+  private get mirrored() { return this.prefs.mirror > 0 && isPen(this.prefs.tool) && this.prefs.tool !== 'marker' }
+  private sheetAt(x: number, y: number): Rect {
+    const el = this.env.kind === 'sheet' ? this.under(() => document.elementFromPoint(x, y)?.closest('[data-sheet]')) : null
+    const r = el?.getBoundingClientRect()
+    return r ? { x: r.x, y: r.y, w: r.width, h: r.height } : { x: 0, y: 0, w: innerWidth, h: innerHeight }
+  }
+  private hubFor(x: number, y: number): Pt { const r = this.sheetAt(x, y); return { x: r.x + r.w * this.hub.x, y: r.y + r.h * this.hub.y } }
+  private onHub(x: number, y: number) { const h = this.hubFor(x, y); return dist(x, y, h.x, h.y) < 13 }
+  /** Every place a point is repeated: turned round the centre, and each turn reflected. The first is where it was drawn. */
+  private turns(hub: Pt): ((p: Pt) => Pt)[] {
+    const spokes = this.prefs.mirror / 2
+    return Array.from({ length: spokes * 2 }, (_, i) => {
+      const a = ((i >> 1) / spokes) * Math.PI * 2, c = Math.cos(a), s = Math.sin(a), flip = i % 2 ? -1 : 1
+      return p => { const x = (p.x - hub.x) * flip, y = p.y - hub.y; return { x: hub.x + x * c - y * s, y: hub.y + x * s + y * c } }
+    })
+  }
+
+  /* ---------- stamps, borders and pictures ---------- */
+
+  private pressed(g: { layer: Layer; a: Pt; b: Pt }): Stamp | Tape {
+    const s = this.prefs.stamp, base = { id: '', z: 0, layer: g.layer.key }, far = dist(g.a.x, g.a.y, g.b.x, g.b.y)
+    if (s.what === 'motif') return { ...base, type: 'stamp', color: s.color, motif: s.motif, at: g.a, size: far > 14 ? far * 2 : s.size }
+    // A tap lays a short strip; dragging pulls it out to any length. It settles level when nearly so.
+    const deep = Math.max(16, s.size * 0.42), b = far > 14 ? { ...g.b } : { x: g.a.x + deep * 5, y: g.a.y }
+    if (Math.abs(b.y - g.a.y) < Math.abs(b.x - g.a.x) * 0.06) b.y = g.a.y
+    if (Math.abs(b.x - g.a.x) < Math.abs(b.y - g.a.y) * 0.06) b.x = g.a.x
+    return { ...base, type: 'tape', color: s.color, border: s.border, way: s.way, a: g.a, b, size: deep }
+  }
+
+  /** Put a picture on the page in view, ready to be moved. */
+  addPicture(src: string, w: number, h: number, at: Pt = { x: innerWidth / 2, y: innerHeight / 2 }) {
+    const r = this.sheetAt(at.x, at.y), k = Math.min(1, (r.w * 0.55) / w, (Math.min(r.h, innerHeight) * 0.55) / h), layer = this.layerAt(at.x, at.y), o = layer.origin()
+    this.lastAnchor = null
+    const it = this.home<Item>(layer, { id: '', z: 0, layer: layer.key, color: '#000000', type: 'image', src, w: w * k, h: h * k, at: { x: at.x - o.x - (w * k) / 2, y: at.y - o.y - (h * k) / 2 } })
+    this.lastAnchor = null
+    this.doc.change([], [it])
+    this.setTool('select'); this.selection.add(it.id); this.drawLiveSoon(); this.emit()
   }
 
   private judged = new Set<string>()
@@ -821,15 +884,30 @@ export class Writer {
 
   /* ---------- text and notes ---------- */
 
-  private write(kind: 'text' | 'note', layer: Layer, p: Pt, e: PointerEvent) {
-    const it = this.hit(e.clientX, e.clientY, 2)
-    if (it && it.type === kind) this.edit(it)
+  /** `wide` is how far the pen was dragged, to choose where lines wrap. */
+  private write(kind: 'text' | 'note', layer: Layer, p: Pt, at: Pt, wide: number) {
+    const it = this.hit(at.x, at.y, 2)
+    if (it && it.type === kind) { if (it.type !== 'text' || !this.tick(it, at)) this.edit(it) }
     else {
       const base = { id: '', z: 0, layer: layer.key }
       this.edit(kind === 'text'
-        ? { ...base, type: 'text', color: this.prefs.text.color, at: { x: p.x, y: p.y - this.prefs.text.size * 0.7 }, text: '', size: this.prefs.text.size, font: this.prefs.text.font }
+        ? { ...base, type: 'text', color: this.prefs.text.color, at: { x: p.x, y: p.y - this.prefs.text.size * 0.7 }, text: '', size: this.prefs.text.size, font: this.prefs.text.font,
+          ...(this.prefs.text.bold && { bold: true as const }), ...(wide > 60 ? { w: wide } : this.env.kind === 'sheet' && { w: this.lineRoom(at) }) }
         : { ...base, type: 'note', color: this.prefs.note.color, at: p, w: 210, text: '' })
     }
+  }
+  /** On our own pages, typing runs to the page's right margin and wraps there. */
+  private lineRoom(at: Pt) { const r = this.sheetAt(at.x, at.y); return Math.max(90, r.x + r.w * 0.95 - at.x) }
+  /** Tick or untick a box on a list, if that is what was pressed. */
+  private tick(it: TextItem, at: Pt): boolean {
+    const p = this.local(it, at.x, at.y)
+    if (!p || p.x > it.at.x + it.size * 1.2) return false
+    const line = layText(it).find(l => l.mark && l.mark !== 'dot' && p.y > it.at.y + l.y && p.y < it.at.y + l.y + l.h)
+    if (!line) return false
+    const rows = it.text.split('\n')
+    rows[line.row] = rows[line.row].replace(/\[( |x|X)?\]/, m => (/x/i.test(m) ? '[ ]' : '[x]'))
+    this.doc.change([it], [{ ...it, text: rows.join('\n') }])
+    return true
   }
   private dbl = (e: MouseEvent) => {
     if (this.prefs.tool !== 'select') return
@@ -841,6 +919,7 @@ export class Writer {
     const layer = this.layers.get(item.layer)!, isNew = !item.id
     const el = document.createElement('textarea')
     el.className = `editor ${item.type}`
+    if (item.type === 'text' && item.w) el.classList.add('wraps')
     el.value = item.text; el.rows = 1; el.spellcheck = false
     el.setAttribute('aria-label', item.type === 'text' ? 'Text' : 'Note')
     el.placeholder = item.type === 'text' ? 'Type here' : 'Write a note'
@@ -850,7 +929,7 @@ export class Writer {
         left: `${o.x + item.at.x * t.s + t.dx}px`, top: `${o.y + item.at.y * t.s + t.dy}px`,
         font: item.type === 'text' ? textFont({ ...item, size: size * t.s }) : `500 ${size * t.s}px ${FONTS.sans}`,
         lineHeight: String(LINE), color: item.type === 'text' ? item.color : luminance(item.color) > 0.45 ? '#17213a' : '#fff',
-        background: item.type === 'note' ? item.color : '', width: item.type === 'note' ? `${item.w * t.s}px` : '',
+        background: item.type === 'note' ? item.color : '', width: item.w ? `${item.w * t.s}px` : '',
         padding: item.type === 'note' ? `${NOTE_PAD * t.s}px` : '',
       })
       el.style.height = 'auto'; el.style.height = el.scrollHeight + 'px'
@@ -869,6 +948,16 @@ export class Writer {
       else if (text !== item.text) this.doc.change([item], [{ ...item, text }])
     }
     el.addEventListener('input', place)
+    el.addEventListener('keydown', e => {
+      if (e.key !== 'Enter' || e.shiftKey || e.metaKey || e.ctrlKey || item.type !== 'text') return
+      // Carry a list on to the next line, and end it on an empty one.
+      const from = el.value.lastIndexOf('\n', el.selectionStart - 1) + 1, line = el.value.slice(from, el.selectionStart), m = line.match(/^(\s*)(-|•|\*|\[[ xX]?\])(\s+)/)
+      if (!m) return
+      e.preventDefault()
+      if (line.length === m[0].length) el.setRangeText('', from, el.selectionStart, 'end')
+      else el.setRangeText(`\n${m[1]}${m[2].startsWith('[') ? '[ ]' : m[2]}${m[3]}`, el.selectionStart, el.selectionEnd, 'end')
+      place()
+    })
     el.addEventListener('blur', done)
     for (const t of ['keydown', 'keyup', 'keypress'] as const) el.addEventListener(t, ev => {
       ev.stopPropagation()
@@ -961,11 +1050,19 @@ export class Writer {
     }
     if (g?.kind === 'pen') {
       into(g.live.layer)
-      if (g.live.snapped) paint(c, g.live.snapped)
-      else { const s = this.liveStroke(g.live); paintStroke(c, s, new Path2D(strokePath(s, true))) }
+      const s = g.live.snapped ?? this.liveStroke(g.live), hub = g.live.hub
+      const path = s.type === 'stroke' ? new Path2D(strokePath(s, true)) : null, one = () => { if (path) paintStroke(c, s as Stroke, path); else paint(c, s) }
+      if (!hub) one()
+      else for (const f of this.turns(hub)) {
+        const a = f({ x: 0, y: 0 }), b = f({ x: 1, y: 0 }), d = f({ x: 0, y: 1 })
+        c.save(); c.transform(b.x - a.x, b.y - a.y, d.x - a.x, d.y - a.y, a.x, a.y); one(); c.restore()
+      }
     } else if (g?.kind === 'shape') {
       into(g.layer)
       paint(c, { id: '', z: 0, layer: 'page', type: 'shape', ...this.prefs.shape, a: g.a, b: g.b })
+    } else if (g?.kind === 'press') { into(g.layer); paint(c, this.pressed(g))
+    } else if (g?.kind === 'write' && Math.abs(g.b.x - g.a.x) > 60) {
+      into(g.layer); c.strokeStyle = '#3c66d6'; c.lineWidth = 1.5; c.strokeRect(g.a.x, g.a.y - 20, g.b.x - g.a.x, 40)
     } else if (g?.kind === 'cover') {
       into(g.layer)
       c.fillStyle = 'rgba(110,140,185,.45)'; c.fillRect(g.a.x, g.a.y, g.b.x - g.a.x, g.b.y - g.a.y)
@@ -990,7 +1087,22 @@ export class Writer {
     const tool = this.prefs.tool, drawing = this.mode === 'draw'
     if (drawing && tool === 'laser' && this.pointer) this.beam(c, now)
     else if (this.laser.length) this.beam(c, now)
+    if (drawing && this.mirrored) {
+      const at = this.pointer ?? { x: innerWidth / 2, y: innerHeight / 2 }, h = this.hubFor(at.x, at.y), r = this.sheetAt(at.x, at.y), far = Math.hypot(r.w, r.h)
+      c.save(); c.beginPath(); c.rect(r.x, r.y, r.w, r.h); c.clip()
+      c.setLineDash([2, 7]); c.lineWidth = 1; c.strokeStyle = 'rgba(176,19,90,.4)'
+      for (let i = 0; i < this.prefs.mirror; i++) { const a = -Math.PI / 2 + (i / this.prefs.mirror) * Math.PI * 2; c.beginPath(); c.moveTo(h.x, h.y); c.lineTo(h.x + Math.cos(a) * far, h.y + Math.sin(a) * far); c.stroke() }
+      c.restore()
+      paint(c, { id: '', z: 0, layer: 'page', type: 'stamp', motif: 'marigold', color: '#b0135a', at: h, size: 22 })
+    }
     if (drawing && this.pointer) {
+      if (tool === 'stamp' && !g) {
+        c.globalAlpha = 0.45
+        c.save(); c.translate(this.pointer.x, this.pointer.y); c.globalAlpha = 0.45
+        const ghost = this.pressed({ layer: this.layer('page')!, a: { x: 0, y: 0 }, b: { x: 0, y: 0 } })
+        // paint() sets its own strength for some items, so fade the whole thing by drawing the block alone.
+        paint(c, ghost); c.restore(); c.globalAlpha = 1
+      }
       if (tool === 'spot') {
         const r = Math.min(innerWidth, innerHeight) * 0.2, { x, y } = this.pointer
         const hole = c.createRadialGradient(x, y, r * 0.94, x, y, r)
@@ -1029,7 +1141,7 @@ export class Writer {
 }
 
 const KEYS: Record<string, Tool | 'pen'> = {
-  p: 'pen', h: 'marker', e: 'eraser', s: 'select', g: 'shape', t: 'text', n: 'note', c: 'cover', l: 'laser', f: 'fade', o: 'spot',
+  p: 'pen', h: 'marker', e: 'eraser', b: 'stamp', s: 'select', g: 'shape', t: 'text', n: 'note', c: 'cover', l: 'laser', f: 'fade', o: 'spot',
 }
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v))
 const round = (v: number) => Math.round(v * 10) / 10

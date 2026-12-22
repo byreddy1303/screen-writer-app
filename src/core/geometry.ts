@@ -57,7 +57,28 @@ export function wrap(text: string, font: string, width: number): string[] {
   return out
 }
 
-export const textFont = (t: Pick<TextItem, 'size' | 'font'>) => `${t.font === 'sans' ? 500 : 400} ${t.size}px ${FONTS[t.font]}`
+export const textFont = (t: Pick<TextItem, 'size' | 'font'> & { bold?: boolean }) => `${t.bold ? 700 : t.font === 'sans' ? 500 : 400} ${t.size}px ${FONTS[t.font]}`
+
+/** One laid-out line of a text box. `mark` is drawn in the space before it. */
+export interface TextLine { text: string; x: number; y: number; h: number; font: string; mark?: 'dot' | 'box' | 'done'; row: number }
+const laid = new WeakMap<TextItem, TextLine[]>()
+/** Where each line of a text box goes, measured from its top left. */
+export function layText(t: TextItem): TextLine[] {
+  const hit = laid.get(t)
+  if (hit) return hit
+  const out: TextLine[] = []
+  let y = 0
+  t.text.split('\n').forEach((raw, row) => {
+    const list = raw.match(/^\s*(?:[-•*]|\[( |x|X)?\])\s+/), head = !list && raw.match(/^(#{1,3})\s+/)
+    const size = head ? t.size * [1.7, 1.4, 1.18][head[1].length - 1] : t.size, font = textFont({ ...t, size, bold: !!head || !!t.bold })
+    const mark = !list ? undefined : !list[0].includes('[') ? 'dot' : /x/i.test(list[1] ?? '') ? 'done' : 'box'
+    const x = list ? t.size * 1.35 : 0, words = raw.slice((list || head || [''])[0].length)
+    const lines = t.w ? wrap(words, font, Math.max(20, t.w - x)) : [words]
+    lines.forEach((text, i) => { out.push({ text, x, y, h: size * LINE, font, row, ...(mark && !i && { mark }) }); y += size * LINE })
+  })
+  laid.set(t, out)
+  return out
+}
 export const noteFont = `500 ${NOTE_FONT}px ${FONTS.sans}`
 
 const boxes = new WeakMap<Item, Rect>()
@@ -88,15 +109,21 @@ function measure(item: Item): Rect {
       }
     }
     case 'text': {
-      const lines = item.text.split('\n'), font = textFont(item)
-      return { ...item.at, w: Math.max(8, ...lines.map(l => textWidth(l, font))), h: lines.length * item.size * LINE }
+      const lines = layText(item), end = lines[lines.length - 1]
+      return { ...item.at, w: item.w ?? Math.max(8, ...lines.map(l => l.x + textWidth(l.text, l.font))), h: end.y + end.h }
     }
     case 'note': {
       const lines = wrap(item.text, noteFont, item.w - 2 * NOTE_PAD)
       return { ...item.at, w: item.w, h: Math.max(64, lines.length * NOTE_FONT * LINE + 2 * NOTE_PAD) }
     }
-    case 'cover':
+    case 'cover': case 'image':
       return { ...item.at, w: item.w, h: item.h }
+    case 'stamp':
+      return { x: item.at.x - item.size / 2, y: item.at.y - item.size / 2, w: item.size, h: item.size }
+    case 'tape': {
+      const m = item.size / 2
+      return { x: Math.min(item.a.x, item.b.x) - m, y: Math.min(item.a.y, item.b.y) - m, w: Math.abs(item.a.x - item.b.x) + 2 * m, h: Math.abs(item.a.y - item.b.y) + 2 * m }
+    }
   }
 }
 
@@ -125,6 +152,7 @@ export function touches(item: Item, x: number, y: number, r: number): boolean {
       if (segDist(x, y, p[i - 3], p[i - 2], p[i], p[i + 1]) <= reach) return true
     return false
   }
+  if (item.type === 'tape') return segDist(x, y, item.a.x, item.a.y, item.b.x, item.b.y) <= r + item.size / 2
   if (item.type === 'shape' && !item.fill) {
     const reach = r + item.size / 2 + 2
     const { a, b: c, kind } = item
@@ -177,11 +205,12 @@ export function transform<T extends Item>(item: T, f: (p: Pt) => Pt, scale: numb
       const q = f({ x: it.pts[i], y: it.pts[i + 1] }); it.pts[i] = q.x; it.pts[i + 1] = q.y
     }
     it.size *= scale
-  } else if (it.type === 'shape') { it.a = f(it.a); it.b = f(it.b); it.size *= scale }
+  } else if (it.type === 'shape' || it.type === 'tape') { it.a = f(it.a); it.b = f(it.b); it.size *= scale }
   else {
     it.at = f(it.at)
-    if (it.type === 'text') it.size *= scale
-    else { it.w *= scale; if (it.type === 'cover') it.h *= scale }
+    if (it.type === 'text') { it.size *= scale; if (it.w) it.w *= scale }
+    else if (it.type === 'stamp') it.size *= scale
+    else { it.w *= scale; if (it.type !== 'note') it.h *= scale }
   }
   return it as T
 }

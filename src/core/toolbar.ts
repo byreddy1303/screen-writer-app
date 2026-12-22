@@ -1,4 +1,5 @@
 import { ICON, penSvg, SHAPE_ICON } from './art'
+import { BORDERS, edgeTile, motifPath, MOTIFS, tileSvg, WAYS, type Border } from './cloth'
 import { luminance, paint } from './paint'
 import { isPen, PENS } from './types'
 import type { FontKind, PenKind, Prefs, ShapeKind, Tool } from './types'
@@ -7,12 +8,12 @@ import type { Action, Writer } from './writer'
 const NAMES: Record<Tool, [string, string?]> = {
   fountain: ['Fountain pen', 'P'], ball: ['Ballpoint'], pencil: ['Pencil'], brush: ['Brush'], nib: ['Calligraphy pen'], chalk: ['Chalk'],
   marker: ['Highlighter', 'H'], eraser: ['Eraser', 'E'], select: ['Select and move', 'S'], shape: ['Shapes', 'G'], text: ['Text', 'T'],
-  note: ['Sticky note', 'N'], cover: ['Cover, tap to reveal', 'C'], laser: ['Laser pointer', 'L'], fade: ['Fading ink', 'F'], spot: ['Spotlight', 'O'],
+  note: ['Sticky note', 'N'], cover: ['Cover, tap to reveal', 'C'], laser: ['Laser pointer', 'L'], fade: ['Fading ink', 'F'], spot: ['Spotlight', 'O'], stamp: ['Block prints and borders', 'B'],
 }
 const SHAPES: [ShapeKind, string][] = [['arrow', 'Arrow'], ['line', 'Line'], ['rect', 'Box'], ['ellipse', 'Circle'], ['triangle', 'Triangle']]
 const FONT_NAMES: [FontKind, string][] = [['sans', 'Plain'], ['hand', 'Handwritten'], ['serif', 'Book'], ['mono', 'Code']]
 
-type Pop = 'pen' | 'shape' | 'eraser' | 'text' | 'color' | 'save' | 'more' | 'keys'
+type Pop = 'pen' | 'stamp' | 'shape' | 'eraser' | 'text' | 'color' | 'save' | 'more' | 'keys'
 
 const h = <K extends keyof HTMLElementTagNameMap>(tag: K, props: Record<string, unknown> = {}, ...kids: (Node | string)[]) => {
   const el = document.createElement(tag)
@@ -24,6 +25,12 @@ const h = <K extends keyof HTMLElementTagNameMap>(tag: K, props: Record<string, 
   }
   el.append(...kids)
   return el
+}
+
+/** A short length of border, drawn as a button's face. */
+const strip = (b: Border, way: number, w = 108, tall = 24) => {
+  const t = edgeTile(b), c = WAYS[way].c, id = `e${b}${way}`
+  return `<svg width="${w}" height="${tall}" viewBox="0 0 ${(w * t.h) / tall} ${t.h}"><defs><pattern id="${id}" width="${t.w}" height="${t.h}" patternUnits="userSpaceOnUse">${tileSvg(t, c)}</pattern></defs><rect width="100%" height="100%" fill="${c[0]}"/><rect width="100%" height="100%" fill="url(#${id})"/></svg>`
 }
 
 export class Toolbar {
@@ -105,6 +112,8 @@ export class Toolbar {
         this.toolButton('shape', SHAPE_ICON.arrow, undefined, 'shape'),
         this.toolButton('text', ICON.text, undefined, 'text'),
         this.toolButton('note', ICON.note),
+        this.toolButton('stamp', ICON.stamp, undefined, 'stamp'),
+        ...(w.env.picture ? [this.button('picture', 'Add a picture', undefined, ICON.picture, () => w.env.picture!())] : []),
         this.toolButton('cover', ICON.cover)),
       group(this.toolButton('laser', ICON.laser), this.toolButton('fade', ICON.fade), this.toolButton('spot', ICON.spot)),
       group(
@@ -159,7 +168,7 @@ export class Toolbar {
     this.renderInks()
     this.cursor()
     if (this.pop && this.popKind === 'pen' && !isPen(p.tool)) this.closePopover()
-    if (this.pop && ['pen', 'shape', 'eraser', 'text', 'more'].includes(this.popKind!) && !this.pop.contains(w.ui.root.activeElement)) this.fill()
+    if (this.pop && ['pen', 'shape', 'eraser', 'text', 'stamp', 'more'].includes(this.popKind!) && !this.pop.contains(w.ui.root.activeElement)) this.fill()
   }
 
   private get usesMarkerInks() { return this.w.prefs.tool === 'marker' || this.w.prefs.tool === 'note' }
@@ -346,7 +355,10 @@ export class Toolbar {
           slider('Strength', 0.1, 1, 0.05, s.alpha, v => { s.alpha = v; w.setPrefs({}) }, pc),
           slider('Smoothing', 0, 1, 0.05, p.smooth, v => w.setPrefs({ smooth: v }), pc),
           ...(kind === 'marker' ? [] : [toggle('Pen pressure', p.pressure, v => w.setPrefs({ pressure: v }), 'Press harder for a wider line')]),
-          ...(kind !== 'marker' && p.pressure ? [slider('Light touch', 0, 1, 0.05, p.touch, v => w.setPrefs({ touch: v }), pc)] : []))
+          ...(kind !== 'marker' && p.pressure ? [slider('Light touch', 0, 1, 0.05, p.touch, v => w.setPrefs({ touch: v }), pc)] : []),
+          ...(kind === 'marker' ? [] : [h('hr'), h('h2', {}, 'Muggu'),
+            choice('Muggu', [['0', 'Off'], ['2', '2'], ['4', '4'], ['8', '8'], ['12', '12']], String(p.mirror) as '0', v => w.setPrefs({ mirror: +v as Prefs['mirror'] })),
+            h('p', {}, p.mirror ? 'Each stroke repeats around the flower. Drag the flower to move the centre.' : 'Repeats each stroke around a centre, like the patterns drawn at a doorstep.')]))
         break
       }
       case 'shape':
@@ -363,8 +375,23 @@ export class Toolbar {
         break
       case 'text':
         kids.push(choice('Lettering', FONT_NAMES, p.text.font, v => { p.text.font = v; w.setPrefs({}) }),
-          slider('Size', 10, 96, 1, p.text.size, v => w.setSize(v), v => `${v}`))
+          slider('Size', 10, 96, 1, p.text.size, v => w.setSize(v), v => `${v}`),
+          toggle('Bold', p.text.bold, v => { p.text.bold = v; w.setPrefs({}) }),
+          h('p', {}, 'Start a line with “- ” for a bullet, “[] ” for a box to tick, or “# ” for a heading. Drag to choose how wide lines run.'))
         break
+      case 'stamp': {
+        const s = p.stamp, set = (v: Partial<Prefs['stamp']>) => { Object.assign(s, v); w.setPrefs({}); this.fill() }
+        kids.push(h('h2', {}, 'Blocks'), h('div', { class: 'blocks', role: 'group', 'aria-label': 'Blocks' }, ...MOTIFS.map(m =>
+          h('button', { type: 'button', title: m.name, 'aria-label': m.name, 'aria-pressed': s.what === 'motif' && s.motif === m.id, onclick: () => set({ what: 'motif', motif: m.id }),
+            html: `<svg viewBox="-54 -54 108 108"><path fill="currentColor" fill-rule="evenodd" d="${motifPath(m.id)}"/></svg>`, style: `--c:${s.color}` }))),
+          h('h2', {}, 'Borders'), h('div', { class: 'strips', role: 'group', 'aria-label': 'Borders' }, ...BORDERS.map(b =>
+            h('button', { type: 'button', title: b.name, 'aria-label': `${b.name} border`, 'aria-pressed': s.what === 'border' && s.border === b.id, html: strip(b.id, s.way), onclick: () => set({ what: 'border', border: b.id }) }))),
+          h('div', { class: 'ways', role: 'group', 'aria-label': 'Border colours' }, ...WAYS.map((y, i) =>
+            h('button', { type: 'button', title: y.name, 'aria-label': y.name, 'aria-pressed': s.way === i, style: `background:linear-gradient(135deg, ${y.c[0]} 50%, ${y.c[1]} 50%)`, onclick: () => set({ way: i, what: 'border' }) }))),
+          slider('Size', 24, 300, 1, s.size, v => w.setSize(v), v => `${v}`),
+          h('p', {}, s.what === 'motif' ? 'Tap to print. Drag outward to print it bigger.' : 'Drag to lay a border as long as you like.'))
+        break
+      }
       case 'save':
         kids.push(...w.env.exports.filter(a => a.when?.(w) ?? true).map(a => item(a.label, a.hint, () => this.runExport(a.id))))
         break
@@ -386,7 +413,7 @@ export class Toolbar {
       }
       case 'keys':
         kids.push(h('h2', {}, 'While a pen is in hand'), h('dl', {}, ...([
-          ['P', 'Last pen'], ['H', 'Highlighter'], ['E', 'Eraser'], ['S', 'Select'], ['G', 'Shapes'], ['T', 'Text'], ['N', 'Sticky note'],
+          ['P', 'Last pen'], ['H', 'Highlighter'], ['E', 'Eraser'], ['S', 'Select'], ['G', 'Shapes'], ['T', 'Text'], ['N', 'Sticky note'], ['B', 'Block prints'],
           ['C', 'Cover'], ['L', 'Laser'], ['F', 'Fading ink'], ['O', 'Spotlight'], ['1 – 6', 'Colours'], ['[  ]', 'Thinner, thicker'],
           ['⌘Z', 'Undo'], ['⇧⌘Z', 'Redo'], ['M', 'Smaller tray'], ['Esc', 'Use the page'], ...(w.pager ? [['←  →', 'Turn slides'] as const, ['X', 'Leave slide out'] as const] : []),
         ] as const).flatMap(([k, v]) => [h('dt', {}, h('kbd', {}, k)), h('dd', {}, v)])))
