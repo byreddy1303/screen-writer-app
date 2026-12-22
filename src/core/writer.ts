@@ -560,6 +560,8 @@ export class Writer {
   private lookTimer = 0
   private retries = 0
   private from = 0
+  /** What lies beneath has just changed, such as a slide being turned. */
+  glance() { clearTimeout(this.lookTimer); this.lookTimer = 0; this.retries = 0; this.lookSoon(20) }
   private lookSoon(ms = 110) { if (!this.lookTimer) this.lookTimer = window.setTimeout(() => { this.lookTimer = 0; this.look() }, ms) }
   /**
    * See what the highlighter in view lies on. Paper that is light must never be

@@ -118,7 +118,7 @@ test('a picture of the whole page and an HTML copy look the same', async () => {
 })
 
 test('slides in another site’s frame', async () => {
-  const p = await open('elsewhere.html'); await pause(2200)
+  const p = await open('elsewhere.html'); await p.getByText('1 / 9').waitFor()
   await tool(p, 'Highlighter')
   const f = (await p.locator('iframe').boundingBox())!, c = (await p.frameLocator('iframe').locator('#c').boundingBox())!
   await stroke(p, row(c.x + 60, c.y + 112, 640), 2)
@@ -150,4 +150,13 @@ test('ink written underneath the tray belongs to the page, not to the tray', asy
   assert.equal(items.length, 2)
   for (const i of items) assert.doesNotMatch(i.anchor?.path ?? '', / >> /, 'not inside a component of ours')
   await p.close()
+})
+
+test('a player that opens its frame small, or before it has any size, is still found', async () => {
+  const p = await r.ctx.newPage(); await p.goto(r.base + 'elsewhere.html')
+  await p.evaluate(() => { const f = document.querySelector('iframe')!; f.style.width = '0'; f.style.height = '0'; const src = f.src; f.src = 'about:blank'; f.src = src }); await pause(900)
+  if (!(await p.getByRole('toolbar', { name: 'Screen Writer tools' }).isVisible())) await toggle(r, p)
+  await pause(5600); assert.equal(await p.getByText('1 / 9').isVisible(), false)
+  await p.evaluate(() => { const f = document.querySelector('iframe')!; f.style.width = '1100px'; f.style.height = '660px' })
+  await p.getByText('1 / 9').waitFor({ timeout: 4000 }); await p.close()
 })

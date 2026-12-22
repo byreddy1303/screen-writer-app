@@ -80,9 +80,12 @@ function start() {
   return () => { saidSlide = saidPlace = '' }
 }
 
-if (window !== top && innerWidth > 300 && innerHeight > 200 && !reachable() && !window.__screenWriterFrame) {
+if (window !== top && !reachable() && !window.__screenWriterFrame) {
   window.__screenWriterFrame = true
   // Costs nothing until the pens come out on the page around it.
-  let again: (() => void) | null = null
-  chrome.runtime.onMessage.addListener((m: ToPage) => { if (m.type === 'whichSlide') { if (again) again(); else again = start() } })
+  let again: (() => void) | null = null, wanted = false
+  // A frame may not have been given its size yet when it is asked, and players often open theirs small or hidden.
+  const begin = () => { if (wanted && !again && innerWidth > 300 && innerHeight > 200) again = start() }
+  chrome.runtime.onMessage.addListener((m: ToPage) => { if (m.type === 'whichSlide') { wanted = true; if (again) again(); else begin() } })
+  addEventListener('resize', begin)
 }

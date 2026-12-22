@@ -213,13 +213,19 @@ async function main() {
     }
   }
 
+  /** The light and dark of each frame's slide, as last heard. */
+  const shown = new WeakMap<Element, unknown>()
   hear(window, 'message', (e: MessageEvent) => {
     const m = e.data as FromFrame | { screenWriter: 'near' }
     if (m?.screenWriter === 'near') return w.approach()
     if (m?.screenWriter !== 'frame' || !m.scroll) return
     // The page could forge this, so take numbers only, and only from a frame that is really here.
     const f = frames().find(x => x.contentWindow === e.source), num = (v: unknown) => (Number.isFinite(v) ? (v as number) : 0)
-    if (f) setReport(f, { art: m.art && { x: num(m.art.x), y: num(m.art.y), w: num(m.art.w), h: num(m.art.h) }, tones: unpack(m.tones), scroll: { x: num(m.scroll.x), y: num(m.scroll.y) } })
+    if (!f) return
+    const fresh = shown.get(f) !== m.tones
+    shown.set(f, m.tones)
+    setReport(f, { art: m.art && { x: num(m.art.x), y: num(m.art.y), w: num(m.art.w), h: num(m.art.h) }, tones: unpack(m.tones), scroll: { x: num(m.scroll.x), y: num(m.scroll.y) } })
+    if (fresh) w.glance()
   })
   chrome.runtime.onMessage.addListener((m: ToPage, _s, reply) => {
     if (m.type === 'state') { apply(m.state); reply(true) }
