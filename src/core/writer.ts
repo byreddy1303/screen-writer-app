@@ -46,6 +46,10 @@ export interface Env {
   line?(x: number, y: number): number | null
   /** Choose a picture to put on the page. */
   picture?(): void
+  /** Bring out the rough sheet, or put it away. */
+  rough?(): void
+  /** Keys are meant for the rough sheet just now, because the pointer is on it. */
+  elsewhere?(): boolean
   /** Leaves out ink that belongs to something not on show, such as a removed page. */
   shows?(item: Item): boolean
   /** The scrolling area an item is drawn in now, where that can change after it was written. */
@@ -1500,7 +1504,7 @@ export class Writer {
   }
 
   private key = (e: KeyboardEvent) => {
-    if (this.mode !== 'draw' || this.editor) return
+    if (this.mode !== 'draw' || this.editor || this.env.elsewhere?.()) return
     const t = e.composedPath()[0]
     // Compared by name: in full screen this may come from the page inside a frame.
     const el = t as Partial<HTMLInputElement>, typing = el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName ?? '')
@@ -1519,6 +1523,7 @@ export class Writer {
     const turn = this.pager && { arrowright: 1, pagedown: 1, arrowleft: -1, pageup: -1 }[k]
     if (turn) { this.env.step?.(turn); return true }
     if (k === 'x' && this.pager && this.env.skip) { this.env.skip(); return true }
+    if (k === 'r' && this.env.rough) { this.env.rough(); return true }
     if (k === 'm') { this.setPrefs({ small: !this.prefs.small }); this.bar.layout(); return true }
     if (k === 'escape') {
       if (this.bar.closePopover()) return true

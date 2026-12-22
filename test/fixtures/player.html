@@ -1,0 +1,6 @@
+<!doctype html><title>Test player - Course</title><body style="margin:0"><h3 style="margin:6px 12px">Course player</h3><iframe id=v allow="fullscreen" style="width:100%;height:calc(100vh - 44px);border:0"></iframe>
+<script>
+// The same test inside a frame, of this site or (with ?far) of another.
+const u = new URL('exam.html?full=main', location.href); if (new URLSearchParams(location.search).has('far')) u.hostname = 'localhost'
+document.getElementById('v').src = u.href
+</script>

@@ -126,6 +126,7 @@ export class Toolbar {
       group(
         this.button('undo', 'Undo', '⌘Z', ICON.undo, () => w.undo()),
         this.button('redo', 'Redo', '⇧⌘Z', ICON.redo, () => w.redo())),
+      ...(w.env.rough ? [keep(group(this.button('rough', 'Rough sheet', 'R', ICON.rough, () => w.env.rough!())))] : []),
       group(
         this.button('save', 'Save a copy', undefined, ICON.save, () => this.toggle('save', this.btn.get('save')!)),
         this.button('more', 'More', undefined, ICON.more, () => this.toggle('more', this.btn.get('more')!))),
@@ -501,7 +502,7 @@ export class Toolbar {
         kids.push(h('h2', {}, 'While a pen is in hand'), keys([
           ['P', 'Last pen'], ['H', 'Highlighter'], ['A', 'Free-form highlight'], ['E', 'Eraser'], ['S', 'Select'], ['G', 'Shapes'], ['U', 'Wavy underline'], ['T', 'Text'], ['N', 'Sticky note'], ['B', 'Block prints'],
           ['C', 'Cover'], ['L', 'Laser'], ['F', 'Fading ink'], ['O', 'Spotlight'], ['1 – 6', 'Colours'], ['[  ]', 'Thinner, thicker'],
-          ['⌘Z', 'Undo'], ['⇧⌘Z', 'Redo'], ['M', 'Smaller tray'], ['Esc', 'Use the page'], ...(w.pager ? [['←  →', 'Turn slides'] as const, ['X', 'Leave slide out'] as const] : []),
+          ['⌘Z', 'Undo'], ['⇧⌘Z', 'Redo'], ['M', 'Smaller tray'], ['Esc', 'Use the page'], ...(w.env.rough ? [['R', 'Rough sheet'] as const] : []), ...(w.pager ? [['←  →', 'Turn slides'] as const, ['X', 'Leave slide out'] as const] : []),
         ]))
         }
     }

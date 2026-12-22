@@ -2,7 +2,16 @@ import { loadPictures } from '../core/paint'
 import { blobOf, drawInk, fitScale, html, judge, picturePdf, stitch, type Shot } from '../export/compose'
 import { asInTab, bring, Doc, isPdf, keepPdf } from '../pages/document'
 import { fileName, loadInk, saveInk } from '../platform/library'
+import { roughPdf } from '../rough/pdf'
 import type { CaptureSpec, Reply, ToComposer } from './messages'
+
+/**
+ * This page is never shown, so Chrome never calls back from requestAnimationFrame
+ * here. The PDF reader waits for it before drawing, and a download with
+ * highlighter in it would wait for ever.
+ */
+globalThis.requestAnimationFrame = f => setTimeout(() => f(performance.now()), 0) as unknown as number
+globalThis.cancelAnimationFrame = id => clearTimeout(id)
 
 const jobs = new Map<string, Shot[]>()
 
@@ -55,6 +64,7 @@ async function handle(m: ToComposer): Promise<unknown> {
       return URL.createObjectURL(await build(shots, m.spec))
     }
     case 'deck': return deck(m)
+    case 'rough': return roughPdf(m.set, m.times)
     case 'cancel': jobs.get(m.job)?.forEach(s => s.image.close()); jobs.delete(m.job); return
     case 'blob': return URL.createObjectURL(new Blob([m.text], { type: m.mime }))
     case 'free': URL.revokeObjectURL(m.url)

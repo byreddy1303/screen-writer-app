@@ -140,6 +140,8 @@ const env: Env = {
     return true
   },
   watchFor: (f, parts) => toFrame(f, { screenWriter: 'tray', parts }),
+  rough: () => void ask({ type: 'rough' }).catch(fail),
+  elsewhere: () => !!(window as { __rough?: { listening: boolean } }).__rough?.listening,
   onMode: mode => void ask({ type: 'mode', mode }).catch(fail),
   onClose: () => void ask({ type: 'close' }).catch(fail),
 }
@@ -165,7 +167,7 @@ async function adopt(w: Writer, frame: HTMLIFrameElement | null, slide: number):
 function takeOver() {
   document.dispatchEvent(new Event(NEWER)) // copies from 1.2.1 on leave by themselves
   // Older ones can't, so put their pen down and hide them.
-  const old = [...document.querySelectorAll<HTMLElement>(`[${OURS}]`)]
+  const old = [...document.querySelectorAll<HTMLElement>(`[${OURS}]:not([${OURS}=rough])`)]
   const pad = old.map(h => h.shadowRoot?.querySelector('.surface')).find(p => !!p)
   for (let i = 0; i < 4 && pad?.classList.contains('on'); i++) window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', cancelable: true }))
   for (const h of old) h.style.setProperty('display', 'none', 'important')

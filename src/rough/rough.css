@@ -1,0 +1,149 @@
+/* The rough sheet. It wears what the tray wears: core/style.css comes before this. */
+.pad, .calc, .pill {
+  --tray: #fdfefc; --well: #e3eae4; --lift: #fff; --text: #1b2142; --dim: #59617d; --rule: #cbd6ce; --key: #b0135a;
+  font: 500 13px/1.35 "Avenir Next", "Segoe UI", system-ui, sans-serif; color: var(--text); -webkit-font-smoothing: antialiased; user-select: none; -webkit-user-select: none; pointer-events: auto; touch-action: none;
+}
+.pad.dark, .calc.dark, .pill.dark { --tray: #252b45; --well: #171c31; --lift: #3a4266; --text: #ece9e2; --dim: #a3a9c0; --rule: #3a4266; --key: #ff7db4 }
+
+.pad { position: fixed; display: flex; flex-direction: column; border-radius: 6px 6px 14px 14px; box-shadow: 0 0 0 1px rgb(23 33 58 / .2), 0 14px 44px -10px rgb(23 33 58 / .5); transition: opacity .12s }
+.pad.carried { opacity: .9; transition: none }
+.pad.peek { opacity: .05 }
+.pad.aside, .calc.aside { opacity: 0; pointer-events: none; transition: none }
+
+.head { display: flex; align-items: center; gap: 1px; padding: 13px 5px 3px 4px; background: var(--edge-s) 50% 0 / var(--edge-s-size) repeat-x, var(--tray); border-radius: 6px 6px 0 0; cursor: grab; flex: none; box-shadow: 0 1px 0 var(--rule); z-index: 1; min-width: 0 }
+.carried .head { cursor: grabbing }
+.head .grip { height: 22px; align-self: center; margin: 0 1px 0 2px }
+.head .b { width: 30px; height: 30px; border-radius: 8px }
+.tools .b { width: 29px; height: 31px; border-radius: 8px }
+.head .i, .tools .i { width: 19px; height: 19px }
+.gap { flex: 1 1 0; min-width: 0 }
+.name { display: flex; align-items: center; gap: 1px; height: 30px; padding: 0 4px 0 9px; border-radius: 8px; white-space: nowrap; flex: none; max-width: 170px }
+.name b { font-weight: 650; font-size: 14px; font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis }
+.name .i { width: 15px; height: 15px; color: var(--dim) }
+.name:hover, .name[aria-expanded] { background: var(--well) }
+.time { color: var(--dim); font-variant-numeric: tabular-nums; font-size: 12.5px; padding: 0 5px; white-space: nowrap }
+.pad { container-type: inline-size }
+@container (max-width: 385px) { .time { display: none } }
+@container (max-width: 335px) { .head :is([aria-label="Sheet before"], [aria-label="Next sheet"]) { display: none } }
+
+.mid { position: relative; flex: 1 1 0; min-height: 0; overflow: hidden }
+.board { position: absolute; inset: 0; touch-action: none; cursor: crosshair; overflow: hidden }
+.board canvas { position: absolute; left: 0; top: 0; pointer-events: none }
+.paper { position: absolute; inset: 0; --sheet: #fdfdfb; --lines: #dbe5f1; background-color: var(--sheet) }
+.night .paper { --sheet: #1b2142; --lines: #2c376b }
+.paper[data-paper=squares] { background-image: linear-gradient(90deg, var(--lines) 1px, transparent 1px), linear-gradient(var(--lines) 1px, transparent 1px) }
+.paper[data-paper=ruled] { background-image: linear-gradient(transparent calc(100% - 1px), var(--lines) 0) }
+.paper[data-paper=dots] { background-image: radial-gradient(circle at 1.500px 1.500px, color-mix(in srgb, var(--lines) 70%, #6b80a8) 1.200px, transparent 1.600px) }
+.board[data-tool=hand] { cursor: grab }
+.board.panning { cursor: grabbing !important }
+.board[data-tool=eraser] { cursor: none }
+.board[data-tool=select] { cursor: default }
+.board[data-tool=text] { cursor: text }
+.editor.typing { position: absolute; white-space: pre-wrap; overflow-wrap: anywhere; outline-offset: 3px; min-width: 24px; touch-action: auto; user-select: text; -webkit-user-select: text }
+.board[data-over=size] { cursor: nwse-resize !important }
+.board[data-over=move] { cursor: move !important }
+.board[data-over=dot] { cursor: pointer !important }
+.glass .mid { box-shadow: inset 0 0 0 2px var(--key) }
+/* A new sheet slides in just enough to be noticed. */
+.turned .board { animation: turn .22s cubic-bezier(.2, .7, .2, 1) }
+@keyframes turn { from { transform: translateX(16px); opacity: .25 } }
+
+.strip { position: absolute; right: 0; top: 0; bottom: 0; width: 16px; cursor: default }
+.thumb { position: absolute; right: 3px; top: 0; width: 6px; border-radius: 3px; background: var(--dim); opacity: .38 }
+.strip:hover .thumb, .strip.on .thumb { opacity: .8; width: 9px; border-radius: 5px }
+.chip { position: absolute; padding: 6px 12px; border-radius: 15px; background: var(--tray); color: var(--text); font-weight: 600; font-size: 12.5px; box-shadow: 0 0 0 1px rgb(23 33 58 / .16), 0 4px 14px -4px rgb(23 33 58 / .45); white-space: nowrap }
+.chip:hover { color: var(--key) }
+.chip.more { right: 20px; bottom: 10px }
+.chip.back { left: 50%; top: 12px; translate: -50% 0 }
+.chip.zoom { left: 10px; bottom: 10px; font-variant-numeric: tabular-nums; padding: 4px 10px }
+.hint { position: absolute; left: 0; right: 0; top: 34%; margin: 0 auto; max-width: 300px; padding: 0 20px; text-align: center; color: #59617d; font-size: 13.500px; line-height: 1.5; pointer-events: none }
+.hint b { display: block; font-size: 16px; color: #1b2142 }
+.night .hint, .night .hint b { color: #ccd3ee }
+.mid .toast { position: absolute; left: 50%; bottom: 12px; max-width: calc(100% - 28px); width: max-content; padding: 8px 14px; gap: 12px }
+/* It never gets in the way of the pen. Only its button can be pressed. */
+.mid .toast.on { pointer-events: none }
+.mid .toast.on button { pointer-events: auto }
+.mid .acts { position: absolute }
+.mid .acts button { padding: 5px 11px }
+
+.tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 2px 5px; padding: 4px 6px; background: var(--tray); border-radius: 0 0 14px 14px; box-shadow: 0 -1px 0 var(--rule); flex: none; z-index: 1 }
+.tools .group { gap: 0 }
+.tools .inks { gap: 6px; padding: 0 1px }
+.tools .ink { width: 18px; height: 18px }
+.tools .b.on { background: var(--well) }
+.dark .tools .b.on { background: var(--lift) }
+
+.pull { position: absolute; z-index: 2; touch-action: none }
+.pull.n { top: -4px; left: 12px; right: 12px; height: 8px; cursor: ns-resize } .pull.s { bottom: -5px; left: 14px; right: 14px; height: 9px; cursor: ns-resize }
+.pull.w { left: -5px; top: 12px; bottom: 14px; width: 8px; cursor: ew-resize } .pull.e { right: -6px; top: 12px; bottom: 14px; width: 9px; cursor: ew-resize }
+.pull.ne { top: -5px; right: -6px; width: 16px; height: 16px; cursor: nesw-resize } .pull.nw { top: -5px; left: -6px; width: 16px; height: 16px; cursor: nwse-resize }
+.pull.se { bottom: -6px; right: -6px; width: 20px; height: 20px; cursor: nwse-resize } .pull.sw { bottom: -6px; left: -6px; width: 20px; height: 20px; cursor: nesw-resize }
+[data-place=full] .pull, [data-place=left] .pull:not(.e), [data-place=right] .pull:not(.w), [data-place=bottom] .pull:not(.n) { display: none }
+.dock { position: fixed; border-radius: 12px; background: rgb(176 19 90 / .14); box-shadow: inset 0 0 0 2px #b0135a; pointer-events: none }
+
+.pill { position: fixed; display: flex; align-items: center; gap: 7px; height: 38px; padding: 0 15px 0 11px; border-radius: 19px; background: var(--tray); font-weight: 650; box-shadow: 0 0 0 1px rgb(23 33 58 / .2), 0 8px 24px -6px rgb(23 33 58 / .5); cursor: pointer; white-space: nowrap }
+.pill .i { color: var(--key) }
+.pill:hover { background: var(--lift) }
+
+.pop.rough { width: 296px; pointer-events: auto }
+.pop.rough[data-kind=frames] { width: 412px } .pop.rough[data-kind=sheets] { width: 340px }
+.slide { height: 22px; position: relative; cursor: pointer; touch-action: none }
+.slide::before { content: ""; position: absolute; left: 0; right: 0; top: 9px; height: 4px; border-radius: 2px; background: linear-gradient(90deg, var(--key) var(--at), var(--rule) var(--at)) }
+.slide i { position: absolute; top: 2px; left: calc((100% - 18px) * var(--n, 0)); width: 18px; height: 18px; border-radius: 50%; background: var(--bead) center / contain no-repeat, #fff }
+.many { display: grid; grid-template-columns: repeat(6, 1fr); gap: 11px 6px; padding: 6px 4px 5px; justify-items: center }
+.many .ink { width: 24px; height: 24px }
+.frames { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px }
+.frames button { display: grid; justify-items: center; align-content: start; gap: 3px; padding: 6px 3px; border-radius: 9px; font-size: 11.500px; line-height: 1.25; text-align: center }
+.frames button:hover, .tile .open:hover { background: var(--well) }
+.grid { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 2px }
+.rough .count { display: flex; align-items: center; gap: 4px; min-width: 0; font-weight: 500 }
+.rough .count span { color: var(--dim); margin-right: 3px } .rough .count b { min-width: 20px; text-align: center }
+.rough .count button { width: 26px; height: 26px; border-radius: 7px; background: var(--well); font-size: 16px; line-height: 1 }
+.go { padding: 7px 13px; border-radius: 8px; background: var(--key); color: #fff; font-weight: 650; white-space: nowrap }
+.dark .go { color: #2a0a1c }
+.go:hover { filter: brightness(1.08) }
+.tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; max-height: min(380px, 52vh); overflow: auto; overscroll-behavior: contain }
+.tile { position: relative }
+.tile .open { display: grid; gap: 4px; width: 100%; padding: 5px; border-radius: 9px; justify-items: center }
+.tile canvas { border-radius: 5px; background: #fdfdfb; box-shadow: 0 0 0 1px rgb(23 33 58 / .14); max-width: 100% }
+.tile canvas.night { background: #1b2142 }
+.tile span { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; width: 100%; padding: 0 3px; font-variant-numeric: tabular-nums }
+.tile.on canvas { box-shadow: 0 0 0 2.500px var(--key) }
+.bin { color: var(--dim); border-radius: 7px }
+.bin .i { width: 16px; height: 16px } .bin:hover, .bin.sure { color: #d3233b }
+.tile .bin { position: absolute; right: 8px; top: 8px; width: 24px; height: 24px; display: grid; place-items: center; background: #fdfdfb; opacity: 0; box-shadow: 0 0 0 1px rgb(23 33 58 / .14) }
+.tile:hover .bin, .tile .bin:focus-visible { opacity: 1 }
+.under { display: flex; gap: 7px } .under .go { flex: 1 } .under .go:last-child { background: var(--well); color: var(--text) }
+.sets { display: grid; gap: 1px; max-height: min(360px, 50vh); overflow: auto; overscroll-behavior: contain }
+.set { display: flex; align-items: center } .set .item { min-width: 0 } .set .item span { overflow: hidden; text-overflow: ellipsis } .set .bin { flex: none; padding: 7px; font-weight: 650; font-size: 12.500px }
+
+.calc { position: fixed; width: 434px; max-width: calc(100vw - 16px); border-radius: 6px 6px 12px 12px; background: var(--tray); box-shadow: 0 0 0 1px rgb(23 33 58 / .2), 0 14px 44px -10px rgb(23 33 58 / .55) }
+.calc header { display: flex; align-items: center; gap: 6px; padding: 14px 6px 4px 12px; background: var(--edge-s) 50% 0 / var(--edge-s-size) repeat-x; cursor: grab; border-radius: 6px 6px 0 0 }
+.calc h2 { flex: 1; font: 650 14px/1.3 "Avenir Next", system-ui, sans-serif }
+.calc header .b { width: 28px; height: 28px } .calc header .i { width: 18px; height: 18px }
+.put { padding: 5px 11px; border-radius: 8px; background: var(--well); font-weight: 600 } .put:hover { color: var(--key) }
+.show { margin: 2px 9px 8px; padding: 5px 11px 6px; border-radius: 8px; background: var(--lift); box-shadow: inset 0 0 0 1px var(--rule); text-align: right; position: relative; font-variant-numeric: tabular-nums }
+.dark .show { background: var(--well) }
+.sum { color: var(--dim); font-size: 13px; height: 18px; overflow: hidden; white-space: nowrap }
+.num { display: block; font-size: 24px; line-height: 30px; font-weight: 600; overflow: hidden; white-space: nowrap; user-select: text; -webkit-user-select: text }
+.num.long { font-size: 19px } .num.why { font-size: 16px; color: #d3233b } .dark .num.why { color: #ff8fa0 }
+.mem { position: absolute; left: 11px; top: 6px; font-weight: 700; font-size: 12px; color: var(--key); visibility: hidden } .mem.on { visibility: visible }
+.keys { display: grid; grid-template-columns: repeat(11, 1fr); gap: 3px; padding: 0 9px 10px }
+.key { height: 31px; border-radius: 7px; background: var(--well); font-size: 12.500px; white-space: nowrap; padding: 0 }
+.key.n, .key.o { background: var(--lift); font-size: 15px; font-weight: 600; box-shadow: inset 0 0 0 1px var(--rule) }
+.key.m { font-size: 12px; color: var(--dim); font-weight: 600 }
+.key.wipe { color: #c01f35; font-weight: 700; font-size: 14px } .dark .key.wipe { color: #ff8fa0 }
+.key.go { background: var(--key); color: #fff; grid-row: span 2; height: auto; font-size: 18px; border-radius: 7px; padding: 0 } .dark .key.go { color: #2a0a1c }
+.key:hover { filter: brightness(.96) } .dark .key:hover { filter: brightness(1.15) }
+.key:active, .key.hit { transform: translateY(1px); filter: brightness(.88) }
+.key sup, .key sub { font-size: .72em; line-height: 0 }
+.calc .turn { padding: 2px } .calc .turn button { padding: 3px 0 } :host([data-woven]) .calc .turn button[aria-pressed=true] { background: var(--lift); padding: 3px 0; color: var(--key) }
+
+.veil { position: fixed; inset: 0; cursor: crosshair; pointer-events: auto; touch-action: none; background: rgb(12 18 34 / .22) }
+.veil.cutting { background: none }
+.veil p { position: absolute; left: 50%; top: 22px; transform: translateX(-50%); padding: 9px 16px; border-radius: 11px; background: #1b2142; color: #fdfefc; font: 600 14px/1.35 "Avenir Next", system-ui, sans-serif; white-space: nowrap }
+.veil.cutting p { display: none }
+.cut { position: fixed; display: none; box-shadow: 0 0 0 2px #b0135a, 0 0 0 4000px rgb(12 18 34 / .3) }
+.cutting .cut { display: block }
+@media print { .pad, .pill, .calc { display: none } }
+@media (prefers-reduced-motion: reduce) { .turned .board { animation: none } .pad { transition: none } }

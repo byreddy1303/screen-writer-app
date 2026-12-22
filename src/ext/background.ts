@@ -1,5 +1,6 @@
 import { filesOf } from '../core/faces'
 import { kv, type KVCall } from '../platform/kv'
+import { lookForQuestion } from '../rough/question'
 import { ask, type Reply, type State, type ToBackground, type ToPage } from './messages'
 
 const OFF: State = { on: false, mode: 'browse' }
@@ -51,6 +52,7 @@ async function toggle(tab: chrome.tabs.Tab) {
 
 chrome.action.onClicked.addListener(tab => void toggle(tab))
 chrome.commands.onCommand.addListener(async (cmd, tab) => {
+  if (cmd === 'rough-sheet' && tab?.id) return void rough(tab)
   if (cmd !== 'switch-mode' || !tab?.id) return
   const s = await getState()
   if (!s.on) return toggle(tab)
@@ -66,6 +68,25 @@ chrome.tabs.onUpdated.addListener(async (tabId, info, tab) => {
   if (s.on) await ensure(tabId, s)
 })
 
+/* ---------- the rough sheet ---------- */
+
+/** Which tabs have it out, and whose sheets each is using, for as long as the browser runs. */
+type Rough = Record<number, { open: boolean; set: string }>
+const roughs = async () => ((await chrome.storage.session.get('rough')).rough ?? {}) as Rough
+const outWith = (tabId: number, frameIds?: number[]) => chrome.scripting.executeScript({ target: { tabId, ...(frameIds && { frameIds }) }, files: ['rough.js'] })
+/** Bring it out in this tab, or put it away. */
+async function rough(tab: chrome.tabs.Tab) {
+  if (await chrome.tabs.sendMessage(tab.id!, { type: 'rough' } satisfies ToPage).then(r => r === true, () => false)) return
+  try { await outWith(tab.id!) } catch { if (!ours(tab.url)) await chrome.tabs.create({ url: chrome.runtime.getURL('home.html#blocked'), index: tab.index + 1 }) }
+}
+// Reloading the page, or going on to the next one, brings it back out.
+chrome.tabs.onUpdated.addListener(async (tabId, info, tab) => {
+  if (info.status === 'complete' && !ours(tab.url) && (await roughs())[tabId]?.open) await outWith(tabId).catch(() => {})
+})
+chrome.tabs.onRemoved.addListener(async tabId => { const all = await roughs(); if (delete all[tabId]) await chrome.storage.session.set({ rough: all }) })
+/** Run something in every frame of a tab. Frames that may not be entered are passed over. */
+const inFrames = <R>(tabId: number, func: () => R) => chrome.scripting.executeScript({ target: { tabId, allFrames: true }, func: func as never }).catch(() => []) as Promise<{ frameId: number; result?: R }[]>
+
 /**
  * Tabs that were open before an update are left with a copy Chrome has cut
  * off: it looks alive but can't save. Give each of them a working one.
@@ -78,8 +99,10 @@ async function adopt() {
     const run = <R>(what: { files: string[] } | { func: () => R }, allFrames = false) =>
       (chrome.scripting.executeScript({ target: { tabId: id, allFrames }, ...what } as never) as unknown as Promise<{ result?: R }[]>).catch(() => [])
     await run({ files: ['frame.js'] }, true)
-    const [had] = await run({ func: () => !!document.querySelector('[data-screen-writer]') })
+    const [had] = await run({ func: () => !!document.querySelector('[data-screen-writer]:not([data-screen-writer=rough])') })
     await run({ files: [had?.result ? 'content.js' : 'boot.js'] })
+    const [out] = await run({ func: () => !!document.querySelector('[data-screen-writer=rough][data-open="1"]') })
+    if (out?.result) await run({ files: ['rough.js'] })
   }))
 }
 /** Pens that were out before the update come back out, unless they have been touched since. */
@@ -203,6 +226,25 @@ async function handle(m: ToBackground, sender: chrome.runtime.MessageSender): Pr
       for (let i = 0; i < b.length; i += 32768) s += String.fromCharCode(...b.subarray(i, i + 32768))
       return btoa(s)
     }))
+    case 'rough': return tab?.id && rough(tab)
+    case 'roughAt': { if (tab?.id) { const all = await roughs(); all[tab.id] = { open: m.open, set: m.set }; await chrome.storage.session.set({ rough: all }) } return }
+    case 'roughHello': return (tab?.id && (await roughs())[tab.id]) || null
+    case 'roughAsk': {
+      // Only frames: the page has looked at itself already. The biggest that shows a question is the test.
+      const all = tab?.id ? await inFrames(tab.id, lookForQuestion) : []
+      return all.filter(r => r.frameId && r.result).map(r => r.result!).sort((a, b) => b.area - a.area)[0] ?? null
+    }
+    case 'roughFull': {
+      const all = tab?.id ? await inFrames(tab.id, () => !!document.fullscreenElement && document.fullscreenElement.localName !== 'iframe') : [], into = all.find(r => r.frameId && r.result)
+      return into && outWith(tab!.id!, [into.frameId]).then(() => true)
+    }
+    case 'roughPdf': {
+      await composer()
+      const made = await ask<{ url: string; file: string; pages: number }>({ to: 'composer', type: 'rough', set: m.set, times: m.times })
+      await download(made.url, made.file)
+      setTimeout(() => void ask({ to: 'composer', type: 'free', url: made.url }).catch(() => {}), 20000)
+      return made.pages
+    }
     case 'text': {
       await composer()
       return download(await ask<string>({ to: 'composer', type: 'blob', text: m.text, mime: m.mime }), m.file)

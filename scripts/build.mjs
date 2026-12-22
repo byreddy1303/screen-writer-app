@@ -8,13 +8,13 @@ await rm('dist', { recursive: true, force: true })
 
 const common = { bundle: true, metafile: true, minify: !watch, sourcemap: watch ? 'inline' : false, target: 'chrome128', logLevel: 'warning', legalComments: 'none', external: ['fonts/*'], define: { APP: 'false', VERSION: JSON.stringify(version) } }
 /** The ink engine carries its stylesheet inside the script, because it lives in other people's pages. */
-const cssText = { name: 'css-text', setup(b) { b.onLoad({ filter: /core[\\/]style\.css$/ }, async a => ({ contents: await readFile(a.path, 'utf8'), loader: 'text' })) } }
+const cssText = { name: 'css-text', setup(b) { b.onLoad({ filter: /(core[\\/]style|rough[\\/]rough)\.css$/ }, async a => ({ contents: await readFile(a.path, 'utf8'), loader: 'text' })) } }
 /** What draws diagrams is as big as everything else together, so it stays in a file of its own until it is needed. */
 const apart = { name: 'apart', setup(b) { b.onResolve({ filter: /\/engines$/ }, a => (a.kind === 'dynamic-import' ? { path: './engines.js', external: true } : undefined)) } }
 const app = { ...common, define: { ...common.define, APP: 'true' }, plugins: [cssText, apart] }
 
 const jobs = [
-  { ...common, plugins: [cssText], entryPoints: ['src/ext/content.ts', 'src/ext/boot.ts', 'src/ext/frame.ts'], format: 'iife', outdir: 'dist/chrome' },
+  { ...common, plugins: [cssText], entryPoints: ['src/ext/content.ts', 'src/ext/boot.ts', 'src/ext/frame.ts', 'src/rough/rough.ts'], format: 'iife', outdir: 'dist/chrome', entryNames: '[name]' },
   { ...common, plugins: [cssText, apart], entryPoints: ['src/ext/background.ts'], format: 'esm', outdir: 'dist/chrome', entryNames: '[name]' },
   // What only some pages need, such as the notes beside a slide, waits in a file of its own until then.
   { ...common, plugins: [cssText, apart], entryPoints: ['src/ext/offscreen.ts', 'src/pages/home.ts', 'src/pages/sheet.ts'], format: 'esm', splitting: true, outdir: 'dist/chrome', entryNames: '[name]', chunkNames: 'part-[hash]' },

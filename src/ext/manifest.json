@@ -66,6 +66,12 @@
         "default": "Alt+Q"
       },
       "description": "Switch between writing and using the page"
+    },
+    "rough-sheet": {
+      "suggested_key": {
+        "default": "Alt+R"
+      },
+      "description": "Open or close the rough sheet"
     }
   },
   "content_security_policy": {

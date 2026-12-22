@@ -21,6 +21,7 @@ import { amend, copyIn, copyOut, EMPTY, SLIDE, turned, type Card } from '../note
 import type { Desk, Reader } from '../notes/desk'
 import type { DeskBar } from '../notes/bar'
 import type { Which } from '../notes/recall'
+import { onOwnPage, summon } from '../rough/summon'
 
 /** True in the Mac app, where this page sits in a tab. Set when the app is built. */
 declare const APP: boolean
@@ -630,6 +631,7 @@ const env: Env = {
   },
   menu: APP ? [{ id: 'cloth', label: 'Rename' }] : [{ id: 'home', label: 'Library' }, { id: 'notebook', label: 'New notebook' }],
   run: id => { if (APP) $('title').focus(); else location.href = id === 'home' ? 'home.html' : 'sheet.html?new=ruled' },
+  ...(!APP && { rough: summon, elsewhere: () => !!(window as { __rough?: { listening: boolean } }).__rough?.listening }),
   picture: async () => {
     const f = await pick('image/*')
     if (f) await putPicture(f)
@@ -876,4 +878,5 @@ async function main() {
 if (!inExtension) document.documentElement.classList.add('mac')
 if (APP) void dress(); else dressPlainly()
 enliven()
+if (!APP) onOwnPage()
 void main()

@@ -32,6 +32,14 @@ export type ToBackground =
   | { type: 'text'; file: string; text: string; mime: string }
   /** The files of a typeface, as base64: a page's own rules can't then keep them out, and no site can see them. */
   | { type: 'face'; face: string }
+  // The rough sheet: bring it out or put it away; remember that a tab has it out; which sheets that tab was using;
+  // what question another site's frame shows; follow such a frame into full screen; save it all.
+  | { type: 'rough' }
+  | { type: 'roughAt'; open: boolean; set: string }
+  | { type: 'roughHello' }
+  | { type: 'roughAsk' }
+  | { type: 'roughFull' }
+  | { type: 'roughPdf'; set: string; times: boolean }
 
 /** Background to page. */
 export type ToPage =
@@ -39,6 +47,7 @@ export type ToPage =
   | { type: 'slide'; slide: Slide | null; where: string; download: string | null }
   | { type: 'whichSlide' }
   | { type: 'downloaded'; id: number; name: string }
+  | { type: 'rough' }
 
 /** Background to the hidden page that does the heavy picture work. */
 export type ToComposer =
@@ -47,6 +56,7 @@ export type ToComposer =
   | { to: 'composer'; type: 'cancel'; job: string }
   | { to: 'composer'; type: 'deck'; url: string; from: string; title: string; within?: string; only: boolean }
   | { to: 'composer'; type: 'blob'; text: string; mime: string }
+  | { to: 'composer'; type: 'rough'; set: string; times: boolean }
   | { to: 'composer'; type: 'free'; url: string }
 
 export type Reply<T = unknown> = { ok: true; value: T } | { ok: false; error: string }
