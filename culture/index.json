@@ -1,6 +1,6 @@
 {
  "format": 1,
- "rev": 29967834,
+ "rev": 29967837,
  "stories": {
   "amaravati": {
    "h": "9020f3a36466",
@@ -139,7 +139,7 @@
    "k": 0
   },
   "etikoppaka": {
-   "h": "6fbd6d5533c1",
+   "h": "18b8e6684d7c",
    "c": {
     "file": "Etikoppaka Toys at an Exhibition in Visakhapatnam.JPG",
     "w": 4000,
@@ -148,9 +148,17 @@
     "y": 50,
     "say": "Etikoppaka toys at an exhibition in Visakhapatnam."
    },
+   "w": {
+    "file": "Etikoppaka sculpture at ASR International Airport.jpg",
+    "w": 6000,
+    "h": 4000,
+    "x": 50,
+    "y": 50,
+    "say": "Etikoppaka work, grown large, at the airport."
+   },
    "hook": "Wood that spins, and lac that melts onto it by friction alone.",
-   "n": 0,
-   "r": 1,
+   "n": 26,
+   "r": 8,
    "f": 2,
    "k": 0
   },
