@@ -8,13 +8,19 @@ Ink must stay on the content when a page scrolls. A window floating above Chrome
 
 ## Keeping ink still
 
-There are three separate problems, each with its own answer.
+These are separate problems, each with its own answer.
 
 **Scrolling without lag.** Listening for scroll events and redrawing would leave ink a frame behind, which shows as wobble. Instead the canvas is positioned *inside* the document, so the browser moves page and ink together. A canvas as tall as a long page would use too much memory, so it covers the window plus 90% of its height above and below, and is repainted further along when scrolling nears its edge.
 
-**Boxes that scroll inside a page.** In chat apps and many docs sites the page never scrolls; a box inside it does, and boxes hold other boxes. Every home for ink is found by walking up from where it was written: scrolling boxes, bars that stick, web components, the page. Ink belongs to the innermost home that holds nearly all of it, so a ring drawn across a small box belongs to what is around the box. Each home has a layer, nested as the homes are nested, and tied to its box with a `ScrollTimeline`, which the browser can run without waiting for script. Nothing is specific to any site.
+**Boxes that scroll inside a page.** In chat apps and many docs sites the page never scrolls; a box inside it does, and boxes hold other boxes. Every home for ink is found by walking up from where it was written: scrolling boxes, bars that stick, web components, the page. Ink belongs to the innermost home that holds nearly all of it, so a ring drawn across a small box belongs to what is around the box. Each home has a layer, and the browser itself pins that layer to something inside the box that scrolls (CSS anchor positioning, `src/core/layers.ts`). Filmed frame by frame, an animation tied to the box's scroll timeline slipped by one frame in 23 of 588 when a script did the scrolling; a pin slipped in none. The timeline is still used where there is nothing to pin to, as in a list inside a web component. Nothing is specific to any site.
 
-**Layout changes.** Text re-wraps when the window narrows, and late images push content down. Each piece of ink remembers the exact character it was written on, or failing that the element, and where that was. If the character has moved, the ink moves by the same amount. Strokes written close together in time and place share one anchor, so the letters of a word never drift apart.
+**Pages that change by themselves.** An answer is written out word by word, a picture arrives, a list takes in more rows. Ink has to move in the very frame in which its words do. The page is only settled after layout, and the browser calls on a script between that and painting for one reason: the size of something has changed. So `src/core/steady.ts` keeps a few invisible boxes and changes the size of one whenever the page does anything. They lie inside one another, deeper than anything in the page, which gives another look after the page has corrected itself in that same moment. When everything has moved alike, what is painted is shifted by whole points of the screen and not painted again, so a line never shimmers.
+
+**Finding the words again.** Text re-wraps when the window narrows, and a chat takes old messages out of the page and makes them anew when they are scrolled back to. Each piece of ink remembers the exact letter it was written on, the letters around it, and the names the site itself gives to that message (`src/core/words.ts`). It goes wherever those words are now, comes back in the same frame as they do, and waits out of sight while they aren't in the page. It never settles on the same words in another message. Strokes written close together in time and place share one anchor, so the letters of a word never drift apart.
+
+**A new address for the same page.** Ink is filed by address, and a new chat only gets its own when the first answer is on the way. If a chat's first page turns into another address (`goesOn` in `src/platform/library.ts`) and the words that were written on are still there a few seconds later, the ink is filed under the new address and taken off the old one. It stays on show all the while. If the words go, it was another page, and the ink stays behind.
+
+**Writing while the page moves.** While the pen is down, and a moment after, the words it began on are kept where they are in the window. The page is scrolled by as much as they were pushed, before anything is painted.
 
 **Slides.** Course sites swap slides inside one page without changing its address, so the address can't tell slides apart. `src/ext/pager.ts` looks for a page-number box with a total beside it, and every item records the slide it was written on. Plain text such as "3 / 49" is ignored on purpose, because photo carousels use it.
 
@@ -72,7 +78,7 @@ The format is the one the extension used in 1.3 and 1.4, so ink from there opens
 
 ## Saving
 
-Chrome only photographs what is visible, at most twice a second. For a whole page the extension scrolls, photographs without ink, hides fixed bars after the first strip, and joins the strips in a hidden page. Ink is then drawn on top at full quality. PDFs are different: ink is added to the original file as curves, using the page's own transform, so rotated pages come out right. When pages have been removed or moved, the kept ones are copied into a new file, so nothing of the removed ones is left inside it.
+Chrome only photographs what is visible, at most twice a second. For a whole page the extension scrolls, photographs without ink, hides fixed bars after the first strip, and joins the strips in a hidden page. A chat that loads its messages as they come near is looked over once first, so that each has its real height. Ink is then drawn on top at full quality. PDFs are different: ink is added to the original file as curves, using the page's own transform, so rotated pages come out right. When pages have been removed or moved, the kept ones are copied into a new file, so nothing of the removed ones is left inside it.
 
 ## Pages in a typed note
 

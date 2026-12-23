@@ -18,7 +18,7 @@ async function press(p: Page, name: string | RegExp) {
   await p.mouse.move(x, y - 160); await p.mouse.move(x, y, { steps: 8 }); await pause(150); await p.mouse.down(); await p.mouse.up(); await pause(350)
 }
 const line = async (p: Page, x: number, y: number, w = 240) => { await p.mouse.move(x, y); await p.mouse.down(); for (let i = 1; i <= 14; i++) await p.mouse.move(x + (w * i) / 14, y + (i % 3) * 4); await p.mouse.up(); await pause(250) }
-const dialogs = (p: Page) => p.evaluate(() => [...document.querySelectorAll('[data-screen-writer]')].reduce((n, h) => n + h.shadowRoot!.querySelectorAll('dialog').length, 0))
+const dialogs = (p: Page) => p.evaluate(() => [...document.querySelectorAll('[data-screen-writer]')].reduce((n, h) => n + (h.shadowRoot?.querySelectorAll('dialog').length ?? 0), 0))
 const whole = (p: Page) => p.evaluate(() => document.fullscreenElement?.localName ?? '')
 
 for (const kind of ['a viewer in another site’s frame', 'a video on the page'] as const) {

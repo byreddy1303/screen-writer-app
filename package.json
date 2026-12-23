@@ -1,7 +1,7 @@
 {
   "name": "kalam",
   "productName": "Kalam",
-  "version": "2.4.0",
+  "version": "2.4.1",
   "description": "A writing app for the Mac: notes, notebooks, a journal, PDFs you can write on, and a Telugu calendar. Comes with a Chrome extension that writes on any web page.",
   "author": "Kalyan",
   "license": "MIT",
@@ -13,7 +13,7 @@
     "watch": "node scripts/build.mjs --watch",
     "typecheck": "tsc --noEmit",
     "test": "node --test --import tsx test/unit/*.test.ts",
-    "test:e2e": "npm run build && node --test --test-concurrency=1 --import tsx test/e2e/web.test.ts test/e2e/panes.test.ts test/e2e/save.test.ts test/e2e/slides.test.ts test/e2e/frames.test.ts test/e2e/course.test.ts test/e2e/marker.test.ts test/e2e/shapes.test.ts test/e2e/reload.test.ts test/e2e/full.test.ts test/e2e/extnotes.test.ts test/e2e/rough.test.ts",
+    "test:e2e": "npm run build && node --test --test-concurrency=1 --import tsx test/e2e/web.test.ts test/e2e/chat.test.ts test/e2e/panes.test.ts test/e2e/save.test.ts test/e2e/slides.test.ts test/e2e/frames.test.ts test/e2e/course.test.ts test/e2e/marker.test.ts test/e2e/shapes.test.ts test/e2e/reload.test.ts test/e2e/full.test.ts test/e2e/extnotes.test.ts test/e2e/rough.test.ts",
     "check": "npm run typecheck && npm test && npm run test:e2e && npm run test:app",
     "mac": "npm run build && electron .",
     "mac:package": "npm run build && electron-builder --mac --publish never",

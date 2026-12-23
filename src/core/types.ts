@@ -27,6 +27,10 @@ export interface Anchor {
   text?: [number, number]
   /** Start of the element's text, to notice when the path now finds something else. */
   sig?: string
+  /** Other ways to it, from what the site itself calls the message or row it is in. They hold when the page is built again or put in another order. */
+  names?: string[]
+  /** The letters just before the spot and those from it on, to find the same words wherever they are now. */
+  near?: [string, string]
   x: number
   y: number
   /** Width when drawn. Present only where ink should also scale: our own pages, slides and pictures. */

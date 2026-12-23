@@ -87,6 +87,18 @@ export function pageId(href: string): string {
   return u.href.replace(/\?$/, '')
 }
 
+/** Where a chat is before it has an address of its own: a page for new ones, or an address made up for the moment. */
+const START = /\/(?:new|project)\/?$|\/WEB(?::|%3A)/i
+/** Sites whose front page is one of those. */
+const CHATS = /(?:^|\.)(?:chatgpt\.com|claude\.ai|gemini\.google\.com|perplexity\.ai|grok\.com|chat\.deepseek\.com|copilot\.microsoft\.com|meta\.ai|chat\.mistral\.ai|poe\.com)$/
+/** Whether a chat that began at one address may be going on at the other. */
+export function goesOn(from: string, to: string): boolean {
+  if (from.includes(LESSON) || to.includes(LESSON)) return false
+  const a = new URL(from), b = new URL(to), base = a.pathname.replace(/\/?$/, '/')
+  if (a.origin !== b.origin || a.pathname === b.pathname) return false
+  return START.test(a.pathname) || (CHATS.test(a.hostname) && (base.split('/').length < 4 || b.pathname.startsWith(base)))
+}
+
 export const inkKey = (id: string) => `ink:${id}`
 export const metaKey = (id: string) => `meta:${id}`
 

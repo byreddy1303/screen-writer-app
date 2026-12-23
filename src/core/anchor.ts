@@ -1,6 +1,7 @@
 import { darkSpot, toneOf, tonesHere } from './dark'
 import { above, artOf, findPath, foreign, inFrame, joinPath, joinShadow, meet, pictureOf, rectOf, reported, reportOf, stackAt, windowOf } from './frames'
 import type { Anchor, Pt, Rect } from './types'
+import { agrees, around, flat, headOf, letterAt, namesOf, seek, sortOf, squash, type Flat } from './words'
 
 export { OURS } from './frames'
 /** The page's own elements under a point, topmost first. */
@@ -129,7 +130,7 @@ export function darkAt(x: number, y: number): boolean {
  */
 /** The page something is on. A note slide can grow to the left and upwards, so ink there is measured from a mark on the corner it began with. */
 export const sheetUnder = (e: Element | null | undefined): Element | null => { const s = e?.closest('[data-sheet], [data-own]') ?? null; return s?.hasAttribute('data-own') ? s.querySelector(':scope > [data-sheet]') : s }
-export function makeAnchor(x: number, y: number, origin: Pt, slides = false, around: Element | null = null): Anchor | undefined {
+export function makeAnchor(x: number, y: number, origin: Pt, slides = false, around: Element | null = null, home: Element | null = null): Anchor | undefined {
   const page = elementsAt(x, y).map(sheetUnder).find(Boolean) ?? nearest('[data-sheet]', x, y)
   if (page) {
     const r = page.getBoundingClientRect()
@@ -145,14 +146,14 @@ export function makeAnchor(x: number, y: number, origin: Pt, slides = false, aro
   if (around && around !== document.documentElement && around !== document.body) {
     // Ink that spills out of a small box is glued to the box, not to what scrolls inside it.
     const r = rectOf(around)
-    return { path: pathTo(around), x: r.x - origin.x, y: r.y - origin.y }
+    return { path: pathTo(around), ...known(around, home), x: r.x - origin.x, y: r.y - origin.y }
   }
   const top = graphicAt(x, y, slides)
   // Long PDF viewers throw canvases away when they scroll off, but keep the page around them.
   const pic = top?.closest('.page[data-page-number]') ?? top
   if (pic) {
     const r = pictureOf(pic)
-    return { path: pathTo(pic), x: r.x - origin.x, y: r.y - origin.y, w: r.w, h: r.h }
+    return { path: pathTo(pic), ...known(pic, home, null), x: r.x - origin.x, y: r.y - origin.y, w: r.w, h: r.h }
   }
   const el = elementsAt(x, y)[0], told = el && reportOf(el)
   if (told) {
@@ -165,46 +166,323 @@ export function makeAnchor(x: number, y: number, origin: Pt, slides = false, aro
   }
   if (!el || el === document.documentElement || el === document.body) return undefined
 
-  const caret = caretAt(x, y, el)
-  if (caret) {
-    const host = caret.node.parentElement
-    if (host && (el === host || el.contains(host) || host.contains(el))) {
-      const i = [...host.childNodes].indexOf(caret.node as ChildNode)
-      const r = charRect(caret.node, caret.offset)
-      // The browser offers the nearest text even when it is far away; only trust it close by.
-      if (i >= 0 && r && Math.abs(r.top + r.height / 2 - y) < r.height * 2.5 && x > r.left - 60 && x < r.right + 60) {
-        return { path: pathTo(host), text: [i, caret.offset], sig: sigOf(host), x: r.left - origin.x, y: r.top - origin.y }
+  const at = wordAt(x, y, el)
+  if (at) {
+    const host = at.node.parentElement!, i = [...host.childNodes].indexOf(at.node as ChildNode), r = charRect(at.node, at.offset)!
+    return { path: pathTo(host), text: [i, at.offset], sig: sigOf(host), ...known(host, home, at), x: r.left - origin.x, y: r.top - origin.y }
+  }
+  const block = blockBy(el, x, y) ?? el, r = block.getBoundingClientRect()
+  return { path: pathTo(block), sig: sigOf(block), ...known(block, home), x: r.left - origin.x, y: r.top - origin.y }
+}
+
+/** The word a point is on, or close beside. */
+function wordAt(x: number, y: number, el: Element): { node: Text; offset: number } | null {
+  const caret = caretAt(x, y, el), host = caret?.node.parentElement
+  if (!caret || !host || !(el === host || el.contains(host) || host.contains(el))) return null
+  const r = charRect(caret.node, caret.offset)
+  // The browser offers the nearest text even when it is far away; only trust it close by.
+  return r && Math.abs(r.top + r.height / 2 - y) < r.height * 2.5 && x > r.left - 60 && x < r.right + 60 ? caret : null
+}
+
+/** What else is remembered about a place on a website: the names around it, and its words. A box is known by the words it begins with, a picture (null) by none. */
+function known(el: Element, home: Element | null, at?: { node: Text; offset: number } | null): Pick<Anchor, 'names' | 'near'> {
+  if (foreign(el) || document.querySelector('[data-sheet]')) return {}
+  const names = namesOf(el, home), scope = home?.contains(el) ? home : document.body, node = at === undefined ? first(el) : at?.node
+  const near = node && around(node, at?.offset ?? node.data.search(/\S/), scope)
+  return { ...(names.length && { names }), ...(near && { near }) }
+}
+
+const BLOCKS = 'p,li,h1,h2,h3,h4,h5,h6,pre,blockquote,td,th,dt,dd,figure,figcaption,summary,img,video,canvas,label,button'
+/**
+ * Written in an empty place, such as a margin: the nearest paragraph. The box
+ * that is really there may hold the whole page, and its corner moves whenever
+ * anything in it grows. What is level with the ink counts as nearer than what
+ * is above or below, because pages mostly change by moving up and down.
+ */
+function blockBy(el: Element, x: number, y: number): Element | null {
+  const all = el.getBoundingClientRect()
+  // A small box is a good enough landmark by itself.
+  if (all.height < 260 && all.width < 900) return null
+  let best: Element | null = null, least = Infinity, looked = 0
+  for (const b of el.querySelectorAll(BLOCKS)) {
+    if (++looked > 4000) break
+    const r = b.getBoundingClientRect()
+    if (r.width < 8 || r.height < 8 || r.bottom < -200 || r.top > innerHeight + 200) continue
+    const far = Math.max(r.left - x, 0, x - r.right) * 0.35 + Math.max(r.top - y, 0, y - r.bottom)
+    if (far < least) { least = far; best = b }
+  }
+  return least < 420 ? best : null
+}
+
+/* ---------- finding it again ---------- */
+
+/** Where the thing that ink is glued to is now. Strokes glued to the same thing share this. */
+interface Spot {
+  key: string
+  a: Anchor
+  el: Element | null
+  /** The piece of text and the letter in it, for ink on a word, and what that text said when last looked at. */
+  node: Text | null; off: number; say: string
+  /** The message it is in, if that has a name. Lists use the same box for another message later. */
+  own: string
+  /** Found only by how its element begins, which another message may do as well. */
+  guess: boolean
+  /** It has been in the page since the page was opened. */
+  seen: boolean
+  /** When it was taken away. */
+  gone: number
+  /** The round in which the whole page was last searched for it, and how often that has been in vain. */
+  asked: number; vain: number
+}
+let spots = new Map<string, Spot>()
+const mine = new WeakMap<Anchor, Spot>()
+let round = 1, called = new Map<string, Element | null>(), sorts = new Map<string, Element[]>(), flats = new Map<Node, Flat>()
+/** Something in the page has changed, so nothing noted down about it can be relied on. */
+export const stale = () => { if (called.size) called = new Map(); if (sorts.size) sorts = new Map(); if (flats.size) flats = new Map() }
+/** It is worth looking everywhere again for what couldn't be found: `all` of it, however often that has been in vain. */
+export const lookAgain = (all = false) => { round++; stale(); if (all) for (const s of spots.values()) s.vain = 0 }
+/** Only this ink is left. */
+export function keepOnly(all: Iterable<Anchor>) { const next = new Map<string, Spot>(); for (const a of all) { const s = mine.get(a); if (s) next.set(s.key, s) } spots = next }
+
+const heads = new Map<string, string>()
+const head = (name: string) => { let h = heads.get(name); if (h === undefined) heads.set(name, (h = headOf(name))); return h }
+const named = (name: string) => { const own = head(name); let el = called.get(own); if (el === undefined) called.set(own, (el = document.querySelector(own))); return el }
+const series = new Map<string, string | null>()
+/** The messages, posts or rows of the same sort as the one an anchor is in, in the page's order. */
+const kin = (name: string) => { let sort = series.get(name); if (sort === undefined) series.set(name, (sort = sortOf(name))); if (!sort) return []; let l = sorts.get(sort); if (!l) sorts.set(sort, (l = [...document.querySelectorAll(sort)])); return l }
+const flatOf = (n: Node): Flat => { let f = flats.get(n); if (!f) flats.set(n, (f = flat(n))); return f }
+
+function spotOf(a: Anchor, home: Element | null = null): Spot {
+  let s = mine.get(a)
+  if (!s) {
+    const key = JSON.stringify([a.path, a.text, a.sig, a.near, a.names])
+    s = spots.get(key)
+    if (!s) spots.set(key, (s = { key, a, el: null, node: null, off: 0, say: '', own: a.names?.[0] && sortOf(a.names[0]) ? headOf(a.names[0]) : '', guess: false, seen: false, gone: 0, asked: 0, vain: 0 }))
+    mine.set(a, s)
+  }
+  if (s.el) { if (stands(s)) return s; lose(s) }
+  // What has been looked for many times is looked for less often. If it comes into the page, that is noticed at once (refind).
+  if (s.asked === round || (s.vain > 5 && round % 8)) return s
+  s.asked = round
+  if (!spots.has(s.key)) spots.set(s.key, s)
+  if (hunt(s, home)) { s.seen = true; s.vain = 0 } else s.vain++
+  return s
+}
+function lose(s: Spot) { s.el = s.node = null; s.asked = s.vain = 0; s.gone = performance.now() }
+
+/** Whether what was found is still in the page and still says the same just there. */
+function stands(s: Spot): boolean {
+  const { el, node, off, say } = s
+  if (!el!.isConnected || !el!.ownerDocument.defaultView) return false
+  if (!s.a.text) return !s.own || !!el!.closest(s.own)
+  if (!node?.isConnected) return false
+  const { data } = node
+  if (data === say) return true
+  // Text that is still being written only grows. The letters around the spot tell whether they are the same ones.
+  const from = Math.max(0, off - 8), was = say.slice(from, off + 8)
+  if (data.slice(from, from + was.length) !== was) return false
+  s.say = data
+  return true
+}
+
+function hold(s: Spot, el: Element, node: Text | null = null, off = 0): true {
+  s.el = el; s.node = node; s.off = off; s.say = node?.data ?? ''; s.guess = false
+  return true
+}
+
+/** Take an element if it is the one that was written on. */
+function fits(s: Spot, el: Element | null): boolean {
+  const { text, sig, near } = s.a
+  if (!el) return false
+  if (text) {
+    const node = el.childNodes[text[0]]
+    // By its type, because text from a frame isn't an instance of this window's classes.
+    if (node?.nodeType !== 3 || text[1] >= (node as Text).data.length) return false
+    if (near ? !agrees(node as Text, text[1], near) : sig !== undefined && !starts(sigOf(el), sig)) return false
+    return hold(s, el, node as Text, text[1])
+  }
+  if (sig !== undefined && !starts(sigOf(el), sig)) return false
+  return hold(s, el)
+}
+/** The same beginning, though one of them may have been read while it was still being written. */
+const starts = (now: string, then: string) => now === then || (then.length > 2 && now.startsWith(then)) || (now.length > 7 && then.startsWith(now))
+
+/** Search the whole page. */
+function hunt(s: Spot, home: Element | null): boolean {
+  const { path, names, near, sig } = s.a
+  let here = false
+  for (const n of names ?? []) {
+    const own = named(n)
+    if (!own) continue
+    if (fits(s, find(n)) || (near && search(s, flatOf(own), home))) return true
+    here ||= kin(n).length > 1
+  }
+  // Its own message is in the page, but empty or with other words in it. The same words anywhere else belong to another.
+  if (here) return false
+  const el = find(path), scope = home?.isConnected && !foreign(home) ? home : document.body
+  if (inFrame(path) || path.startsWith('[data-')) return fits(s, el)
+  if (away(s)) return !!near && s.vain < 2 && search(s, flatOf(scope), home, 0.8)
+  if (fits(s, el)) return true
+  if (near ? search(s, flatOf(scope), home) || (scope !== document.body && search(s, flatOf(document.body), home)) : sig && begun(s, flatOf(scope))) return true
+  // In its old place, with the words only a little different, such as "3 hours ago".
+  return !!el && !s.a.text && !!sig && alike(sigOf(el), sig) && hold(s, el)
+}
+/** Its own message isn't in the page, though others are: it isn't loaded. */
+const away = (s: Spot) => { const { names } = s.a; return !!names && !names.some(named) && names.some(n => kin(n).length > 0) }
+/**
+ * A message that has just been written can be given another name when it is
+ * finished. So ink whose message isn't there may be found in another, but only
+ * in one of the newest, at either end of the list.
+ */
+function newest(s: Spot, node: Node): boolean {
+  const n = s.a.names?.findLast(n => kin(n).length > 0)
+  if (!n || named(n)?.contains(node)) return true
+  const all = kin(n).filter((e, _, l) => !l.some(o => o !== e && o.contains(e))), i = all.findIndex(e => e.contains(node))
+  return i < 2 || i > all.length - 3
+}
+
+function alike(a: string, b: string): boolean {
+  const x = a.toLowerCase().split(' '), y = new Set(b.toLowerCase().split(' '))
+  return x.length > 1 && x.filter(w => y.has(w)).length >= Math.max(x.length, y.size) / 2
+}
+
+/** Look for the remembered words. `least` is how much of them has to be there. */
+function search(s: Spot, f: Flat, home: Element | null, least = 0.45): boolean {
+  const { near, text, path } = s.a, r = seek(f.text, near!)
+  if (!r.at.length || r.fit < least || r.fit * (near![0].length + near![1].length) < 3) return false
+  const o = r.at.length > 1 ? startOf(home) : null
+  let best: [Text, number] | null = null, far = Infinity
+  for (const i of r.at.slice(0, 40)) {
+    // The letter before the spot may be all there is left, when the words after it are gone.
+    const at = letterAt(f, i) ?? letterAt(f, i - 1)
+    if (!at?.[0].parentElement || !newest(s, at[0])) continue
+    // The same words several times over: the one nearest to where the ink was.
+    const c = o && charRect(at[0], at[1]), d = c ? Math.hypot(c.x - o.x - s.a.x, c.y - o.y - s.a.y) : 1e9
+    if (d < far) { far = d; best = at }
+  }
+  if (!best) return false
+  const host = best[0].parentElement!
+  if (text) return hold(s, host, best[0], best[1])
+  // Glued to a box: the outermost one of its kind that begins with these words.
+  const tag = path.match(/(?:^|>)([a-z][\w-]*)[^>]*$/i)?.[1]
+  let box: Element = host
+  for (let e: Element | null = host; e && e !== document.body && first(e) === best[0]; e = e.parentElement) if (e.localName === tag) { box = e; break }
+  return hold(s, box)
+}
+/** Where the contents of a scrolling box begin, or the page. */
+function startOf(home: Element | null): Pt {
+  if (!home || foreign(home)) return { x: -scrollX, y: -scrollY }
+  const r = rectOf(home)
+  return { x: r.x + home.clientLeft - home.scrollLeft, y: r.y + home.clientTop - home.scrollTop }
+}
+const first = (e: Element): Text | null => { const w = e.ownerDocument.createTreeWalker(e, NodeFilter.SHOW_TEXT); for (let t = w.nextNode() as Text | null; t; t = w.nextNode() as Text | null) if (squash(t.data)) return t; return null }
+
+/** Ink from before 2.4.1 knows only how its element began. Good enough if just one of that kind begins so. */
+function begun(s: Spot, f: Flat): boolean {
+  const { path, sig, text } = s.a, want = squash(sig!), tag = path.match(/(?:^|>)([a-z][\w-]*)[^>]*$/i)?.[1], hits = new Set<Element>()
+  if (want.length < 6 || !tag) return false
+  for (let i = f.text.indexOf(want), k = 0; i >= 0 && k < 60; i = f.text.indexOf(want, i + 1), k++) {
+    const at = letterAt(f, i)
+    if (!at || squash(at[0].data.slice(0, at[1]))) continue
+    for (let e: Element | null = at[0].parentElement; e && e !== document.body && first(e) === at[0]; e = e.parentElement) if (e.localName === tag) { hits.add(e); break }
+  }
+  if (hits.size !== 1) return false
+  const [el] = hits, node = text && el.childNodes[text[0]]
+  if (text && !(node instanceof Text && text[1] < node.data.length)) return false
+  hold(s, el, text ? (node as Text) : null, text?.[1])
+  return (s.guess = true)
+}
+
+/**
+ * New words have come into the page. See at once whether any ink was waiting
+ * for them, so that it is there in the same frame as they are. This runs with
+ * every few letters of an answer, so it looks no further than what is new.
+ */
+export function refind(fresh: Element[]): boolean {
+  const waiting: Spot[] = [], now = performance.now()
+  for (const s of spots.values()) { if (s.el && !stands(s)) lose(s); if (!s.el && !inFrame(s.a.path)) waiting.push(s) }
+  if (!waiting.length) return false
+  // Of things inside one another, the outer one is enough.
+  const all = new Set(fresh), roots = fresh.filter(e => { if (!e.isConnected) return false; for (let o = e.parentElement; o; o = o.parentElement) if (all.has(o)) return false; return true })
+  let any = false, here = new Map<string, Element | null>(), from: Element | null = null
+  /** The message of that name which this is part of, or which is part of this. Many strokes ask for the same one. */
+  const owner = (root: Element, head: string) => {
+    if (from !== root) { from = root; here = new Map() }
+    let e = here.get(head)
+    if (e === undefined) here.set(head, (e = root.closest(head) ?? root.querySelector(head)))
+    return e
+  }
+  for (const root of roots) for (const s of waiting) {
+    if (s.el) continue
+    const { names, near, sig, path } = s.a
+    let is = false
+    if (path.startsWith('[data-')) is = fits(s, find(path))
+    else if (names?.length) {
+      for (const n of names) {
+        const own = owner(root, head(n))
+        if (own && (fits(s, find(n)) || (near && search(s, flatOf(own), null)))) { is = true; break }
       }
-    }
+      // It was here a moment ago, so its message may only have been given another name.
+      is ||= !!near && now - s.gone < 1500 && search(s, flatOf(root), null, 0.8)
+    } else is = near ? search(s, flatOf(root), null, 0.6) : !!sig && begun(s, flatOf(root))
+    if (is) any = s.seen = true
   }
-  const r = el.getBoundingClientRect()
-  return { path: pathTo(el), sig: sigOf(el), x: r.left - origin.x, y: r.top - origin.y }
+  return any
 }
 
-const found = new WeakMap<Anchor, Element>()
 /** The element ink is glued to, if the page still has it. */
-export function thingOf(a: Anchor): Element | null {
-  let el = found.get(a) ?? null
-  if (!el?.isConnected || !el.ownerDocument.defaultView) {
-    el = find(a.path)
-    if (!el || (a.sig !== undefined && sigOf(el) !== a.sig)) return null
-    found.set(a, el)
-  }
-  return el
+export const thingOf = (a: Anchor, home: Element | null = null): Element | null => spotOf(a, home).el
+
+/** What only pages that keep a part of themselves loaded have in them. */
+const PIECES = '[data-message-id],[data-turn-id],[data-turn-id-container],[data-turn-key],[data-testid^="conversation-turn"],[data-virtualized-turn],[data-testid="cellInnerDiv"],[data-testid^="virtuoso"],[data-virtuoso-scroller],[data-rocksteady-sizer],[aria-posinset],[data-index][style*="translate"],[data-index][style*="absolute"]'
+const pieces = new WeakMap<Element, { yes: boolean; at: number }>()
+/**
+ * Whether ink whose words can't be found should wait out of sight. It should if
+ * they were here and have been taken out, or if this page is known to hold
+ * only the messages near view. On any other page the words may have been
+ * rewritten since, and then ink in its old place is better than none.
+ */
+export function waits(a: Anchor, home: Element | null): boolean {
+  const s = spotOf(a, home)
+  if (s.el) return false
+  if (s.seen || a.names?.some(n => kin(n).length > 1)) return true
+  return inPieces(home)
+}
+/** Whether a page keeps only a part of itself loaded. */
+export function inPieces(home: Element | null): boolean {
+  const box = home?.isConnected && !foreign(home) ? home : document.body, now = performance.now()
+  let p = pieces.get(box)
+  if (!p || now - p.at > 1500) pieces.set(box, (p = { yes: !!box.querySelector(PIECES), at: now }))
+  return p.yes
 }
 
+const learnt = new WeakSet<Anchor>(), lessons = new WeakMap<Anchor, number>()
+/** The names and words around ink from an older version, or whose message has been given another name since. Null if there is nothing to add. */
+export function relearn(a: Anchor, home: Element | null): Anchor | null {
+  if (learnt.has(a)) return null
+  const s = spotOf(a, home), { el } = s
+  // Where only some of the messages are loaded, one that begins alike may not be the one.
+  if (!el || (s.guess && inPieces(home))) return null
+  if (inFrame(a.path) || a.path.startsWith('[data-') || (a.names && ((lessons.get(a) ?? 0) > 2 || a.names.every(n => named(n)?.contains(el)))) || (a.near && !a.names && !namesOf(el, home).length)) { if (!a.names) learnt.add(a); return null }
+  const { names: _, near: __, ...rest } = a, more = known(el, home, a.h !== undefined ? null : s.node ? { node: s.node, offset: s.off } : undefined)
+  if (!more.near && !more.names) { learnt.add(a); return null }
+  const next = { ...rest, ...more }
+  // Some sites make up new names all the time. There is no use in following those.
+  lessons.set(next, (lessons.get(a) ?? 0) + 1)
+  return next
+}
 /** Ink on something that can move without any event reaching us: a slide, a picture, or anything in a frame. */
 export const restless = (a: Anchor) => a.h !== undefined || inFrame(a.path)
 
 /** Where the glued-to thing is now, or null if the page no longer has it. `clip` is the part of the window it can show in. */
 export function locate(a: Anchor, origin: Pt, home: Element | null = null): { x: number; y: number; w: number; clip?: Rect } | null {
-  const el = thingOf(a)
+  const spot = spotOf(a, home), { el } = spot
   if (!el) return null
   let r: Rect | null | undefined = inFrame(a.path) ? reported(a.path, el) : undefined
   const told = r !== undefined
   if (r === undefined) {
     if (a.text) {
-      const node = el.childNodes[a.text[0]], c = node instanceof Text ? charRect(node, a.text[1]) : null
+      const c = spot.node && charRect(spot.node, spot.off)
       r = c && { x: c.x, y: c.y, w: c.width, h: c.height }
     } else r = a.h === undefined ? rectOf(el) : pictureOf(el)
     if (r && !r.w && !r.h && !r.x && !r.y) r = null
@@ -234,13 +512,24 @@ function caretAt(x: number, y: number, el: Element): { node: Text; offset: numbe
   for (let r = el.getRootNode(); r.nodeType === 11 && 'host' in r; r = (r as ShadowRoot).host.getRootNode()) roots.push(r as ShadowRoot)
   const pos = d.caretPositionFromPoint?.(x, y, { shadowRoots: roots })
   const range = pos ? null : d.caretRangeFromPoint?.(x, y)
-  const node = pos?.offsetNode ?? range?.startContainer, offset = pos?.offset ?? range?.startOffset ?? 0
+  let node = pos?.offsetNode ?? range?.startContainer, offset = pos?.offset ?? range?.startOffset ?? 0
+  if (node && !(node instanceof Text)) {
+    // On a picture or a sign among the words: the letter just before it, or else just after.
+    const { childNodes } = node, left = childNodes[offset - 1], right = childNodes[offset], here = childNodes[offset - 2]
+    const text = [left, here, right, childNodes[offset + 1]].find(n => n instanceof Text && !!n.data.trim()) as Text | undefined
+    if (!text) return null
+    node = text; offset = text === left || text === here ? text.data.trimEnd().length - 1 : text.data.search(/\S/)
+  }
   return node instanceof Text && node.data.trim() ? { node, offset: Math.min(offset, node.data.length - 1) } : null
 }
 
+/** One for each document, used again and again: the browser has to keep every range there is up to date with each change to the page. */
+const rulers = new WeakMap<Document, Range>()
 function charRect(node: Text, offset: number): DOMRect | null {
   if (offset >= node.data.length) return null
-  const r = document.createRange()
+  const doc = node.ownerDocument
+  let r = rulers.get(doc)
+  if (!r) rulers.set(doc, (r = doc.createRange()))
   r.setStart(node, offset); r.setEnd(node, offset + 1)
   const rects = r.getClientRects()
   return rects.length ? rects[rects.length - 1] : null

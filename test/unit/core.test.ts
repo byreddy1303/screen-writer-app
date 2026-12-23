@@ -4,7 +4,7 @@ import { InkDoc } from '../../src/core/doc.ts'
 import { inPolygon, rub, touches } from '../../src/core/geometry.ts'
 import { shapePath, strokePath } from '../../src/core/paint.ts'
 import { mergePrefs, PENS, type Stroke } from '../../src/core/types.ts'
-import { dated, fileName, pageId } from '../../src/platform/library.ts'
+import { dated, fileName, goesOn, pageId } from '../../src/platform/library.ts'
 import { invert } from '../../src/export/inkpdf.ts'
 
 const line = (id: string, pts: number[], z = 1): Stroke =>
@@ -60,6 +60,16 @@ test('the same page is recognised whatever is tacked on to its address', () => {
   assert.equal(pageId('https://x.com/a?utm_source=q&id=3#part-2'), 'https://x.com/a?id=3')
   assert.equal(pageId('https://x.com/a?fbclid=1'), 'https://x.com/a')
   assert.notEqual(pageId('https://m.com/#/inbox'), pageId('https://m.com/#/sent'))
+})
+
+test('a new chat that is given its own address is still the same page', () => {
+  const g = 'https://chatgpt.com'
+  for (const [from, to] of [['/', '/c/6a1f'], ['/?model=x', '/c/6a1f'], ['/', '/c/WEB:6a1f'], ['/c/WEB:6a1f', '/c/77b0'], ['/g/g-1-maths', '/g/g-1-maths/c/6a1f'], ['/g/g-p-2/project', '/g/g-p-2/c/6a1f']]) assert.ok(goesOn(g + from, g + to), `${from} to ${to}`)
+  assert.ok(goesOn('https://claude.ai/new', 'https://claude.ai/chat/1b2c')); assert.ok(goesOn('https://gemini.google.com/app', 'https://gemini.google.com/app/1b2c'))
+  // From one chat to another, or from the front page of a site that isn't a chat.
+  assert.ok(!goesOn(g + '/c/6a1f', g + '/c/77b0')); assert.ok(!goesOn(g + '/c/6a1f', g + '/')); assert.ok(!goesOn(g + '/', g + '/?model=x'))
+  assert.ok(!goesOn('https://photos.example/', 'https://photos.example/p/12')); assert.ok(!goesOn(g + '/', 'https://claude.ai/chat/1b2c'))
+  assert.ok(!goesOn('https://notchatgpt.com/', 'https://notchatgpt.com/c/1'))
 })
 
 test('file names are safe, and the only dot in one is before its ending', () => {

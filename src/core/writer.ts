@@ -1,9 +1,9 @@
-import { chooseHome, darkAt, homesOf, makeAnchor, pathTo, scrollerAt, sheetUnder, thingOf, viewOf } from './anchor'
-import { above, meet, windowOf } from './frames'
+import { chooseHome, darkAt, homesOf, keepOnly, locate, lookAgain, makeAnchor, pathTo, refind, relearn, scrollerAt, sheetUnder, stale, thingOf, viewOf } from './anchor'
 import { InkDoc } from './doc'
-import { innerDoc, setCovered } from './frames'
+import { above, foreign, innerDoc, meet, rectOf, setCovered, windowOf } from './frames'
 import { bounds, dist, inPolygon, layText, overlaps, piece, rub, samples, segDist, noteFont, textFont, touches, transform, union, LINE, NOTE_FONT, NOTE_PAD } from './geometry'
 import { Bars, BLEND, elementFor, Layer, makeHost, STILL, TOP, type Sight, type Tf } from './layers'
+import { Steady } from './steady'
 import { shape, type Sample } from './hand'
 import { mostly } from './dark'
 import { atNight, isMarker, isWriting, loadFace, loadPictures, luminance, paint, paintStroke, strokeShape, washOf } from './paint'
@@ -145,7 +145,7 @@ export class Writer {
       // On our own pages the title bar (z-index 12) stays above the ink and within reach.
       this.hosts.forEach((h, i) => { h.host.style.zIndex = String([9, 10, 11, 13, 14][i]) })
     }
-    for (const h of [this.glow, this.hl, this.ink]) h.root.innerHTML = `<style>${css}</style>`
+    for (const h of [this.glow, this.hl, this.ink]) h.root.innerHTML = `<style>${css}</style><slot></slot>`
     this.hl.host.style.mixBlendMode = BLEND.hl; this.glow.host.style.mixBlendMode = BLEND.glow
     this.ui.root.innerHTML = `<style>${css}</style>`
     this.live.style.cssText = this.coat.style.cssText = this.wash.style.cssText = 'position:fixed;left:0;top:0;pointer-events:none;'
@@ -159,6 +159,7 @@ export class Writer {
     else dressIn({}, this.ui.host)
     this.ui.host.dataset.woven = ''
     this.ui.root.append(this.surface)
+    this.steady = new Steady(this.liveHost.root, (fresh, once) => this.keepUp(fresh, once), stale)
     this.bar = new Toolbar(this)
     this.doc.here = i => this.visible(i)
     this.doc.onchange = step => this.changed(step)
@@ -272,18 +273,19 @@ export class Writer {
     on(window, 'keydown', this.key, { capture: true })
     on(document, 'fullscreenchange', () => { this.attach(true); this.bar.layout(); this.relayoutSoon(); setTimeout(() => { this.attach(true); this.bar.layout(); this.refresh() }, 300) })
     on(window, 'pagehide', () => void this.flush())
-    on(document, 'visibilitychange', () => { if (document.hidden) void this.flush(); else this.relayoutSoon() })
+    on(document, 'visibilitychange', () => { if (document.hidden) void this.flush(); else { this.relayoutSoon(); this.steady.wake() } })
     const ro = new ResizeObserver(() => this.relayoutSoon())
     ro.observe(document.documentElement); if (document.body) ro.observe(document.body)
     this.stops.push(() => ro.disconnect())
     // Catches changes that resize nothing we watch: tabs, accordions, late-loading lists.
     const tick = setInterval(() => { if (document.hidden) return
-      this.attach(); this.rehome(); this.relayout(); this.look()
+      this.attach()
+      // What is waiting for its words is looked for everywhere, but only if the page has changed. Every few seconds even so, for what we aren't told of.
+      if (this.steady.changedSince() || ++this.idle % 5 === 0) { lookAgain(); keepOnly(this.anchors()) }
+      if (performance.now() - this.rolled > 400) for (const l of this.layers.values()) l.check()
+      this.rehome(); this.relearn(); this.relayout(); this.look()
     }, 1000)
-    this.stops.push(() => { clearInterval(tick); clearTimeout(this.lookTimer) })
-    // Viewers scroll, drag and re-centre their slide in ways that send no event we can hear, so watch the slide itself.
-    // This runs only while such ink is on show.
-    this.stops.push(() => { cancelAnimationFrame(this.following); this.following = 0 })
+    this.stops.push(() => { clearInterval(tick); clearTimeout(this.lookTimer); clearTimeout(this.minding); this.steady.destroy() })
     this.stops.push(this.env.watchInk(saved => this.doc.merge(saved?.items ?? [])))
     this.stops.push(this.env.watchPrefs(p => { if (!this.gesture) { this.prefs = mergePrefs(p); this.emit() } }))
   }
@@ -473,9 +475,17 @@ export class Writer {
   /** Swap to another page's ink without reloading, for sites that change address in place. */
   async reload() {
     void this.flush()
-    this.selection.clear(); this.fitted = null; this.lastAnchor = null; this.fading = []; this.lit.clear(); this.sure = false
+    this.selection.clear(); this.fitted = null; this.lastAnchor = null; this.grip = null; this.fading = []; this.lit.clear(); this.sure = false
     const ink = await this.env.loadInk()
     this.doc.load(ink?.items ?? [])
+  }
+  /** The ink on words that are in the page now. */
+  onWords(): Item[] { return this.doc.items.filter(i => { const a = i.anchor, l = (a?.near || a?.names) && this.where.get(i.id); return !!l && l.shows(i) && !!locate(a!, l.origin(), l.el) }) }
+  /** The page has been given another address, and what is on it has stayed. This ink is filed there too, with what there is already. */
+  async carry(ids: string[]) {
+    this.doc.retry(ids)
+    this.doc.merge((await this.env.loadInk())?.items ?? [])
+    await this.flush()
   }
 
   /* ---------- slides ---------- */
@@ -532,6 +542,8 @@ export class Writer {
     if (l && inside && !l.el?.isConnected) { this.drop(l); l = undefined }
     if (l) return l
     if (inside && !el) return null
+    // The same box under another name: something was put before it in the page since.
+    if (inside) for (const o of this.layers.values()) if (o.el === el && o.how === key.slice(0, 2)) return o
     // A box inside a box is carried by the outer one.
     let parent: Layer | null = null
     if (key.startsWith('in:')) {
@@ -549,30 +561,139 @@ export class Writer {
     l.destroy()
   }
 
-  private following = 0
-  private follow = () => {
-    this.following = 0
-    let any = false
-    for (const l of this.layers.values()) if (l.restless) {
+  /* ---------- keeping still ---------- */
+
+  private readonly steady: Steady
+  private idle = 0
+  private minding = 0
+  /**
+   * The page has just been laid out and is about to be painted. Whatever has
+   * moved in it, the ink on that moves in this same frame. `fresh` is what has
+   * come into the page: a message that was scrolled back to brings its ink.
+   * Null if nothing was put in or taken out. `once` is said when this has been
+   * asked before in the same frame.
+   */
+  private keepUp(fresh: Element[] | null, once: boolean): boolean {
+    const back = !!fresh && refind(fresh), all = () => [...this.layers.values()]
+    this.keepStill()
+    if (back || all().some(l => l.el && !l.el.isConnected)) this.spread()
+    let any = back
+    for (const l of all()) {
+      if (once && !fresh && !l.stirred()) continue
+      const again = back ? l.measure() : l.glance()
+      const anew = l.sync()
+      if (!anew && again) l.redraw()
+      if (!l.moved()) continue
       any = true
-      if (l.measure()) { if (!l.sync()) l.redraw(); this.editor?.place(); this.drawLiveSoon() }
-      else if (l.how === 'on') l.place()
+      const { shift } = l.about()
+      this.moves.push([Math.round(performance.now()), anew || again ? 'painted' : 'shifted', Math.round(shift.x), Math.round(shift.y), Math.round(l.el?.scrollTop ?? scrollY), l.el?.scrollHeight ?? 0])
+      if (this.moves.length > 60) this.moves.shift()
     }
-    if (any) this.following = requestAnimationFrame(this.follow)
+    this.bars.cut(all())
+    if (any) { this.editor?.place(); if (this.selection.size || this.fitted || this.gesture) this.drawLive() }
+    // Viewers scroll, drag and re-centre their slide in ways that send no event we can hear, so while there is ink on one it is looked at in every frame.
+    if (all().some(l => l.restless)) this.steady.stir()
+    return any
+  }
+  /**
+   * While the pen is at work, the words it began on stay where they are in the
+   * window. An answer being written further down would otherwise push them
+   * along beneath the pen, in the middle of a word. The page is scrolled by as
+   * much as it moved, before anything is painted, so nothing is seen of it.
+   */
+  private grip: { a: Anchor; layer: Layer; box: Element; home: Element | null; /** Its height in the window, and its place in the layer. */ y: number; at: Pt; tall: number; top: number; until: number } | null = null
+  private takeHold(e: PointerEvent) {
+    if (this.env.kind !== 'web' || this.glassy) return
+    const l = this.layerAt(e.clientX, e.clientY), home = l.how === 'in' ? l.el : null, box = home ?? (l.how === 'page' ? document.scrollingElement : null), g = this.grip
+    // The next letter of the same stretch of writing.
+    if (g && g.box === box && performance.now() < g.until) { g.until = Infinity; return }
+    const o = l.origin(), a = box && this.under(() => makeAnchor(e.clientX, e.clientY, o, true, null, home))
+    this.grip = a ? { a, layer: l, box, home, y: a.y + o.y, at: { x: a.x, y: a.y }, tall: box.scrollHeight, top: box.scrollTop, until: Infinity } : null
+    if (a) this.steady.run(true)
+  }
+  /** Lines of writing follow one another quickly, so the page is let go only a little after the last. */
+  private letGo() { if (this.grip) this.grip.until = performance.now() + 900 }
+  private keepStill() {
+    const g = this.grip
+    if (!g) return
+    if (performance.now() > g.until || this.mode !== 'draw' || !g.box.isConnected) { this.grip = null; return }
+    const { scrollHeight: tall, scrollTop: top } = g.box, place = () => locate(g.a, g.layer.origin(), g.home)
+    let now = place()
+    if (!now) return
+    // Only when the page itself has grown or been scrolled: something that moves by itself, such as a news ticker, isn't followed.
+    if (tall !== g.tall || top !== g.top) {
+      const by = now.y + g.layer.origin().y - g.y
+      if (Math.abs(by) >= 0.5) { g.box.scrollTo({ top: top + by, behavior: 'instant' }); now = place()! }
+      g.tall = tall; g.top = g.box.scrollTop
+    }
+    // What is being drawn lies on the same paper, so it goes wherever that has gone.
+    const dx = now.x - g.at.x, dy = now.y - g.at.y
+    if (Math.abs(dx) + Math.abs(dy) < 0.01) return
+    g.at = { x: now.x, y: now.y }
+    const go = (p: Pt) => { p.x += dx; p.y += dy }, d = this.gesture
+    if (d?.kind === 'pen') {
+      const { live } = d
+      for (let i = 0; i < live.pts.length; i += 3) { live.pts[i] += dx; live.pts[i + 1] += dy }
+      live.ahead.forEach(go); if (live.hub) go(live.hub)
+      if (live.snapped) live.snapped = transform(live.snapped, p => ({ x: p.x + dx, y: p.y + dy }), 1)
+    } else if (d?.kind === 'shape' || d?.kind === 'cover' || d?.kind === 'press' || d?.kind === 'write') { go(d.a); if (d.b !== d.a) go(d.b) }
+    else if (d?.kind === 'lasso') d.loop.forEach(go)
+    else if (d?.kind === 'move') go(d.from)
+    else if (d?.kind === 'scale') go(d.box)
   }
 
+  /** The latest times ink was moved along with its page, for a report. */
+  readonly moves: (string | number)[][] = []
+  private *anchors() { if (this.grip) yield this.grip.a; for (const i of this.doc.items) if (i.anchor) yield i.anchor; if (this.lastAnchor?.a) yield this.lastAnchor.a }
+  /** Watch what the ink on show is glued to. */
+  private mind() {
+    if (this.grip && performance.now() > this.grip.until) this.grip = null
+    const glued = !!this.grip || (this.env.kind !== 'mac' && this.doc.items.some(i => i.anchor && this.visible(i)))
+    this.steady.run(glued)
+    if (!glued) return
+    if ([...this.layers.values()].some(l => l.restless)) this.steady.stir()
+    this.minding ||= window.setTimeout(() => {
+      this.minding = 0
+      const things = new Set<Element>()
+      for (const l of this.layers.values()) {
+        if (!l.items.length) continue
+        if (l.el) things.add(l.el)
+        for (const i of l.items) { let t = i.anchor && thingOf(i.anchor, l.el); while (t && foreign(t)) t = above(t); if (t) things.add(t) }
+      }
+      this.steady.watch(things)
+    }, 60)
+  }
+
+  /** The layer each item on show is drawn on. */
+  private where = new Map<string, Layer>()
   /** Which scrolling area an item is drawn in. A page can be moved from one to another, so the reader may know better than the item. */
-  private homeOf(i: Item): LayerKey { return this.env.home?.(i) ?? i.layer }
-  private on(i: Item) { return this.layers.get(this.homeOf(i)) }
+  private homeOf(i: Item): LayerKey { return this.where.get(i.id)?.key ?? this.env.home?.(i) ?? i.layer }
+  private on(i: Item) { return this.where.get(i.id) ?? this.layers.get(this.env.home?.(i) ?? i.layer) }
+  /** Ink on a website goes by where its words are now. The box around them may have been built again, or be known by another path. */
+  private layerFor(i: Item): Layer | null {
+    const own = this.env.home?.(i), l = this.layer(own ?? i.layer), a = i.anchor
+    if (own || !a || this.env.kind !== 'web' || i.layer === 'page' || i.layer === 'screen') return l
+    const el = thingOf(a, l?.el ?? null)
+    if (!el) return l
+    for (let e: Element | null = el; l && e; e = above(e)) if (e === l.el) return l
+    const how = i.layer.slice(0, 2), r = rectOf(el), b = bounds(i), x = r.x - a.x + b.x
+    const home = homesOf(above(el)).find(h => { if (h.how !== how) return false; const v = viewOf(h.el); return how === 'on' || (x >= v.x - 4 && x + b.w <= v.x + v.w + 4) })
+    return home ? this.layer(`${home.how}:${pathTo(home.el)}`, home.el) : l ?? this.layer('page')
+  }
 
   private spread() {
     void loadPictures(this.doc.items).then(fresh => { if (fresh) this.refresh() })
-    const by = new Map<LayerKey, Item[]>()
-    for (const i of this.doc.items) { if (!this.visible(i)) continue; const k = this.homeOf(i), a = by.get(k); if (a) a.push(i); else by.set(k, [i]) }
-    for (const l of this.layers.values()) if (!by.has(l.key)) l.items = []
-    for (const [key, items] of by) { const l = this.layer(key); if (l) l.items = items }
+    const by = new Map<Layer, Item[]>()
+    this.where.clear()
+    for (const i of this.doc.items) {
+      const l = this.visible(i) && this.layerFor(i)
+      if (!l) continue
+      this.where.set(i.id, l)
+      const a = by.get(l); if (a) a.push(i); else by.set(l, [i])
+    }
+    for (const l of this.layers.values()) l.items = by.get(l) ?? []
     this.bars.look([...this.layers.values()], this.surface)
-    if (!this.following && [...this.layers.values()].some(l => l.restless)) this.following = requestAnimationFrame(this.follow)
+    this.mind()
   }
 
   private changed(step: { del: Item[]; add: Item[] }) {
@@ -581,7 +702,7 @@ export class Writer {
     const one = step.add.length === 1 && !step.del.length ? step.add[0] : null
     if (one && one.type !== 'cover' && this.visible(one) && one.z >= this.doc.topZ) {
       const l = this.on(one)
-      const moved = l?.measure()
+      const moved = l?.measure(one)
       // Highlighter over pale ink on a dark slide changes that ink, so then everything is painted again.
       if (l && !l.sync()) { if (moved || (isMarker(one) && this.sight.lit(one))) l.redraw(); else l.draw(one) }
     } else {
@@ -604,7 +725,10 @@ export class Writer {
   }
   private bars = new Bars()
   private scrolledNow = () => this.scrolled()
+  private rolled = 0
   private scrolled = (e?: Event) => {
+    this.rolled = performance.now()
+    if (this.grip) this.steady.wake()
     const box = e?.target instanceof Element ? e.target : null
     this.look(true, true)
     for (const l of this.layers.values()) {
@@ -669,7 +793,7 @@ export class Writer {
     for (const l of this.layers.values()) {
       const o = l.origin()
       for (const i of l.items) {
-        if (!isMarker(i) && !(night && isWriting(i))) continue
+        if ((!isMarker(i) && !(night && isWriting(i))) || !l.shows(i)) continue
         const b = l.box(i), x = b.x + o.x, y = b.y + o.y
         if (x < innerWidth && y < innerHeight && x + b.w > 0 && y + b.h > 0) seen.push([l, i, l.tf(i)])
       }
@@ -734,8 +858,10 @@ export class Writer {
     // What marks the words it lies on (`own`) goes with those, unless it touches the last thing made.
     const last = this.lastAnchor, now = performance.now(), near = own ? 0 : 90, was = last && this.layers.get(last.layer)
     if (last && was && now - last.t < 5000) {
-      const p = was.origin(), here: Rect = { ...win, x: win.x - p.x, y: win.y - p.y }
-      if (here.x < last.box.x + last.box.w + near && here.x + here.w > last.box.x - near &&
+      // The page may have moved on between two letters, so the second is placed as if it hadn't.
+      const q = was.origin(), at = last.a && locate(last.a, q, was.el), still = !last.a || (at && (!last.a.w || !at.w || Math.abs(at.w / last.a.w - 1) < 1e-3))
+      const p = at ? { x: q.x + at.x - last.a!.x, y: q.y + at.y - last.a!.y } : q, here: Rect = { ...win, x: win.x - p.x, y: win.y - p.y }
+      if (still && here.x < last.box.x + last.box.w + near && here.x + here.w > last.box.x - near &&
         here.y < last.box.y + last.box.h + near / 2 && here.y + here.h > last.box.y - near / 2 &&
         (was.how !== 'in' || share(viewOf(was.el!)) >= 0.6)) {
         last.t = now; last.box = union(last.box, here)
@@ -750,9 +876,9 @@ export class Writer {
       const own = this.env.homeAt?.(x, y)
       const { home, around } = this.env.homeAt ? { home: own ? { how: 'in' as const, el: own } : null, around: null } : this.env.kind === 'note' ? { home: null, around: null } : chooseHome(x, y, share)
       const to = (home && this.layer(`${home.how}:${pathTo(home.el)}`, home.el)) ?? this.layer('page')!, p = to.origin()
-      const a = makeAnchor(x, y, p, this.slide !== null, around)
+      const a = makeAnchor(x, y, p, this.slide !== null, around, to.how === 'in' ? to.el : null)
       if (a && !around) {
-        const el = thingOf(a), seen = el && windowOf(el, false, to.el)
+        const el = thingOf(a, to.el), seen = el && windowOf(el, false, to.el)
         if (seen && share(seen) >= 0.92) a.within = true
       }
       this.lastAnchor = { a, box: { ...win, x: win.x - p.x, y: win.y - p.y }, t: now, layer: to.key }
@@ -793,6 +919,20 @@ export class Writer {
     if (moves.length) { this.doc.amend(moves); this.spread() }
   }
 
+  /** Ink from before 2.4.1, or on an answer that was still being written, learns the lasting names and the words of what it is on. */
+  private relearn() {
+    if (this.env.kind !== 'web' || this.gesture) return
+    const seen = new Map<Anchor, Anchor | null>(), next: Item[] = []
+    for (const [id, l] of this.where) {
+      const i = this.doc.get(id), a = i?.anchor
+      if (!i || !a) continue
+      let more = seen.get(a)
+      if (more === undefined) seen.set(a, (more = relearn(a, l.how === 'in' ? l.el : null)))
+      if (more) next.push({ ...i, anchor: more })
+    }
+    this.doc.amend(next)
+  }
+
   /* ---------- pointer ---------- */
 
   private pressure(e: PointerEvent) {
@@ -818,6 +958,7 @@ export class Writer {
     this.fitted = null
     const tool: Tool = rubbing ? 'eraser' : this.prefs.tool
     if (tool !== 'select' && this.selection.size) { this.selection.clear(); this.emit() }
+    if (tool !== 'laser' && tool !== 'spot') this.takeHold(e)
     if (tool === 'eraser') {
       this.doc.begin(); this.gesture = { kind: 'erase' }
       this.eraseAt(e.clientX, e.clientY)
@@ -955,7 +1096,7 @@ export class Writer {
       const q = l.origin(), dx = q.x - o.x, dy = q.y - o.y
       for (const i of l.items) {
         const r = l.box(i)
-        if (i.type === 'cover' || !overlaps({ ...r, x: r.x + dx, y: r.y + dy }, b)) continue
+        if (i.type === 'cover' || !l.shows(i) || !overlaps({ ...r, x: r.x + dx, y: r.y + dy }, b)) continue
         const t = l.tf(i), k = bounds(i), line: XY[] = i.type === 'stroke' ? pairs(i.pts) : i.type === 'shape' ? between(i.kind, [i.a.x, i.a.y], [i.b.x, i.b.y], i.size)
           : [[0.15, 0.15], [0.85, 0.15], [0.5, 0.5], [0.15, 0.85], [0.85, 0.85]].map(([u, v]) => [k.x + k.w * u, k.y + k.h * v])
         const area = i.type === 'stroke' && !!i.area
@@ -978,6 +1119,7 @@ export class Writer {
 
   private up = (e: PointerEvent) => {
     const g = this.gesture
+    this.letGo()
     this.gesture = null
     this.bar.stepAside(null)
     if (!g) return
@@ -1279,7 +1421,7 @@ export class Writer {
   /** A window position in the item's own coordinates. */
   private local(item: Item, x: number, y: number): { x: number; y: number; s: number } | null {
     const l = this.on(item)
-    if (!l || !l.items.includes(item) || !l.reaches(x, y)) return null
+    if (!l || !l.items.includes(item) || !l.shows(item) || !l.reaches(x, y)) return null
     const o = l.origin(), t = l.tf(item)
     return { x: (x - o.x - t.dx) / t.s, y: (y - o.y - t.dy) / t.s, s: t.s }
   }
@@ -1350,6 +1492,7 @@ export class Writer {
     for (const l of this.layers.values()) {
       const q = l.origin(), sx = q.x - o.x, sy = q.y - o.y
       for (const it of l.items) {
+        if (!l.shows(it)) continue
         const t = l.tf(it), pts = samples(it)
         const inside = pts.filter(p => { const x = p.x * t.s + t.dx, y = p.y * t.s + t.dy; return l.reaches(q.x + x, q.y + y) && inPolygon(x + sx, y + sy, g.loop) }).length
         if (inside > pts.length * 0.6) this.selection.add(it.id)
@@ -1505,6 +1648,7 @@ export class Writer {
 
   private wheel = (e: WheelEvent) => {
     if (e.ctrlKey) return
+    this.grip = null
     // The surface covers the page, so movement meant for a scrolling box has to be handed on.
     const el = this.under(() => scrollerAt(e.clientX, e.clientY))
     if (!el) { if (this.under(() => this.env.wheel?.(e))) e.preventDefault(); return }
@@ -1520,6 +1664,7 @@ export class Writer {
     // Compared by name: in full screen this may come from the page inside a frame.
     const el = t as Partial<HTMLInputElement>, typing = el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName ?? '')
     if (typing && !(this.ui.root.contains(t as Node) && el.type === 'range')) return
+    if (/^(?:Page|Home|End|Arrow| )/.test(e.key)) this.grip = null
     if (this.shortcut(e)) { e.preventDefault(); e.stopImmediatePropagation() }
   }
 

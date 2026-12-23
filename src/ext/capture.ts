@@ -1,7 +1,8 @@
 import type { Placed } from '../export/compose'
 import type { Writer } from '../core/writer'
 import type { Rect } from '../core/types'
-import { viewOf } from '../core/anchor'
+import { inPieces, lookAgain, viewOf } from '../core/anchor'
+import { back } from '../core/layers'
 import { fileName } from '../platform/library'
 import { ask, type CaptureSpec } from './messages'
 
@@ -45,13 +46,37 @@ export async function savePage(w: Writer, format: CaptureSpec['format']): Promis
     document.head.append(smooth)
     const bars = calmBars()
     try {
-      const go = (y: number) => el.scrollTo({ left: 0, top: y, behavior: 'instant' })
-      go(0); await settle(120)
+      // A chat may hang from the bottom: its newest end is at zero, and everything older lies below that.
+      const zero = () => (box && back(box).up ? box.clientHeight - box.scrollHeight : 0)
+      const go = (y: number) => el.scrollTo({ left: 0, top: y + zero(), behavior: 'instant' })
       const viewH = box ? box.clientHeight : innerHeight
       const width = box ? box.clientWidth : root.clientWidth
+      // Where messages are loaded as they come near, they have their real height only once they have been seen. So look over all of it first.
+      const loads = inPieces(box)
+      if (loads) for (let y = el.scrollHeight, i = 0; y > 0 && i < MAX_SHOTS * 1.4; y -= viewH * 0.8, i++) { go(y); await settle(20) }
+      const found = new Map<string, Placed>()
+      /** Note where the ink is. What is on messages that aren't loaded just now is found when they are. */
+      const gather = () => {
+        if (loads) lookAgain(true)
+        w.relayout()
+        for (const l of w.layers.values()) {
+          const main = box ? l.how === 'in' && l.el === box : l.key === 'page'
+          if (box && !main) continue
+          const o = l.origin(), shift = main ? { x: 0, y: -zero() } : { x: o.x + scrollX, y: o.y + scrollY }
+          let clip: Rect | undefined
+          if (!main && l.how === 'in') { const r = viewOf(l.el!); clip = { ...r, x: r.x + scrollX, y: r.y + scrollY } }
+          for (const item of l.items) {
+            if (!l.shows(item)) continue
+            const t = l.tf(item)
+            found.set(item.id, { item, clip: t.clip ? { ...t.clip, x: t.clip.x + shift.x, y: t.clip.y + shift.y } : clip, tf: { s: t.s, dx: t.dx + shift.x, dy: t.dy + shift.y } })
+          }
+        }
+      }
+      go(0); await settle(120)
       for (let i = 0, y = 0; ; i++) {
         go(y); await settle(i ? 90 : 0)
-        const at = el.scrollTop, total = el.scrollHeight
+        if (loads) gather()
+        const at = el.scrollTop - zero(), total = el.scrollHeight
         const r = box?.getBoundingClientRect()
         const inset = { x: r ? r.left + box!.clientLeft : 0, y: r ? r.top + box!.clientTop : 0 }
         // The last strip can't scroll as far as asked, so take only its new part.
@@ -65,16 +90,8 @@ export async function savePage(w: Writer, format: CaptureSpec['format']): Promis
       }
       go(0); await settle(0)
       const height = cut ? MAX_SHOTS * viewH : el.scrollHeight
-      const placed: Placed[] = []
-      for (const l of w.layers.values()) {
-        const main = box ? l.key.startsWith('in:') && l.el === box : l.key === 'page'
-        if (box && !main) continue
-        const o = l.origin(), shift = main ? { x: 0, y: 0 } : { x: o.x + scrollX, y: o.y + scrollY }
-        let clip: Rect | undefined
-        if (!main && l.how === 'in') { const r = viewOf(l.el!); clip = { ...r, x: r.x + scrollX, y: r.y + scrollY } }
-        l.measure()
-        for (const item of l.items) { const t = l.tf(item); placed.push({ item, clip: t.clip ? { ...t.clip, x: t.clip.x + shift.x, y: t.clip.y + shift.y } : clip, tf: { s: t.s, dx: t.dx + shift.x, dy: t.dy + shift.y } }) }
-      }
+      if (!loads) gather()
+      const placed = [...found.values()]
       placed.sort((a, b) => a.item.z - b.item.z)
       const title = document.title || location.hostname
       await ask({ type: 'finish', job, spec: { format, title, url: location.href, file: fileName(title, format), width, height, dpr: devicePixelRatio, placed } })

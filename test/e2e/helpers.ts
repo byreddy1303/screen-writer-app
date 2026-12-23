@@ -10,7 +10,7 @@ export const OUT = resolve('test/output')
 
 export interface Rig { ctx: BrowserContext; sw: Worker; id: string; base: string; server: Server; close(): Promise<void> }
 
-export async function rig(opts: { files?: Record<string, Uint8Array>; routes?: (path: string) => { file?: string; go?: string } | undefined; dpr?: number; width?: number; height?: number; /** Another build of the extension, or a copy of it. */ ext?: string } = {}): Promise<Rig> {
+export async function rig(opts: { files?: Record<string, Uint8Array>; routes?: (path: string) => { file?: string; go?: string } | undefined; dpr?: number; /** Tell the page how sharp the screen is as well, as a Mac does. */ sharp?: boolean; width?: number; height?: number; /** Another build of the extension, or a copy of it. */ ext?: string } = {}): Promise<Rig> {
   await mkdir(OUT, { recursive: true })
   const server = createServer(async (req, res) => {
     let name = new URL(req.url!, 'http://x').pathname.slice(1)
@@ -24,9 +24,9 @@ export async function rig(opts: { files?: Record<string, Uint8Array>; routes?: (
     } catch { res.statusCode = 404; res.end('no') }
   })
   await new Promise<void>(r => server.listen(0, '127.0.0.1', r))
-  const ext = opts.ext ?? resolve('dist/chrome')
+  const ext = opts.ext ?? process.env.EXT ?? resolve('dist/chrome')
   const ctx = await chromium.launchPersistentContext(await mkdtemp(join(tmpdir(), 'sw-')), {
-    channel: 'chromium', headless: true, viewport: { width: opts.width ?? 1440, height: opts.height ?? 820 },
+    channel: 'chromium', headless: true, viewport: { width: opts.width ?? 1440, height: opts.height ?? 820 }, ...(opts.sharp && { deviceScaleFactor: opts.dpr ?? 1 }),
     acceptDownloads: true, args: [`--force-device-scale-factor=${opts.dpr ?? 1}`, `--disable-extensions-except=${ext}`, `--load-extension=${ext}`],
   })
   const sw = ctx.serviceWorkers()[0] ?? (await ctx.waitForEvent('serviceworker'))

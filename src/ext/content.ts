@@ -2,14 +2,15 @@ import { elementsAt, find, graphicAt, OURS, pathTo } from '../core/anchor'
 import { unpack } from '../core/dark'
 import { innerDoc, rectOf, reportOf, setReport } from '../core/frames'
 import { setFaces } from '../core/paint'
-import type { SavedInk } from '../core/types'
+import type { Item, SavedInk } from '../core/types'
 import { Writer, type Env } from '../core/writer'
 import { kv } from '../platform/kv'
-import { backup, dated, fileName, getMeta, inkKey, lessonId, loadInk, loadPrefs, pageId, saveInk, savePrefs, watchPrefs, type Meta } from '../platform/library'
+import { backup, dated, fileName, getMeta, goesOn, inkKey, lessonId, loadInk, loadPrefs, pageId, saveInk, savePrefs, watchPrefs, type Meta } from '../platform/library'
 import { copyView, savePage } from './capture'
 import type { FromFrame, ToFrame } from './frame'
 import { ask, type State, type ToPage } from './messages'
 import { Pager, type Slide } from './pager'
+import { copyReport } from './report'
 
 declare global { interface Window { __screenWriter?: Writer } }
 
@@ -55,6 +56,35 @@ function naming(): { title: string; within?: string } {
 }
 
 let id = place().id
+/** What was filed under this address when it was opened. */
+let before = new Set<string>()
+/**
+ * A new chat is given its own address only when its first answer is on the way,
+ * and what is on the page stays there. So does the ink on it, then. It takes a
+ * while to be certain, because another page may be slow to arrive.
+ */
+async function stays(w: Writer): Promise<boolean> {
+  const held = new Set(w.onWords().map(i => i.id)), ours = (l: readonly Item[]) => l.filter(i => held.has(i.id)).length
+  if (!held.size) return false
+  for (let to = place().id, since = performance.now(), seen = since; ; ) {
+    await new Promise(r => setTimeout(r, 80))
+    const now = performance.now(), at = place().id, on = ours(w.onWords())
+    if (at !== to) { if (at !== id && !goesOn(id, at)) return false; to = at; since = now }
+    if (on && on >= ours(w.doc.items) / 2) seen = now
+    else if (now - seen > 500) return false
+    if (now - since > 2500 && seen === now) return true
+  }
+}
+/** File the ink under the page's new address. At the old one its words will never be seen again, so only what was there before is left. */
+async function goAlong(w: Writer) {
+  const old = id, was = before, to = place().id
+  if (to === old) return
+  const on = new Set(w.onWords().map(i => i.id)), take = w.doc.items.filter(i => !was.has(i.id) || on.has(i.id)).map(i => i.id)
+  id = to; named = naming(); looks = 0; listen()
+  await loadSkip(); await w.carry(take)
+  const left = !w.doc.unsaved && (await loadInk(old))
+  if (left) await saveInk({ id: old, kind: 'web', title: left.title }, left.items.filter(i => was.has(i.id)))
+}
 /**
  * The name to file ink under. Remembered rather than read when saving, because
  * a player's list moves on to the next lesson before the lesson itself does.
@@ -82,7 +112,7 @@ const toFrame = (f: Element | undefined, m: ToFrame) => { (f as HTMLIFrameElemen
 
 const env: Env = {
   kind: 'web',
-  loadInk: () => loadInk(id),
+  async loadInk() { const ink = await loadInk(id); before = new Set(ink?.items.map(i => i.id)); return ink },
   saveInk: items => saveInk(meta(), items),
   watchInk(cb) { heard = cb; listen(); return () => stop() },
   loadPrefs, savePrefs, watchPrefs,
@@ -120,8 +150,14 @@ const env: Env = {
       default: return savePage(w, what as 'png' | 'pdf' | 'html')
     }
   },
-  menu: [{ id: 'home', label: 'Library' }, { id: 'notebook', label: 'New notebook' }, { id: 'pdf', label: 'Open a PDF' }],
-  run: what => void ask({ type: 'open', what: what as 'home' | 'notebook' | 'pdf' }).catch(fail),
+  menu: [
+    { id: 'home', label: 'Library' }, { id: 'notebook', label: 'New notebook' }, { id: 'pdf', label: 'Open a PDF' },
+    { id: 'report', label: 'Ink not staying put?', hint: 'Copies how this page is built, not its words', when: w => w.doc.size > 0 },
+  ],
+  run(what, w) {
+    if (what === 'report') void copyReport(w).then(m => w.toast(m), e => w.toast(e.message))
+    else void ask({ type: 'open', what: what as 'home' | 'notebook' | 'pdf' }).catch(fail)
+  },
   skip() {
     const w = window.__screenWriter!, n = w.slide
     if (!n) return
@@ -197,14 +233,20 @@ async function main() {
   const follow = async () => {
     if (busy || document.hidden) return
     if (framed && !frames().some(big)) framed = null
-    const at = place()
+    let at = place()
     if (at.id !== id) {
       busy = true
       try {
         // Save under the old address before switching to the new one.
-        void w.flush(); w.setPager(null); w.setSlide(null)
-        id = at.id; named = naming(); looks = 0; listen()
-        await loadSkip(); await w.reload()
+        void w.flush()
+        const same = goesOn(id, at.id) && (await stays(w))
+        at = place()
+        if (same) await goAlong(w)
+        else {
+          w.setPager(null); w.setSlide(null)
+          id = at.id; named = naming(); looks = 0; listen()
+          await loadSkip(); await w.reload()
+        }
       } finally { busy = false }
       setTimeout(askFrames, 1500)
     }

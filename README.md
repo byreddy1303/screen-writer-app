@@ -117,6 +117,12 @@ Open any page and press **⌥W**, or click the pen. Press it again to put the pe
 
 **To carry everything to Kalam:** in the extension's library press **Save a full copy**. In Kalam open Settings, press **Bring a copy in**, and choose that file. Nothing you already have is replaced.
 
+### On ChatGPT and other chats
+
+Ink belongs to the message it was written on. It moves with it while an answer is being written below, goes when the site unloads the message, and is back on the same words when you scroll up to it, after a reload too. While you write, the page holds still under the pen, even if an answer is still arriving. A new chat gets an address of its own only once its first answer is on the way, and the ink goes along to it. **PDF of the whole page** saves the whole chat, up to 60 screens of it, with your ink.
+
+If ink ever won't stay in place on some page, press **More**, then **Ink not staying put?** It copies how that page is built, without any of its words, so that it can be looked into.
+
 ### On a course site
 
 Where a page has its own slide viewer, with a page-number box and "/ 49" after it, Screen Writer notices and:
@@ -199,7 +205,7 @@ If line width doesn't change with pressure, the driver isn't sending pressure. T
 - If you forget Tijori's password and can't use Touch ID, nobody can open it. That is what makes it private.
 - A web page's PDF and HTML copies are pictures, so their text can't be selected.
 - Only the Mac app can read words in slides that are pictures, and only it puts typed notes into PDFs as real text. In Chrome they go in as pictures.
-- If a site rewrites the text you wrote on, that ink goes back to its original position on the page.
+- If a site rewrites the very words you wrote on, that ink waits out of sight until they are back. It is still saved.
 - Slides are told apart by a page-number box you can type in. A viewer without one is treated as a single page.
 - A picture that a page loads from another site is private to that site, so the pens can't tell whether it is dark. Highlighter on it goes by the page around it.
 

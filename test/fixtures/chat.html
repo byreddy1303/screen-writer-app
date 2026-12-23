@@ -1,0 +1,126 @@
+<!doctype html><html lang=en><meta charset=utf-8><title>Chat</title>
+<!--
+A chat that behaves the way ChatGPT's page does, for testing whether ink holds on. ?layout= picks one of the ways it has been built:
+  reverse  the newest: the list hangs from the bottom (column-reverse, scrollTop 0 is the newest end) and messages far from view are taken out of the page
+  shells   every message keeps an empty shell with its last height; its inside comes and goes; a new question is scrolled to the top, over room kept for the answer
+  plain    the oldest: everything stays in the page, which scrolls itself to the end as the answer grows
+-->
+<style>
+*{box-sizing:border-box}html,body{margin:0;height:100%}
+body{font:16px/28px system-ui,sans-serif;display:grid;grid-template:52px minmax(0,1fr)/220px minmax(0,1fr);height:100vh;background:#fff;color:#222}
+nav{grid-row:1/3;overflow-y:auto;background:#f6f7f9;border-right:1px solid #ddd}nav a{display:block;padding:8px 14px;height:44px;color:inherit}
+header{border-bottom:1px solid #ddd;padding:12px 20px;background:#fff}
+#scroll{overflow-y:auto;overflow-anchor:none;position:relative;min-height:0}
+.reverse #scroll{display:flex;flex-direction:column-reverse}
+.reverse #foot{position:sticky;bottom:0;z-index:2}.shells #foot,.plain #foot{position:sticky;bottom:0;z-index:2}
+#foot{flex:none;background:#fff;padding:8px 24px 16px}#box{border:1px solid #bbb;border-radius:22px;min-height:52px;padding:11px 18px;max-width:640px;margin:0 auto}
+#talk{flex:none;padding:24px 24px 0;width:100%}.turn{max-width:640px;margin:0 auto}
+.ask{display:flex;justify-content:flex-end;padding:12px 0}.ask>div{background:#f0f0f0;border-radius:18px;padding:8px 16px;max-width:70%}
+.answer{padding:6px 0 0}.answer p{margin:0 0 16px}.answer h3{margin:18px 0 8px;font-size:18px;line-height:28px}.answer ul{margin:0 0 16px;padding-left:24px}
+.answer pre{margin:0 0 16px;background:#eef1f6;border-radius:10px;padding:12px 16px;overflow-x:auto;font:13px/20px monospace}
+.tools{height:40px;padding:6px 0;color:#888;font-size:13px}
+i.mark{display:inline-block;width:12px;height:12px;vertical-align:-1px}
+</style>
+<body><nav id=side></nav><header>Chat</header><div id=scroll></div>
+<script>
+const ask = new URLSearchParams(location.search), layout = ask.get('layout') ?? 'reverse', total = +(ask.get('turns') ?? 14)
+document.body.className = layout
+for (let i = 0; i < 30; i++) side.insertAdjacentHTML('beforeend', `<a>Earlier chat ${i}</a>`)
+/* ---------- what is said ---------- */
+const uid = n => `7f3a${String(n).padStart(4, '0')}-1c2d-4e5f-8a9b-0c1d2e3f${String(4000 + n)}`
+const WORDS = 'the master latch follows its input while the clock is high and the slave copies it when the clock falls so the output changes once in every period no matter how long the input stays'.split(' ')
+const words = (seed, n) => Array.from({ length: n }, (_, i) => WORDS[(seed * 7 + i * 5 + (i >> 2)) % WORDS.length]).join(' ')
+// Green squares in the text, each its own shade, for the camera to follow.
+const mark = n => `<i class=mark data-mark=${n} style="background:rgb(0,${120 + n * 4},${n % 2 ? 40 : 90})"></i>`
+const answer = n => `<p>${words(n, 22)} ${mark(n)} and ${words(n + 1, 26)}.</p><h3>Part ${n}: what happens</h3><p>${words(n + 2, 34)}.</p><ul><li>${words(n + 3, 9)}</li><li>${words(n + 4, 12)}</li><li>${words(n + 5, 7)}</li></ul><pre>always @(posedge clk)\n  q${n} &lt;= d${n};</pre><p>${words(n + 6, 30)}.</p>`
+const turns = Array.from({ length: total }, (_, i) => ({ n: i + 1, key: uid(i + 1), q: `Question ${i + 1}: ${words(i, 8)}?`, html: answer(i + 1), tall: 0, el: null, in: null }))
+
+/* ---------- how it is put on the page ---------- */
+const make = html => { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstChild }
+const inside = t => layout === 'reverse'
+  ? make(`<div data-content-search-turn-key="msg-${t.key}"><div data-content-search-unit-key="${t.key}:0:user" class=ask><div data-user-message-bubble=true>${t.q}</div></div><div data-content-search-unit-key="${t.key}:1:assistant"><div data-markdown-text-style="assistant-message" class=answer>${t.html}</div>${t.busy ? '' : '<div class=tools>Copy · Good · Bad · Share</div>'}</div></div>`)
+  : make(`<section data-turn="assistant" data-testid="conversation-turn-${t.n * 2}" data-turn-id="${t.key}"><div class=ask data-message-author-role=user data-message-id="u-${t.key}"><div>${t.q}</div></div><div data-message-author-role=assistant data-message-id="${t.key}"><div class="answer markdown">${t.html}</div></div>${t.busy ? '' : '<div class=tools>Copy · Good · Bad · Share</div>'}</section>`)
+const outside = t => { const d = document.createElement('div'); d.className = 'turn'; d.setAttribute(layout === 'reverse' ? 'data-turn-key' : 'data-turn-id-container', t.key); return d }
+const talk = make('<div id=talk data-thread-find-target=conversation></div>'), list = make('<div id=list></div>'), foot = make('<div id=foot data-thread-scroll-footer=true><div id=box>Ask anything</div></div>')
+talk.append(list)
+if (layout === 'reverse') scroll_().append(foot, talk); else scroll_().append(talk, foot)
+function scroll_() { return document.getElementById('scroll') }
+const box = scroll_()
+const GUESS = 420, FAR = 500, gap = make('<div data-virtualized-turns-below=true></div>')
+let first = 0, last = turns.length - 1
+const tall = t => t.tall || GUESS
+const keep = t => { if (t.in?.isConnected) t.tall = t.el.getBoundingClientRect().height }
+/** Take out what is far from view and put back what is near, as the page itself does on every scroll and change. */
+function mount() {
+  if (layout === 'plain') { for (const t of turns) if (!t.el) { t.el = outside(t); t.el.append(t.in = inside(t)); list.append(t.el) } return }
+  const v = box.getBoundingClientRect()
+  if (layout === 'shells') {
+    for (const t of turns) {
+      if (!t.el) { t.el = outside(t); list.append(t.el); t.el.style.height = tall(t) + 'px' }
+      const r = t.el.getBoundingClientRect(), near = t.busy || t === turns.at(-1) || (r.bottom > v.top - FAR && r.top < v.bottom + FAR)
+      if (near && !t.in) { t.el.append(t.in = inside(t)); t.el.style.height = ''; t.el.dataset.isIntersecting = 'true' }
+      if (!near && t.in) { keep(t); t.in.remove(); t.in = null; t.el.style.setProperty('--last-known-height', t.tall + 'px'); t.el.style.height = t.tall + 'px'; t.el.dataset.isIntersecting = 'false' }
+    }
+    return
+  }
+  // From the bottom: scrollTop is 0 at the newest end and goes below zero. An answer being written stays in, however far away it is.
+  const down = -box.scrollTop; let y = 0, a = turns.length - 1, b = 0
+  for (let i = turns.length - 1; i >= 0; i--) { keep(turns[i]); const h = tall(turns[i]); if (y + h > down - FAR && y < down + box.clientHeight + FAR) { a = Math.min(a, i); b = Math.max(b, i) } y += h }
+  let above = 0, below = 0
+  turns.forEach((t, i) => {
+    const on = (i >= a && i <= b) || t.busy
+    if (!on) { if (i < a) above += tall(t); else below += tall(t) }
+    if (on && !t.el) { t.el = outside(t); t.el.append(t.in = inside(t)); const next = turns.slice(i + 1).find(x => x.el); list.insertBefore(t.el, next?.el ?? null) }
+    if (!on && t.el) { t.el.remove(); t.el = t.in = null }
+  })
+  list.style.marginTop = above + 'px'
+  // Room for those left out between here and the end.
+  const busy = turns.at(-1).busy && turns.length - 1 > b ? turns.at(-1).el : null
+  if (below) list.insertBefore(gap, busy); else gap.remove()
+  gap.style.height = below + 'px'
+}
+let asked = false
+box.addEventListener('scroll', () => { if (!asked) { asked = true; requestAnimationFrame(() => { asked = false; mount() }) } }, { passive: true })
+mount(); mount()
+if (layout !== 'reverse') box.scrollTop = 1e6
+mount()
+
+/* ---------- a new answer ---------- */
+const REPLY = n => [`<p>${words(n, 60)}.</p>`, `<h3>Why it works</h3>`, `<p>${words(n + 1, 70)}.</p>`, `<ul><li>${words(n + 2, 14)}</li><li>${words(n + 3, 18)}</li><li>${words(n + 4, 11)}</li></ul>`, `<pre>module dff(input d, clk,\n  output reg q);\nalways @(posedge clk)\n  q &lt;= d;\nendmodule</pre>`, `<p>${words(n + 5, 80)}.</p>`, `<p>${words(n + 6, 66)}.</p>`]
+/**
+ * Ask something and let the answer stream in. `by` is when the page writes: in a
+ * timer, in the frame itself, or after layout, where a page corrects itself last.
+ */
+window.send = async (q = 'What if the clock is slow?', { by = 'timer', pace = 24, pieces = 3, pin = layout === 'plain', smooth = false, parts = 7 } = {}) => {
+  const t = { n: turns.length + 1, key: 'request-' + turns.length, q, html: '', tall: 0, el: null, in: null, busy: true }
+  turns.push(t); mount()
+  if (layout !== 'reverse') {
+    // Room for the answer, so that the question can go to the top of the window.
+    if (layout === 'shells') { for (const x of turns) if (x.el) x.el.style.minHeight = ''; t.el.style.minHeight = box.clientHeight - foot.offsetHeight + 'px'; box.scrollTo({ top: t.el.offsetTop - 12, behavior: smooth ? 'smooth' : 'instant' }) }
+    if (pin) box.scrollTop = 1e6
+  }
+  const to = t.in.querySelector('.answer'), reply = REPLY(t.n).slice(0, parts).join(''), all = reply.match(/<[^>]+>|[^<\s]+\s*/g)
+  let at = 0
+  const write = () => { at = Math.min(all.length, at + pieces); to.innerHTML = all.slice(0, at).join(''); mount(); if (pin) box.scrollTop = 1e6 }
+  const last = new ResizeObserver(() => { if (by === 'late' && at < all.length) { at = Math.min(all.length, at + 1); to.innerHTML = all.slice(0, at).join('') } })
+  last.observe(to)
+  while (at < all.length) { if (by === 'frame') await new Promise(r => requestAnimationFrame(r)); else await new Promise(r => setTimeout(r, pace)); write() }
+  last.disconnect()
+  // Finished: the answer is set again for good, it gets its real name, and its buttons come in.
+  await new Promise(r => setTimeout(r, 60))
+  t.key = uid(turns.length); t.html = reply; t.busy = false
+  t.el.setAttribute(layout === 'reverse' ? 'data-turn-key' : 'data-turn-id-container', t.key)
+  t.in.remove(); t.el.append(t.in = inside(t)); mount(); if (pin) box.scrollTop = 1e6
+  return true
+}
+/** The page builds everything on show again from scratch, as it does after a lost connection. */
+window.again = () => { for (const t of turns) if (t.in) { t.in.remove(); t.el.append(t.in = inside(t)) } }
+/** Another chat is opened in the same page. */
+window.another = (from = 40) => {
+  for (const t of turns) { t.el?.remove(); t.el = t.in = null }
+  turns.splice(0, turns.length, ...Array.from({ length: total }, (_, i) => ({ n: from + i + 1, key: uid(from + i + 1), q: `Question ${from + i + 1}: ${words(from + i, 8)}?`, html: answer(from + i + 1), tall: 0, el: null, in: null })))
+  box.scrollTop = 0; mount(); mount()
+}
+/** What is typed makes the box at the foot taller, line by line. */
+window.typed = n => { foot.firstChild.innerHTML = Array.from({ length: n }, (_, i) => 'line ' + i).join('<br>') }
+</script>
