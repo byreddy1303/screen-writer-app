@@ -1,7 +1,23 @@
 {
  "format": 1,
- "rev": 29966916,
+ "rev": 29966919,
  "stories": {
+  "golconda": {
+   "h": "3d953a5f93d3",
+   "c": {
+    "file": "Charminar Hyderabad 1.jpg",
+    "w": 2174,
+    "h": 3071,
+    "x": 50,
+    "y": 45,
+    "say": "Charminar: four arches, four towers, and four roads."
+   },
+   "hook": "A shepherd’s hill whose name came to mean riches in a dozen languages, and the city its sultan laid out around four towers.",
+   "n": 22,
+   "r": 12,
+   "f": 0,
+   "k": 0
+  },
   "kalamkari": {
    "h": "39b06034702a",
    "c": {
