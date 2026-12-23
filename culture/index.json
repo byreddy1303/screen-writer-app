@@ -1,6 +1,6 @@
 {
  "format": 1,
- "rev": 29967549,
+ "rev": 29967569,
  "stories": {
   "amaravati": {
    "h": "9020f3a36466",
@@ -91,7 +91,7 @@
    "k": 0
   },
   "cheriyal": {
-   "h": "6543c014ab0c",
+   "h": "29b196ff17f3",
    "c": {
     "file": "Cheriyal painting - toddy tappers.jpg",
     "w": 1808,
@@ -101,8 +101,8 @@
     "say": "Part of an old scroll that tells the story of the toddy tappers."
    },
    "hook": "A film before there were films: a cloth unrolled scene by scene, with somebody singing.",
-   "n": 0,
-   "r": 1,
+   "n": 22,
+   "r": 8,
    "f": 2,
    "k": 0
   },
@@ -339,7 +339,7 @@
    "k": 0
   },
   "muggu": {
-   "h": "fd6a62b32ab9",
+   "h": "2622d44bf0b6",
    "c": {
     "file": "Sankranthi muggu guntur (6).jpg",
     "w": 2592,
@@ -349,8 +349,8 @@
     "say": "A street in Guntur at Sankranti."
    },
    "hook": "A line that never breaks, drawn every morning and gone by evening.",
-   "n": 0,
-   "r": 1,
+   "n": 20,
+   "r": 8,
    "f": 2,
    "k": 0
   },
@@ -371,7 +371,7 @@
    "k": 0
   },
   "nirmal": {
-   "h": "d9884bea5d36",
+   "h": "acffa9f3ca63",
    "c": {
     "file": "Nirmal Painting.jpg",
     "w": 2048,
@@ -381,8 +381,8 @@
     "say": "A Nirmal painting: figures in gold and bright colour on a black ground."
    },
    "hook": "Gold on black, and wooden fruit you would like to bite into.",
-   "n": 0,
-   "r": 1,
+   "n": 23,
+   "r": 7,
    "f": 2,
    "k": 0
   },
