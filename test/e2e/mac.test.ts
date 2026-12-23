@@ -20,7 +20,7 @@ const start = async () => {
   // KALAM_APP runs the same tests on a packaged copy instead of the working one.
   const packed = process.env.KALAM_APP
   app = await _electron.launch({ ...(packed && { executablePath: packed }), args: [...(packed ? [] : ['.']), `--user-data-dir=${home}`, ...(process.platform === 'linux' ? ['--no-sandbox'] : [])] })
-  page = await app.firstWindow(); page.on('console', m => { if (m.type() === 'error') said.push(m.text()) }); page.on('pageerror', e => said.push(e.message)); await page.waitForSelector('body.ready')
+  page = await app.firstWindow(); page.on('console', m => { if (m.type() === 'error') said.push(`${m.text()} ${m.location().url}`) }); page.on('pageerror', e => said.push(e.message)); await page.waitForSelector('body.ready')
   await app.evaluate(({ app: a }, dir) => a.setPath('downloads', dir), join(home, 'downloads'))
 }
 before(async () => { await mkdir(OUT, { recursive: true }); home = await mkdtemp(join(tmpdir(), 'kalam-')); await mkdir(join(home, 'downloads')); await start() })
@@ -93,7 +93,8 @@ test('typefaces that are on this computer can be used as well', async () => {
   const name = (await all.last().innerText()).trim(); await all.last().click(); await pause(300)
   assert.ok((await f.evaluate(() => getComputedStyle([...document.querySelectorAll('.tiptap span')].find(s => s.textContent === 'In another hand')!).fontFamily)).includes(name)); await pause(900)
 })
-test('nothing was turned away by the app’s own rules', () => { assert.deepEqual(said.filter(x => !/sneaked|script-src/.test(x)), []) })
+// A photograph that can't be fetched, because there is no line out, isn't one that was turned away.
+test('nothing was turned away by the app’s own rules', () => { assert.deepEqual(said.filter(x => !/sneaked|script-src|404 \(Not Found\) \S*\/__(pic|poster)\//.test(x)), []) })
 
 test('the overlay covers the display, floats above everything, and takes ink', async () => {
   const [w] = await Promise.all([app.waitForEvent('window'), page.getByRole('button', { name: 'Write on screen' }).click()]); over = w
