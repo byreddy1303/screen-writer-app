@@ -98,6 +98,7 @@ Today mill yarn comes from far away, and beside cotton there is mulberry silk an
 On the coast it was a working man’s cloth, bought in pairs that hadn’t been cut apart. In Hyderabad ladies of the Nizam’s court discovered it. For them it was woven from finer yarn, or in silk, with gold sprinkled over the dark squares, and worn over the hair. Later it became a whole sari with the pattern of a kerchief. [1] It is a rare case of fashion climbing upwards.
 
 @1 1900 | Those who made it
+![street]
 The weavers belonged to the Sali community, Hindus who had been weavers for generations. [1] It was a craft for a whole family, with many hands for winding, tying and dyeing before one pair of hands could weave. Their customers were mostly Muslims. In this cloth the two depended on each other for a hundred years.
 
 @3 2026 | Two months
@@ -153,6 +154,7 @@ A turban, a loincloth, a scarf. Fold it and it is a bundle for your lunch. A squ
 Look at the checked towel on the shoulder of an Andhra farmer today, red and white, from the mill. We can’t prove that it is the grandchild. It does the same work.
 
 @3 2026 | How to look at one
+![shown]
 Start at the corner. Where the thin white lines cross there is a small square, and it is often filled with fine checks. [1] Then look along one row of motifs and see how the edges blur: a little sideways and a little up and down, because both sets of threads carry the pattern. In single ikat they blur in one direction only.
 
 ? What makes a telia rumal so hard to weave?
@@ -189,4 +191,6 @@ Gajam Govardhana of Puttapaka revived the old process from the 1970s and trained
 
 ## pictures
 shore = Boats sailing on Chirala beach.jpg | 4000x4987 | 50 65 | The beach at Chirala, where the telia rumal began, on the heads of men who worked on boats like these.
+street = film:itWjFhb2gsA/2 | 480x360 | 50 45 | Stretching a warp in the lane. Everybody helps, and everybody wants to be in the picture.
+shown = film:itWjFhb2gsA/1 | 480x360 | 50 50 | Dana McCown’s drawing. If only the crosswise threads are patterned, the edges run sideways. If only the lengthwise ones are, they run up and down.
 castor = Red seed capsules of a castor bean plant in the Parc du Bois-de-Coulonge.jpg | 7488x4871 | 50 50 | The seed pods of the castor plant. The dyers burned them when they were empty. This one stands in a garden in Canada.

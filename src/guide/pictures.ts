@@ -9,21 +9,28 @@ import type { Pic } from './story'
  * a page that has been opened once can be read anywhere.
  */
 const SIZES = [250, 330, 500, 960, 1280, 1920, 3840]
+/**
+ * Where nobody has shared a photograph, a still from a film stands in, and leads
+ * to it. A story writes it film:ID/1, 2 or 3: a quarter, half or three quarters
+ * of the way through.
+ */
+export const isStill = (file: string) => file.startsWith('film:')
 /** Commons keeps pictures in a few sizes. This is the smallest that is sharp here. */
-export const picUrl = (file: string, css: number, w = 9999) => { const want = Math.min(css * Math.min(2, devicePixelRatio || 1), 3840), size = SIZES.find(s => s >= want * 0.92) ?? 3840; return `/__pic/${size >= w ? 0 : size}/${encodeURIComponent(file)}` }
+export const picUrl = (file: string, css: number, w = 9999) => { if (isStill(file)) return `/__poster/${file.slice(5)}`; const want = Math.min(css * Math.min(2, devicePixelRatio || 1), 3840), size = SIZES.find(s => s >= want * 0.92) ?? 3840; return `/__pic/${size >= w ? 0 : size}/${encodeURIComponent(file)}` }
 export const posterUrl = (id: string) => `/__poster/${id}`
 
 export interface Credit { by: string; lic: string; url?: string; when?: string }
 const credits = new Map<string, Credit | null>(), waiting = new Map<string, Set<HTMLElement>>()
-export const pageOf = (file: string) => `https://commons.wikimedia.org/wiki/File:${encodeURIComponent(file.replaceAll(' ', '_'))}`
+export const pageOf = (file: string) => (isStill(file) ? `https://www.youtube.com/watch?v=${file.slice(5, 16)}` : `https://commons.wikimedia.org/wiki/File:${encodeURIComponent(file.replaceAll(' ', '_'))}`)
 const say = (c?: Credit | null) => (c ? [c.by && `Photo: ${c.by}`, c.lic].filter(Boolean).join(', ') : 'Wikimedia Commons')
 /** Who took each picture, and on what terms it is shared. */
 export async function learnCredits(files: string[]) {
-  const want = [...new Set(files)].filter(f => !credits.get(f)); if (!want.length) return
+  const want = [...new Set(files)].filter(f => !isStill(f) && !credits.get(f)); if (!want.length) return
   const got = await native.credits(want).catch(() => ({} as Record<string, Credit>))
   for (const f of want) if (got[f]) { credits.set(f, got[f]); for (const el of waiting.get(f) ?? []) el.textContent = say(got[f]); waiting.delete(f) }
 }
 export function creditLine(p: Pic): HTMLElement {
+  if (isStill(p.file)) return h('a', { class: 'credit', href: pageOf(p.file), target: '_blank', rel: 'noopener', title: 'Watch it on YouTube' }, p.by ? `Still from “${p.by.title}”, ${p.by.by}` : 'Still from a film on YouTube')
   const el = h('a', { class: 'credit', href: pageOf(p.file), target: '_blank', rel: 'noopener', title: 'See it at Wikimedia Commons' }, say(credits.get(p.file)))
   if (!credits.get(p.file)) waiting.set(p.file, (waiting.get(p.file) ?? new Set()).add(el))
   return el

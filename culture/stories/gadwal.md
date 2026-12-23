@@ -95,7 +95,7 @@ Summers here go above forty degrees, and they are getting hotter. In the end it 
 > The Gadwal is really a duet.
 
 @1 1850 | Left and right
-![loom]
+![loom, weaver]
 Three shuttles are too many for one pair of hands. A second person sits at the loom and works the border, and the two have to keep exactly the same time. Usually they are from one family.
 
 The company from before says that almost all of this weaving is done by women. [1] In most reports about Gadwal you read of “the weaver and his helper”. It is worth asking each time who the helper is.
@@ -188,7 +188,7 @@ Today more and more are woven entirely in silk, because that is quicker and need
 7 | Gadwal saree, Vikaspedia | https://en.vikaspedia.in/viewcontent/social-welfare/entrepreneurship/indian-handloom/gadwal-saree?lgn=en
 
 ## watch
-!clip rICbUF80GVk | 0:00 | end | Kaarigari: Gadwal | Aditya Birla Group | A short, beautifully filmed piece about bringing back the cotton body and the three shuttles. It was made by a company that sells the saris.
+!clip rICbUF80GVk | 0:00 | end | Kaarigari, Episode 4: The Art of Gadwal Weaving | Aditya Birla Group | A short, beautifully filmed piece about bringing back the cotton body and the three shuttles. It was made by a company that sells the saris.
 !clip zePLbhaSRkw | 0:00 | 18:51 | The art of weaving Gadwal sarees | Vedika, with Ramani | A long visit to the weavers of the town.
 0:34 | The loom.
 4:02 | A weaver explains.
@@ -199,5 +199,6 @@ Today more and more are woven entirely in silk, because that is quicker and need
 ## pictures
 sari = గద్వాల చీర.jpg | 438x701 | 50 45 | A Gadwal sari, with its broad silk border.
 fort = Gadwal Fort.JPG | 1632x1224 | 45 45 | The earth walls of Somanadri’s fort at Gadwal.
-loom = మగ్గం పై నేత 0200126 145555-01.jpg | 1793x2712 | 50 45 | A silk loom, here in Dharmavaram. In Gadwal a second pair of hands would be at the far side.
+loom = film:zePLbhaSRkw/2 | 1280x720 | 45 50 | Two at one loom in Gadwal. The coloured bobbins beside them are for the figures in the border.
+weaver = film:rICbUF80GVk/2 | 1280x720 | 45 50 | A weaver at her loom in Gadwal.
 jacquard = Jacquard loom in Varanasi.jpg | 686x1024 | 60 30 | Punched cards hanging over a loom, here in Varanasi. Each card is one row of the pattern.

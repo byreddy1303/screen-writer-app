@@ -45,12 +45,14 @@ async function picture(key: string, urls: string[], hosts: RegExp): Promise<Uint
 }
 const WIDTHS = new Set([0, 250, 330, 500, 960, 1280, 1920, 3840]), WIKI = /(^|\.)wikimedia\.org$/
 const fromCommons = (width: number, file: string) => picture(`${width}/${file}`, [`https://commons.wikimedia.org/wiki/Special:FilePath/${encodeURIComponent(file)}${width ? `?width=${width}` : ''}`], WIKI)
-/** Answers the pages' requests for /__pic/<width>/<file> and /__poster/<film>. Null if it is something else. */
+/** A film's own picture, or one of the three stills that YouTube takes along its length. */
+const fromFilm = (id: string, n = '') => picture(`film/${id}${n && `/${n}`}`, (n ? [`maxres${n}`, `hq${n}`] : ['maxresdefault', 'hqdefault']).map(x => `https://i.ytimg.com/vi/${id}/${x}.jpg`), /(^|\.)ytimg\.com$/)
+/** Answers the pages' requests for /__pic/<width>/<file> and /__poster/<film>/<still>. Null if it is something else. */
 export async function hang(path: string): Promise<Response | null> {
-  const pic = path.match(/^\/__pic\/(\d+)\/([^/]+)$/), still = path.match(/^\/__poster\/([\w-]{11})$/)
+  const pic = path.match(/^\/__pic\/(\d+)\/([^/]+)$/), still = path.match(/^\/__poster\/([\w-]{11})(?:\/([123]))?$/)
   if (!pic && !still) return null
   let b: Uint8Array | null = null
-  if (pic) { const file = decodeURIComponent(pic[2]); if (WIDTHS.has(+pic[1]) && file.length < 300 && !/[/\\<>|#]/.test(file)) b = await fromCommons(+pic[1], file) } else b = await picture(`film/${still![1]}`, ['maxresdefault', 'hqdefault'].map(n => `https://i.ytimg.com/vi/${still![1]}/${n}.jpg`), /(^|\.)ytimg\.com$/)
+  if (pic) { const file = decodeURIComponent(pic[2]); if (WIDTHS.has(+pic[1]) && file.length < 300 && !/[/\\<>|#]/.test(file)) b = await fromCommons(+pic[1], file) } else b = await fromFilm(still![1], still![2])
   return b ? new Response(b as BodyInit, { headers: { 'content-type': kind(b)!, 'cache-control': 'max-age=31536000' } }) : new Response('Not here', { status: 404 })
 }
 
@@ -73,8 +75,9 @@ export async function credits(files: string[]): Promise<Record<string, Credit>> 
 }
 /** Bring in every picture that isn't here yet. Answers with how many could not be fetched. */
 export async function allPictures(files: [string, number][], tell: (left: number) => void): Promise<number> {
-  const want = files.filter(([f, w]) => !existsSync(join(dir(), nameOf(`${w}/${f}`)))); let left = want.length, lost = 0; tell(left)
-  await Promise.all(want.map(async ([f, w]) => { if (!(await fromCommons(w, f))) lost++; tell(--left) })); return lost
+  const film = (f: string) => (f.startsWith('film:') ? f.slice(5) : null)
+  const want = files.filter(([f, w]) => !existsSync(join(dir(), nameOf(film(f) ? `film/${film(f)}` : `${w}/${f}`)))); let left = want.length, lost = 0; tell(left)
+  await Promise.all(want.map(async ([f, w]) => { if (!(await (film(f) ? fromFilm(...(film(f)!.split('/') as [string, string?])) : fromCommons(w, f)))) lost++; tell(--left) })); return lost
 }
 
 /* ---------- stories written since the app was built ---------- */

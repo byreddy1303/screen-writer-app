@@ -9,7 +9,7 @@
 export type Age = 1 | 2 | 3
 export const LENSES = ['story', 'making', 'land', 'people', 'power', 'price', 'meaning'] as const
 export type Lens = (typeof LENSES)[number]
-export interface Pic { key: string; file: string; w: number; h: number; /** The part to keep in sight, in per cent. */ x: number; y: number; say: string }
+export interface Pic { key: string; file: string; w: number; h: number; /** The part to keep in sight, in per cent. */ x: number; y: number; say: string; /** The film that a still comes from. */ by?: { title: string; by: string } }
 export interface Quiz { ask: string; options: { label: string; ok: boolean; why?: string }[]; after: string }
 export interface Step { title: string; pic?: string; text: string; why?: string }
 export interface Moment { at: number; say: string }
@@ -103,6 +103,8 @@ export function parse(id: string, raw: string): Story {
   }
   flush()
   if (eras.filter(Boolean).length === 3) s.eras = eras as Story['eras']
+  const films = clipsOf(s)
+  for (const p of Object.values(s.pics)) if (p.file.startsWith('film:')) { const c = films.find(f => f.id === p.file.slice(5, 16)); if (c) p.by = { title: c.title, by: c.by } }
   return s
 }
 
@@ -127,9 +129,10 @@ export function faults(s: Story): string[] {
   }
   const pic = (k: string, where: string) => { if (!s.pics[k]) bad(`picture "${k}" in ${where} is not listed`) }
   const ask = (q: Quiz, where: string) => { if (q.options.length < 3) bad(`the question in ${where} has too few answers`); if (q.options.filter(o => o.ok).length !== 1) bad(`the question in ${where} needs one right answer`); if (!q.after) bad(`the question in ${where} is not explained`); if (q.options.some(o => !o.ok && !o.why)) bad(`a wrong answer in ${where} doesn’t say why`) }
+  for (const p of Object.values(s.pics)) if (p.file.startsWith('film:') && (!/^film:[\w-]{11}(\/[123])?$/.test(p.file) || !p.by)) bad(`the still "${p.key}" is not from a film shown here`)
   if (!s.title) bad('it has no title'); if (!s.order.length) bad('it has no pictures'); if (s.cover) pic(s.cover, 'the cover'); else bad('it has no cover')
   if (s.open) ask(s.open, 'the opening')
-  for (const c of clipsOf(s)) { if (!/^[\w-]{11}$/.test(c.id)) bad(`"${c.id}" is not a YouTube film`); if (c.to && c.to <= c.from) bad(`the film "${c.title}" ends before it begins`); if (!c.title || !c.by) bad(`a film has no name or maker`); for (const l of c.look) if (l.at < c.from || l.at > c.to) bad(`${clock(l.at)} is outside the film "${c.title}"`) }
+  for (const c of clipsOf(s)) { if (!/^[\w-]{11}$/.test(c.id)) bad(`"${c.id}" is not a YouTube film`); if (c.to && c.to <= c.from) bad(`the film "${c.title}" ends before it begins`); if (!c.title || !c.by) bad(`a film has no name or maker`); for (const l of c.look) if (l.at < c.from || (c.to && l.at > c.to)) bad(`${clock(l.at)} is outside the film "${c.title}"`) }
   if (s.threads.length) {
     if (!s.eras) bad('its three ages are not named'); if (!s.hook) bad('it has no opening line'); if (!s.sources.length) bad('it has no sources'); if (s.retell.length < 4) bad('it has too little to tell back')
     for (const t of s.threads) {

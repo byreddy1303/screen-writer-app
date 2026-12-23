@@ -59,6 +59,7 @@ In the best pieces you can’t tell front from back. [3] That is the test.
 Two people sit side by side at the loom, each responsible for one half of the width. A simple sari with small dots takes a week or ten days. One that is covered with flowers takes two months, at ten hours a day. [1] A machine will print you something similar while you drink your tea.
 
 @3 2026 | How to recognise it
+![flowers]
 Feel the back with your fingertips. In jamdani it is smooth. If there are short cut ends standing up like stubble, then a machine or a jacquard has run the thread across and somebody has trimmed it. That may be a nice sari too. It isn’t this one.
 
 ? What does a jamdani thread do at the edge of a flower?
@@ -188,11 +189,11 @@ About forty in a hundred weavers are women, and many began as girls.
 9 | Uppada, Wikipedia | https://en.wikipedia.org/wiki/Uppada
 
 ## watch
-!clip UJ9Gcyr0eTg | 0:00 | end | Uppada jamdani | A film from the village | Watch how each flower gets a bobbin of its own.
-!clip P76_0JvlacQ | 0:00 | end | How jamdani is woven | Filmed in Bangladesh | The same technique in the place where it was born.
+!clip UJ9Gcyr0eTg | 0:00 | end | Uppada Handloom Jamdani Saree | Pochampallysarees | A seller turns a finished sari over, front and back. Look at how the flowers end.
 
 ## pictures
 hands = Traditional Jamdani Weaving.jpg | 3000x2000 | 45 50 | Weaving a flower, thread by thread. These hands are in Bangladesh. Those in Uppada do exactly the same.
 pair = Weaving on the jamdani loom.jpg | 1286x1035 | 50 45 | Two at one loom, in Bangladesh. Each does half of the width.
+flowers = film:UJ9Gcyr0eTg/2 | 480x360 | 50 40 | An Uppada sari in a seller’s film. Every colour was put in by hand, thread by thread.
 boats = Uppada fishing village 01.jpg | 3872x2592 | 50 50 | Uppada. The weavers live a few lanes behind the boats.
 shore = Uppada fishing village 03.jpg | 3872x2592 | 50 50 | The shore at Uppada, which moves a little further inland every year.

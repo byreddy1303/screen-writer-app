@@ -214,7 +214,8 @@ Ponduru khadi got its geographical indication in January 2026.
 7 | Ponduru khadi making: products, D’Source, NID Bengaluru | https://dsource.in/resource/ponduru-khadi-making-andhra-pradesh/products
 
 ## watch
-!clip zYt7orREllM | 0:00 | end | Ponduru khadi | A film about the cloth and its geographical indication | Watch for the comb made from a jaw, and for the left hand at the wheel.
+!clip 2RqiwzyqMdQ | 0:00 | end | Ponduru Khadi Making, Part 1 | Dsource, IIT Bombay | From the raw cotton to the warp stretched out in the lane. English subtitles. Watch the left hand at the wheel.
+!clip 4Vs4qEk678I | 0:00 | end | Ponduru Khadi Making, Part 2 | Dsource, IIT Bombay | At the loom, and the finished cloth.
 
 ## pictures
 pick = Woman picking cotton in Raichur, Karnataka.jpg | 4940x3293 | 45 45 | Everything begins here. Picking cotton by hand, in Raichur, Karnataka.
@@ -227,4 +228,6 @@ warp = Khadi Weaving at Ponduru 08.JPG | 423x592 | 50 55 | Hand-spun threads, wo
 weaver = Khadi Weaving at Ponduru 06.JPG | 480x640 | 50 45 | A weaver in Ponduru, behind what ten women have spun.
 lamp = Khadi Weaving at Ponduru 07.JPG | 640x480 | 50 55 | A border grows by lamplight. On the left lies the shuttle.
 dhoti = Khadi Weaving at Ponduru 09.JPG | 640x480 | 50 55 | A dhoti with a temple border, at the society’s shop in Ponduru.
+wheel = film:2RqiwzyqMdQ/2 | 1280x720 | 45 45 | Winding thread onto bobbins in Ponduru. The wheel turns under the right hand.
+lane = film:2RqiwzyqMdQ/3 | 1280x720 | 45 45 | A warp is stretched across the lane and stiffened with starch and oil.
 gandhi = Gandhi spinning.jpg | 3104x2312 | 45 40 | Gandhi at his own wheel. He spun every day.

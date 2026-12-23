@@ -1,6 +1,6 @@
 {
  "format": 1,
- "rev": 29966970,
+ "rev": 29966976,
  "stories": {
   "amaravati": {
    "h": "66e3fc3e16b9",
@@ -18,8 +18,152 @@
    "f": 0,
    "k": 0
   },
+  "annamayya": {
+   "h": "34b16d51f2b8",
+   "c": {
+    "file": "Statue of Annamayya in Telugu Museum.jpg",
+    "w": 6000,
+    "h": 4000,
+    "x": 50,
+    "y": 35,
+    "say": "Annamayya, at the Telugu Museum."
+   },
+   "hook": "Thirty-two thousand songs to one god, and a locked room full of copper.",
+   "n": 0,
+   "r": 1,
+   "f": 0,
+   "k": 0
+  },
+  "avakaya": {
+   "h": "7b99dfcc6e88",
+   "c": {
+    "file": "Aavakaya.JPG",
+    "w": 3656,
+    "h": 2592,
+    "x": 50,
+    "y": 50,
+    "say": "Avakaya."
+   },
+   "hook": "Raw mango, mustard, chilli and oil, and then you wait.",
+   "n": 0,
+   "r": 1,
+   "f": 3,
+   "k": 0
+  },
+  "bathukamma": {
+   "h": "d2f6537d9c26",
+   "c": {
+    "file": "The circle of life.jpg",
+    "w": 5346,
+    "h": 3488,
+    "x": 50,
+    "y": 55,
+    "say": "Women circle the Bathukammas, singing and clapping."
+   },
+   "hook": "Women pile up wild flowers, sing round them, and give them to the lake.",
+   "n": 0,
+   "r": 1,
+   "f": 3,
+   "k": 0
+  },
+  "burrakatha": {
+   "h": "d2dbbffab703",
+   "c": {
+    "file": "Burrakatha Artists from Hyderabad 03.jpg",
+    "w": 8256,
+    "h": 5504,
+    "x": 50,
+    "y": 45,
+    "say": "A Burrakatha troupe in Hyderabad."
+   },
+   "hook": "Three people, one string, two clay drums, and a government that was afraid of them.",
+   "n": 0,
+   "r": 1,
+   "f": 1,
+   "k": 0
+  },
+  "cheriyal": {
+   "h": "6543c014ab0c",
+   "c": {
+    "file": "Cheriyal painting - toddy tappers.jpg",
+    "w": 1808,
+    "h": 3264,
+    "x": 50,
+    "y": 40,
+    "say": "Part of an old scroll that tells the story of the toddy tappers."
+   },
+   "hook": "A film before there were films: a cloth unrolled scene by scene, with somebody singing.",
+   "n": 0,
+   "r": 1,
+   "f": 2,
+   "k": 0
+  },
+  "dappu": {
+   "h": "8a9670ff00c7",
+   "c": {
+    "file": "Dappu Artists from Hyderabad 08.jpg",
+    "w": 8256,
+    "h": 5504,
+    "x": 50,
+    "y": 50,
+    "say": "Dappu players in Hyderabad."
+   },
+   "hook": "A goatskin on a ring of wood. It called the village to everything, and wasn’t allowed in.",
+   "n": 0,
+   "r": 1,
+   "f": 1,
+   "k": 0
+  },
+  "dokra": {
+   "h": "f5c373070bf9",
+   "c": {
+    "file": "film:Gx5HnePf2mk/3",
+    "w": 1280,
+    "h": 720,
+    "x": 50,
+    "y": 50,
+    "say": "Three brass lamps from Adilabad. A peacock looks after the oil."
+   },
+   "hook": "A lamp that was first made of wax, and then lost.",
+   "n": 0,
+   "r": 1,
+   "f": 2,
+   "k": 0
+  },
+  "etikoppaka": {
+   "h": "6fbd6d5533c1",
+   "c": {
+    "file": "Etikoppaka Toys at an Exhibition in Visakhapatnam.JPG",
+    "w": 4000,
+    "h": 3000,
+    "x": 50,
+    "y": 50,
+    "say": "Etikoppaka toys at an exhibition in Visakhapatnam."
+   },
+   "hook": "Wood that spins, and lac that melts onto it by friction alone.",
+   "n": 0,
+   "r": 1,
+   "f": 2,
+   "k": 0
+  },
+  "filigree": {
+   "h": "a1353b4169be",
+   "c": {
+    "file": "film:sZaN6p6-tNg/1",
+    "w": 1280,
+    "h": 720,
+    "x": 65,
+    "y": 50,
+    "say": "A box in silver filigree, beside the mallet and the wire."
+   },
+   "hook": "Lace made of silver wire.",
+   "n": 0,
+   "r": 1,
+   "f": 3,
+   "k": 0
+  },
   "gadwal": {
-   "h": "f4f44dc0bc80",
+   "h": "3087141787e2",
    "c": {
     "file": "గద్వాల చీర.jpg",
     "w": 438,
@@ -50,6 +194,38 @@
    "f": 0,
    "k": 0
   },
+  "gollabhama": {
+   "h": "f518fab0dcfb",
+   "c": {
+    "file": "film:0_gaOdyTyiQ/1",
+    "w": 1280,
+    "h": 720,
+    "x": 50,
+    "y": 50,
+    "say": "The milkmaid on three saris from Siddipet."
+   },
+   "hook": "A milkmaid with a pot on her head, woven in thread by thread.",
+   "n": 0,
+   "r": 1,
+   "f": 2,
+   "k": 0
+  },
+  "gussadi": {
+   "h": "dec9801b85f5",
+   "c": {
+    "file": "Deity performer.jpg",
+    "w": 7722,
+    "h": 5792,
+    "x": 50,
+    "y": 40,
+    "say": "A Gussadi dancer."
+   },
+   "hook": "Peacock feathers, ash, and a god who walks from village to village.",
+   "n": 0,
+   "r": 1,
+   "f": 2,
+   "k": 0
+  },
   "kalamkari": {
    "h": "39b06034702a",
    "c": {
@@ -66,6 +242,54 @@
    "f": 3,
    "k": 16
   },
+  "kavitrayam": {
+   "h": "c0a7cd7a61c9",
+   "c": {
+    "file": "Ganesa writing the Mahabharat.jpeg",
+    "w": 1600,
+    "h": 1104,
+    "x": 50,
+    "y": 45,
+    "say": "Ganesa writes down the Mahabharata while Vyasa dictates."
+   },
+   "hook": "One poem, three poets, about two hundred years.",
+   "n": 0,
+   "r": 1,
+   "f": 0,
+   "k": 0
+  },
+  "kondapalli": {
+   "h": "a626757ebfc8",
+   "c": {
+    "file": "Kondapalli Toys (3404488827).jpg",
+    "w": 2960,
+    "h": 1851,
+    "x": 50,
+    "y": 50,
+    "say": "Kondapalli toys."
+   },
+   "hook": "A whole village that weighs less than your phone.",
+   "n": 0,
+   "r": 1,
+   "f": 2,
+   "k": 0
+  },
+  "kuchipudi": {
+   "h": "24213931ee4e",
+   "c": {
+    "file": "Kuchippudi dance of India by Shagil Kannur 4.jpg",
+    "w": 5162,
+    "h": 3441,
+    "x": 50,
+    "y": 40,
+    "say": "A Kuchipudi dancer."
+   },
+   "hook": "She speaks, she sings, she acts, and then she dances on the rim of a brass plate.",
+   "n": 0,
+   "r": 1,
+   "f": 2,
+   "k": 0
+  },
   "lepakshi": {
    "h": "89e3726bb0b3",
    "c": {
@@ -80,6 +304,134 @@
    "n": 23,
    "r": 11,
    "f": 0,
+   "k": 0
+  },
+  "mangalagiri": {
+   "h": "8c280e3d0adb",
+   "c": {
+    "file": "film:1bfhnKjxSm8/2",
+    "w": 1280,
+    "h": 720,
+    "x": 65,
+    "y": 45,
+    "say": "A weaver of Mangalagiri at her loom."
+   },
+   "hook": "Plain cotton, a line of gold, and a tower that everyone can see from the loom.",
+   "n": 0,
+   "r": 1,
+   "f": 3,
+   "k": 0
+  },
+  "muggu": {
+   "h": "fd6a62b32ab9",
+   "c": {
+    "file": "Sankranthi muggu guntur (6).jpg",
+    "w": 2592,
+    "h": 1456,
+    "x": 50,
+    "y": 50,
+    "say": "A street in Guntur at Sankranti."
+   },
+   "hook": "A line that never breaks, drawn every morning and gone by evening.",
+   "n": 0,
+   "r": 1,
+   "f": 2,
+   "k": 0
+  },
+  "narayanpet": {
+   "h": "b8612288cfa8",
+   "c": {
+    "file": "film:ehNvOFnzUeQ/2",
+    "w": 1280,
+    "h": 720,
+    "x": 50,
+    "y": 55,
+    "say": "Narayanpet saris, spread out by the people who sell them."
+   },
+   "hook": "Checks, a temple border, and eight saris on one warp.",
+   "n": 0,
+   "r": 1,
+   "f": 2,
+   "k": 0
+  },
+  "nirmal": {
+   "h": "d9884bea5d36",
+   "c": {
+    "file": "Nirmal Painting.jpg",
+    "w": 2048,
+    "h": 1536,
+    "x": 50,
+    "y": 50,
+    "say": "A Nirmal painting: figures in gold and bright colour on a black ground."
+   },
+   "hook": "Gold on black, and wooden fruit you would like to bite into.",
+   "n": 0,
+   "r": 1,
+   "f": 2,
+   "k": 0
+  },
+  "oggu": {
+   "h": "9f35eda53f23",
+   "c": {
+    "file": "Oggu Katha - Folk Dance Of Telangana - Wikiconference India 2023 - Hyderabad 2023-04-28 8123.jpg",
+    "w": 8256,
+    "h": 5504,
+    "x": 50,
+    "y": 45,
+    "say": "Oggu dancers in Hyderabad, 2023."
+   },
+   "hook": "Shepherds who sing their god’s wedding, with a drum called oggu.",
+   "n": 0,
+   "r": 1,
+   "f": 2,
+   "k": 0
+  },
+  "pachadi": {
+   "h": "1c870f75cd19",
+   "c": {
+    "file": "UgadiPachadi.JPG",
+    "w": 3072,
+    "h": 2048,
+    "x": 50,
+    "y": 50,
+    "say": "Ugadi pachadi."
+   },
+   "hook": "Six tastes in one spoon, for the year that is about to happen.",
+   "n": 0,
+   "r": 1,
+   "f": 0,
+   "k": 0
+  },
+  "pedana": {
+   "h": "5fe81b1a1176",
+   "c": {
+    "file": "film:94v2REUv6vY/2",
+    "w": 1280,
+    "h": 720,
+    "x": 50,
+    "y": 55,
+    "say": "Shaking out a printed cloth before it dries on the grass. Pedana."
+   },
+   "hook": "The same dyes as the pen, but with a hundred carved blocks.",
+   "n": 0,
+   "r": 1,
+   "f": 3,
+   "k": 26
+  },
+  "pembarthi": {
+   "h": "3baf17e11ca2",
+   "c": {
+    "file": "film:p_4cHz7q69c/1",
+    "w": 1280,
+    "h": 720,
+    "x": 50,
+    "y": 50,
+    "say": "A craftsman of Pembarthi with two of his pieces. The raised hand is an emblem carried at Muharram."
+   },
+   "hook": "Gods beaten out of a sheet of metal, from behind.",
+   "n": 0,
+   "r": 1,
+   "f": 2,
    "k": 0
   },
   "perini": {
@@ -115,7 +467,7 @@
    "k": 19
   },
   "ponduru": {
-   "h": "e1694785723f",
+   "h": "f6a6b0ff9390",
    "c": {
     "file": "Woman picking cotton in Raichur, Karnataka.jpg",
     "w": 4940,
@@ -127,7 +479,55 @@
    "hook": "Cotton cleaned with the jaw of a fish, and spun by women so finely that Gandhi sent his son to see how it was done.",
    "n": 23,
    "r": 10,
+   "f": 2,
+   "k": 0
+  },
+  "pootharekulu": {
+   "h": "6b10fcf1e449",
+   "c": {
+    "file": "Pootharekulu 1.jpg",
+    "w": 3120,
+    "h": 4160,
+    "x": 50,
+    "y": 50,
+    "say": "Pootharekulu."
+   },
+   "hook": "Paper you can eat.",
+   "n": 0,
+   "r": 1,
+   "f": 2,
+   "k": 0
+  },
+  "pothana": {
+   "h": "b48203fc8889",
+   "c": {
+    "file": "Andhra Mahabhagavatham Talapatralu.jpg",
+    "w": 4160,
+    "h": 3120,
+    "x": 50,
+    "y": 50,
+    "say": "His Bhagavatam on palm leaves."
+   },
+   "hook": "A farmer who wouldn’t give his poem to a king.",
+   "n": 0,
+   "r": 1,
    "f": 1,
+   "k": 0
+  },
+  "ramadasu": {
+   "h": "326aa9b71b68",
+   "c": {
+    "file": "Ramadasu prison temple in Golconda.jpg",
+    "w": 1280,
+    "h": 960,
+    "x": 50,
+    "y": 50,
+    "say": "In the prison at Golconda where he is said to have been kept."
+   },
+   "hook": "He built a temple with the king’s taxes, and sang about it in prison.",
+   "n": 0,
+   "r": 1,
+   "f": 0,
    "k": 0
   },
   "ramappa": {
@@ -146,8 +546,40 @@
    "f": 0,
    "k": 0
   },
+  "sakinalu": {
+   "h": "40328be18bd8",
+   "c": {
+    "file": "Sakinalu, dark and light-2159.jpg",
+    "w": 3888,
+    "h": 2916,
+    "x": 50,
+    "y": 50,
+    "say": "Sakinalu, light and dark."
+   },
+   "hook": "Rings of rice dough, laid by hand without lifting it.",
+   "n": 0,
+   "r": 1,
+   "f": 2,
+   "k": 0
+  },
+  "script": {
+   "h": "52a19c8e901e",
+   "c": {
+    "file": "Andhra Mahabhagavatham Talapatralu.jpg",
+    "w": 4160,
+    "h": 3120,
+    "x": 50,
+    "y": 50,
+    "say": "Potana’s Bhagavatam on palm leaves."
+   },
+   "hook": "Why Telugu is round: because leaves tear.",
+   "n": 0,
+   "r": 1,
+   "f": 2,
+   "k": 0
+  },
   "telia": {
-   "h": "d61cad7dc8a8",
+   "h": "569ccd8d606b",
    "c": {
     "file": "Boats sailing on Chirala beach.jpg",
     "w": 4000,
@@ -161,6 +593,22 @@
    "r": 7,
    "f": 2,
    "k": 27
+  },
+  "tholu": {
+   "h": "d44da982255e",
+   "c": {
+    "file": "Hanuman and Ravana in Tholu Bommalata, the shadow puppet tradition of Andhra Pradesh, India.JPG",
+    "w": 4801,
+    "h": 3102,
+    "x": 50,
+    "y": 50,
+    "say": "Hanuman and Ravana, on a lit screen."
+   },
+   "hook": "A goat skin, a lamp, and all of the Ramayana.",
+   "n": 0,
+   "r": 1,
+   "f": 3,
+   "k": 0
   },
   "thoranam": {
    "h": "1cce8d1ab5a4",
@@ -178,8 +626,24 @@
    "f": 0,
    "k": 0
   },
+  "tyagaraja": {
+   "h": "3411c1ee4c1d",
+   "c": {
+    "file": "Sri Tyagaraja Swamy samadhi mandir in Tiruvaiyaru.JPG",
+    "w": 2272,
+    "h": 1704,
+    "x": 50,
+    "y": 45,
+    "say": "His resting place at Tiruvaiyaru, on the Kaveri."
+   },
+   "hook": "He sent the king’s money back and went on singing.",
+   "n": 0,
+   "r": 1,
+   "f": 3,
+   "k": 0
+  },
   "uppada": {
-   "h": "1554d06b3b43",
+   "h": "333454108977",
    "c": {
     "file": "Traditional Jamdani Weaving.jpg",
     "w": 3000,
@@ -191,7 +655,55 @@
    "hook": "Flowers that are darned into the cloth while it is being woven, one at a time, in a village that is being eaten by the sea.",
    "n": 21,
    "r": 6,
+   "f": 1,
+   "k": 0
+  },
+  "veena": {
+   "h": "ae6c75357e2d",
+   "c": {
+    "file": "Bobbili Veena 07.jpg",
+    "w": 1600,
+    "h": 1200,
+    "x": 50,
+    "y": 50,
+    "say": "A Bobbili veena."
+   },
+   "hook": "One log of jackwood, and twenty-four frets set in wax by ear.",
+   "n": 0,
+   "r": 1,
+   "f": 1,
+   "k": 0
+  },
+  "vemana": {
+   "h": "d275d4f02595",
+   "c": {
+    "file": "VEmana.jpg",
+    "w": 1336,
+    "h": 850,
+    "x": 50,
+    "y": 40,
+    "say": "Vemana, as he is usually shown."
+   },
+   "hook": "Four short lines that everybody knows by heart.",
+   "n": 0,
+   "r": 1,
    "f": 2,
+   "k": 0
+  },
+  "venkatagiri": {
+   "h": "e8b18295ad8d",
+   "c": {
+    "file": "film:dzChFYgf9iw",
+    "w": 1280,
+    "h": 720,
+    "x": 60,
+    "y": 50,
+    "say": "Weavers of Venkatagiri, on the title of the film about them."
+   },
+   "hook": "Thread so fine that the raja kept it for himself.",
+   "n": 0,
+   "r": 1,
+   "f": 1,
    "k": 0
   }
  }
