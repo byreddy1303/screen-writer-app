@@ -134,12 +134,16 @@ test('the guide opens an art, remembers it was read, and makes a notebook in its
 })
 
 test('a story is woven as it is read, and carries on where it was left', async () => {
-  await go(/^Culture/); await p.locator('.craft', { hasText: 'Srikalahasti kalamkari' }).first().click(); await pause(700)
-  const woven = () => p.evaluate(async () => (await new Promise<any>(r => { const q = indexedDB.databases().then(async l => { for (const d of l) { const db: IDBDatabase = await new Promise(k => { const o = indexedDB.open(d.name!); o.onsuccess = () => k(o.result) }); for (const n of db.objectStoreNames) { const v: any = await new Promise(k => { const g = db.transaction(n).objectStore(n).get('learn:guide'); g.onsuccess = () => k(g.result); g.onerror = () => k(null) }); if (v) return r(v) } } r(null) }); void q }))?.tales?.kalamkari?.read ?? [])
+  await go(/^Culture/); assert.match((await p.locator('.tale h1').textContent())!, /Gadwal/, 'a notebook was in front, and the page behind it is as it was')
+  await go(/^Culture/); assert.equal(await p.locator('.tale').count(), 0, 'choosing Culture once more leads out of the story')
+  await p.locator('.craft', { hasText: 'Srikalahasti kalamkari' }).first().click(); await pause(700)
+  const woven = () => p.locator('.tale-loom .cell.on').count(); assert.equal(await woven(), 0)
   assert.equal(await p.locator('.tale-hero .act').textContent(), 'Begin'); const scenes = await p.locator('.scene').count(); assert.ok(scenes >= 14, `${scenes} scenes`)
   // Read the first two parts to their ends.
   for (const i of [0, 1]) { await p.locator('.scene .end').nth(i).evaluate(x => x.scrollIntoView({ block: 'center' })); await pause(1100) }
-  const read = await woven(); assert.ok(read.length >= 2, `${read}`)
+  const read = await woven(); assert.ok(read >= 2, `${read}`)
+  // Off to another room and back, to the same line.
+  const y = await p.locator('#view').evaluate(x => x.scrollTop); await go(/^Library/); await go(/^Culture/); assert.ok(Math.abs(await p.locator('#view').evaluate(x => x.scrollTop) - y) < 4, 'back where it was left'); assert.ok(await woven() >= read)
   await p.getByRole('button', { name: 'Back to all' }).click(); await pause(400)
   assert.ok(await p.locator('.walk', { hasText: 'On the loom' }).locator('.craft', { hasText: 'kalamkari' }).count(), 'it waits on the loom')
   assert.ok(+(await p.locator('.craft', { hasText: 'Srikalahasti kalamkari' }).last().locator('.strip').evaluate(x => x.style.getPropertyValue('--p'))) > 0)
@@ -208,7 +212,7 @@ test('a muggu of any size is drawn in unbroken lines', async () => {
 })
 
 test('what is missed in practice is kept for later', async () => {
-  await p.locator('.kinds').getByRole('button', { name: 'Practise' }).click(); await p.locator('.drill .act').click()
+  await p.getByRole('button', { name: 'Back to all' }).click(); await pause(300); await p.locator('.kinds').getByRole('button', { name: 'Practise' }).click(); await p.locator('.drill .act').click()
   for (let i = 0; i < 10; i++) { await p.locator('.opt').first().click(); await pause(40); await p.locator('.tell .act').click(); await pause(60) }
   assert.match((await p.locator('.drill h3').textContent())!, /You lit \d+ of 10 lamps/)
   await go(/^Library/); await go(/^Culture/); await p.locator('.kinds').getByRole('button', { name: 'Practise' }).click(); assert.match((await p.locator('.drill .act').textContent())!, /Practise(, \d+ due)?/)

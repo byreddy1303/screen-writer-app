@@ -34,7 +34,7 @@ const cover = (id: string, css: number) => { const b = briefs[id], c = (css < 60
 export async function guide(o: Host, open?: string) {
   host = o; mem = { box: {}, ...(await kv.get<Mind>('learn:guide')) }
   briefs = (JSON.parse((await text('index.json')) || '{}') as { stories?: Record<string, Brief> }).stories ?? {}; stories.clear(); native.refreshTales()
-  if (open) here = open
+  if (open !== undefined) here = open || null
   await draw()
 }
 /** What the Mac says while this is open: how many pictures are still to come, and that newer stories have arrived. */

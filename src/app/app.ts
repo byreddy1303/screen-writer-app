@@ -498,15 +498,19 @@ async function settings() {
 
 /* ---------- moving about ---------- */
 
+let read = 0
 async function go(to: Place, keep = false, day?: string) {
-  const moved = to.at !== place.at
+  const moved = to.at !== place.at, behind = !!on
+  if (moved && place.at === 'guide') read = view.scrollTop
   place = to; inRoom(to.at)
   if (!keep) { picked.clear(); if (on) show(null) }
   if (to.at !== 'library') query = ''
   const y = view.scrollTop
-  await { library: () => library(keep), revise: revision, calendar: () => almanac(day), journal, tijori, guide: culture, settings }[to.at]()
+  // A story that is being read stays as it is while something else is saved, or a notebook is in front. Choosing Culture once more leads out of it.
+  const stay = to.at === 'guide' && !moved && (keep || behind) && !!view.querySelector('.tale, .walks')
+  if (!stay) await { library: () => library(keep), revise: revision, calendar: () => almanac(day), journal, tijori, guide: () => culture(!moved && !keep), settings }[to.at]()
   if (moved || !$('ground').firstChild) { $('ground').innerHTML = groundSvg(GROUNDS[to.at]); void weave() }
-  if (keep) view.scrollTop = y; else view.scrollTop = 0
+  view.scrollTop = keep || stay ? y : moved && view.querySelector('.tale') ? read : 0
   drawSide(); shield()
 }
 const GROUNDS: Record<Room, Ground> = { library: 'vine', revise: 'thread', calendar: 'muggu', journal: 'bathukamma', tijori: 'thread', guide: 'vine', settings: 'river' }
@@ -518,9 +522,9 @@ async function almanac(day?: string) {
   const { calendar } = await import('../calendar/page')
   await calendar({ view, openDay: d => void openTab(pageFor(dayId(d))), written: async () => new Set((await entries()).map(m => m.day!)), async keep(bytes, title) { const { keepPdf } = await import('../pages/document'), m = await keepPdf(bytes, title, { cover: { cloth: 'gadwal', way: 2 } }); void openTab(pageFor(m.id)) } }, day ? { tab: 'month', day } : undefined)
 }
-async function culture() {
+async function culture(out: boolean) {
   const { guide } = await import('../guide/page')
-  await guide({ view, async book(o) { const m: Meta = { id: `book:${crypto.randomUUID().slice(0, 13)}`, kind: 'book', title: o.title, count: 0, updated: Date.now(), paper: o.paper ?? 'ruled', pages: 1, cover: o.cloth ?? { cloth: 'muggu', way: 5 } }; await putMeta(m); void openTab(pageFor(m.id)) } })
+  await guide({ view, async book(o) { const m: Meta = { id: `book:${crypto.randomUUID().slice(0, 13)}`, kind: 'book', title: o.title, count: 0, updated: Date.now(), paper: o.paper ?? 'ruled', pages: 1, cover: o.cloth ?? { cloth: 'muggu', way: 5 } }; await putMeta(m); void openTab(pageFor(m.id)) } }, out ? '' : undefined)
 }
 let again = 0
 async function refresh() { clearTimeout(again); again = window.setTimeout(async () => { shelves = (await kv.get<string[]>('shelves')) ?? []; if (!on) await go(place, true); drawSide() }, 60) }
