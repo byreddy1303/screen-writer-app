@@ -649,6 +649,8 @@ const solid = (el: Element | null, bar: Element) => {
 export class Bars {
   private bars: Element[] = []
   private looked = 0
+  /** `ink` is how high the ink lies, on our own pages. What is known to lie higher hides it without any help. */
+  constructor(private readonly ink = Infinity) {}
 
   /** Find them by feeling along the window's edges and middle, which is far cheaper than searching the whole page. */
   look(layers: Layer[], surface: HTMLElement) {
@@ -660,7 +662,7 @@ export class Bars {
       surface.style.pointerEvents = 'none'
       const feel = (x: number, y: number) => {
         const top = x > 0 && y > 0 && x < w && y < h && stackAt(x, y)[0]
-        if (top) for (const { how, el } of homesOf(top)) if (how === 'on' && !seen.has(el) && solid(top, el)) seen.add(el)
+        if (top) for (const { how, el } of homesOf(top)) if (how === 'on' && !seen.has(el) && !(+getComputedStyle(el).zIndex > this.ink) && solid(top, el)) seen.add(el)
       }
       for (const x of [0.02, 0.15, 0.32, 0.5, 0.68, 0.85, 0.98]) for (const y of [4, 28, 60, 110, h * 0.3, h * 0.5, h * 0.75, h - 60, h - 8]) feel(w * x, y)
       // A heading that sticks to the top of a list, and the box to write in at the foot of a chat, lie along the edges of what scrolls.

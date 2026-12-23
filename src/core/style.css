@@ -79,8 +79,7 @@ button:focus-visible, input:focus-visible { outline: 2.5px solid var(--key); out
 .ink::before { content: ""; position: absolute; inset: -6px -2.5px }
 .ink.on { outline: 2.5px solid var(--key); outline-offset: 2px }
 .ink.any { background: var(--c, conic-gradient(#d3233b, #ef7d1a, #ffe03d, #0f8a5f, #3c66d6, #9a4bd0, #d3233b)) }
-.ink.any input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; padding: 0; border: 0 }
-.ink.any:focus-within { outline: 2.5px solid var(--key); outline-offset: 2px }
+.ink.any canvas { display: block; width: 100%; height: 100%; border-radius: 50% }
 
 .bar[data-edge=left], .bar[data-edge=right] { flex-direction: column; padding: 8px 6px; max-width: none; max-height: calc(100vh - 28px); gap: 7px }
 [data-edge=left] .grip, [data-edge=right] .grip { width: auto; height: 12px; margin: 0 8px; background-size: 6px 5px }
@@ -118,6 +117,11 @@ kbd { font: inherit; font-size: 11.5px; margin-left: 7px; padding: 1px 6px; bord
   padding: 10px 16px; border-radius: 12px; background: #1b2142; color: #fdfefc; opacity: 0; pointer-events: none; transition: opacity .15s, transform .15s; box-shadow: 0 8px 24px -6px rgb(23 33 58 / .5) }
 .toast.on { opacity: 1; transform: translate(-50%, 0); pointer-events: auto }
 .toast button { font-weight: 700; color: #ffb3d3; padding: 4px 2px }
+.toast:has(.pick) { max-width: min(900px, 94vw); flex-wrap: wrap; gap: 7px 8px }
+.toast:has(.pick) span { white-space: nowrap; margin-right: 6px }
+.toast .pick ~ button:not(.pick) { margin-left: 8px }
+.toast .pick { padding: 5px 11px; border-radius: 99px; background: rgb(255 255 255 / .13); color: #fff; font-weight: 600; white-space: nowrap }
+.toast .pick:hover { background: rgb(255 255 255 / .24) }
 
 .pop { position: fixed; left: 0; top: 0; width: 276px; padding: 10px; background: var(--lift); border-radius: 14px; display: grid; gap: 8px; max-height: calc(100vh - 110px); overflow: auto;
   box-shadow: 0 0 0 1px rgb(23 33 58 / .14), 0 14px 40px -8px rgb(23 33 58 / .45) }
@@ -145,20 +149,21 @@ input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 16px;
 .pens button[aria-pressed=true] canvas { box-shadow: 0 0 0 2px var(--key) }
 .item, .switch { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; text-align: left; padding: 7px 8px; border-radius: 8px }
 .item:hover, .switch:hover { background: var(--tray) }
+.dyed { width: 24px; height: 24px; border-radius: 50%; flex: none; background: var(--c); box-shadow: inset 0 0 0 1px rgb(23 33 58 / .24), 0 0 0 2px var(--lift), 0 0 0 4px var(--rule) } .dyed canvas { display: block; width: 100%; height: 100%; border-radius: 50% }
 .dark .item:hover, .dark .switch:hover { background: #35456a }
 small { display: block; font-size: 12px; font-weight: 500; color: var(--dim) }
 .switch i { width: 34px; height: 20px; border-radius: 10px; background: var(--dim); position: relative; flex: none; transition: background .15s }
 .switch i::after { content: ""; position: absolute; left: 2px; top: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: transform .15s }
 .switch[aria-checked=true] i { background: var(--key) }
 .switch[aria-checked=true] i::after { transform: translateX(14px) }
-.pop[data-kind=keys] { width: 300px }
+.pop[data-kind=keys] { width: 300px } .pop[data-kind=color] { width: 348px }
 dl { display: grid; grid-template-columns: auto 1fr auto 1fr; gap: 6px 8px; padding: 2px 4px 4px; align-items: center; font-size: 12.5px }
 dt kbd { margin: 0; background: var(--well); display: inline-block; min-width: 24px; text-align: center; white-space: pre }
 
 .editor { position: fixed; display: block; border: 0; outline: 2px solid #b0135a; outline-offset: 4px; border-radius: 2px; background: transparent; resize: none; overflow: hidden; padding: 0; margin: 0;
   min-width: 40px; pointer-events: auto; field-sizing: content; white-space: pre; caret-color: #b0135a }
 .editor.note { white-space: pre-wrap; field-sizing: fixed; min-height: 64px; box-shadow: 0 8px 22px -6px rgb(20 28 50 / .4) }
-.editor::placeholder { color: currentColor; opacity: .5 }
+.editor::placeholder { color: currentColor; opacity: .5 } .editor.worn::selection { -webkit-text-fill-color: currentColor } .editor.worn::placeholder { -webkit-text-stroke: 0 }
 
 @media (prefers-reduced-motion: reduce) { * { transition: none !important } }
 .editor.wraps { white-space: pre-wrap; overflow-wrap: break-word; field-sizing: fixed }

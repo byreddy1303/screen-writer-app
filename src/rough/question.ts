@@ -87,6 +87,14 @@ export function lookForQuestion(doc: Document = document): Found | null {
   return { n: best.n, words, tab: tabs[0]?.t ?? '', area: win.innerWidth * win.innerHeight }
 }
 
+/**
+ * Whether a test is being taken here, going by what its buttons and clock say.
+ * Sent into frames as well, so it too uses nothing from outside itself.
+ */
+export function inTest(): boolean {
+  return /mark(?:ed)? for review|not visited|submit (?:the |my |this )?(?:test|quiz|exam|section|paper)|(?:end|finish) (?:the |my |this )?(?:test|quiz|exam)|save (?:&|and) next|time (?:left|remaining)|clear response/i.test(document.body?.innerText ?? '')
+}
+
 /** Whether two sets of words are likely the same question. With too few to go by, they are taken to be. */
 export function alike(a: string[] | undefined, b: string[] | undefined): boolean {
   if (!a || !b || a.length < 6 || b.length < 6) return true

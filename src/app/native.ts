@@ -1,5 +1,6 @@
 import type { Peek } from '../platform/peek'
 import type { Line } from '../platform/seen'
+import type { Guess } from '../core/guesses'
 
 export interface Pic { type: string; bytes: Uint8Array }
 /** What only the Mac itself can do. Outside the app (in tests, or a browser) these quietly say no. */
@@ -33,6 +34,8 @@ export interface Native {
   /** Whether anything is still on its way to the disk, and that it has arrived. The window waits for it before closing. */
   unsaved(is: boolean): void
   settled(): void
+  /** What the Mac makes of each line of handwriting. A line is a list of strokes, each x, y, x, y and so on, in points of an A4 page. Not there outside the app. */
+  read?(lines: number[][][]): Promise<Guess[]>
   /** The photographer and licence of pictures from Wikimedia Commons, by file name. */
   credits(files: string[]): Promise<Record<string, { by: string; lic: string; url?: string; when?: string }>>
   /** A newer version of a story in Culture, if one has been fetched since the app was built. */

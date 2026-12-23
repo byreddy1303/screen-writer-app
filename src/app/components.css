@@ -1,3 +1,4 @@
+@import "../core/colours.css";
 /* Buttons, menus and windows, shared by every page of the app and by the reader in Chrome.
    Woven edges come from woven.ts as pictures: --edge-s, -m and -l, and --zari for the smallest. */
 * { box-sizing: border-box }

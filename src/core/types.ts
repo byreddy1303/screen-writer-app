@@ -51,6 +51,10 @@ export type LayerKey = 'page' | 'screen' | `in:${string}` | `on:${string}`
 
 interface Base {
   id: string; z: number; layer: LayerKey; anchor?: Anchor; color: string
+  /** For pen strokes and typed words: what they are made of, such as gold. See finish.ts. Where that isn't known, `color` stands in for it. */
+  finish?: string
+  /** It lies on dark paper, so a finish that has colours of its own is made paler. */
+  onDark?: boolean
   /** In a slide viewer that changes slides without changing address: which slide. 0 means every slide. */
   slide?: number
 }
@@ -113,7 +117,7 @@ export interface Tape extends Base { type: 'tape'; a: Pt; b: Pt; size: number; b
 export type Item = Stroke | Shape | TextItem | Note | Cover | Picture | Stamp | Tape
 export interface SavedInk { v: 1; title: string; updated: number; items: Item[] }
 
-export interface PenStyle { color: string; size: number; alpha: number }
+export interface PenStyle { color: string; size: number; alpha: number; finish?: string }
 export interface Prefs {
   tool: Tool
   pen: PenKind
@@ -128,7 +132,9 @@ export interface Prefs {
   area: { color: string; alpha: number }
   /** Scribbling over ink and holding still rubs it out. */
   scribble: boolean
-  text: { color: string; size: number; font: FontKind; face?: string; bold: boolean }
+  text: { color: string; size: number; font: FontKind; face?: string; bold: boolean; finish?: string }
+  /** The lettering that handwriting is turned into. */
+  words: { font: FontKind; face?: string }
   stamp: { what: 'motif' | 'border'; motif: Motif; border: Border; way: number; color: string; size: number }
   /** How many times each stroke is repeated around a centre. 0 for ordinary writing. */
   mirror: 0 | 2 | 4 | 8 | 12
@@ -170,6 +176,7 @@ export const DEFAULT_PREFS: Prefs = {
   area: { color: '#ffe03d', alpha: 0.75 },
   scribble: true,
   text: { color: '#1d2f8f', size: 22, font: 'sans', bold: false },
+  words: { font: 'hand' },
   stamp: { what: 'motif', motif: 'mango', border: 'temple', way: 0, color: '#b0135a', size: 90 },
   mirror: 0,
   note: { color: '#ffe98a' },
@@ -199,7 +206,7 @@ export function mergePrefs(saved: Partial<Prefs> | undefined): Prefs {
   if (!saved) return base
   const out = { ...base, ...saved }
   out.pens = { ...base.pens, ...saved.pens }
-  for (const k of ['shape', 'area', 'text', 'note', 'eraser', 'dock', 'stamp'] as const) {
+  for (const k of ['shape', 'area', 'text', 'words', 'note', 'eraser', 'dock', 'stamp'] as const) {
     // Up to 2.0 a marker was saved over `stamp` by mistake, so take only what has the right shape.
     Object.assign(out, { [k]: { ...base[k], ...(typeof saved[k] === 'object' ? saved[k] : undefined) } })
   }

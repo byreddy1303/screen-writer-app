@@ -11,6 +11,7 @@ import { blocks, coverAll, freshId, type Host } from './blocks'
 import { Find, findBar } from './find'
 import { enliven, inRoom, lively, petals } from './flourish'
 import { I } from './icons'
+import { hand } from './hand'
 import { native } from './native'
 import { noteHtml } from './noteout'
 import { Seams, TALL } from './seams'
@@ -146,7 +147,7 @@ const env: Env = {
     return t + Math.round((y - t) / 32) * 32
   },
   exports: [{ id: 'pdf', label: 'PDF' }, { id: 'html', label: 'Web page' }], export: async k => { await out(k); return 'Saved in Downloads.' }, menu: [], run: () => {},
-  night: () => document.documentElement.classList.contains('night'),
+  night: () => document.documentElement.classList.contains('night'), ...hand(safe),
   onMode: m => { if (m === 'browse' && penning()) { pen(false); e.commands.focus() } }, onClose: () => pen(false),
   rough: () => tell('rough'), roughNearby: true, elsewhere: () => !!(parent as { __rough?: { listening: boolean } }).__rough?.listening,
 }

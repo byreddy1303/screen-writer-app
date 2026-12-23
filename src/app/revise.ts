@@ -99,13 +99,13 @@ x.of.boards.set(x.key, next)
   async function print(l: One[], what: string, b: HTMLButtonElement) {
     const said = b.textContent; b.disabled = true; b.textContent = 'Making it…'
     try {
-      const parts: string[] = [], { sheetOf } = await import('../notes/face'); let of: Noted | null = null
+      const parts: string[] = [], { sheetOf } = await import('../notes/face'), { clothsIn } = await import('./cloths'); let of: Noted | null = null
       for (const x of l) {
         if (of !== x.of) { of = x.of; parts.push(`<h2 class="from">${of.meta.title.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</h2>`) }
         const el = await still!.of(x.card.doc, true), m = MARKS.find(k => k.id === x.card.mark)
         parts.push(`<div class="one"><article class="card" style="--c:${m?.c ?? '#2b3fa0'}"><div class="text">${el.outerHTML}</div></article><small>${wordFor(x.of.meta)} ${x.of.slides.indexOf(x.slide) + 1}</small></div>`)
       }
-      give(await native.printPdf(sheetOf(what, parts)), fileName(what, 'pdf')); toast('Saved in Downloads.')
+      give(await native.printPdf(sheetOf(what, parts, await clothsIn(parts.join('')))), fileName(what, 'pdf')); toast('Saved in Downloads.')
     } catch (e) { toast((e as Error).message) } finally { b.disabled = false; b.textContent = said }
   }
 

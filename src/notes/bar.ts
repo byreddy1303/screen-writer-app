@@ -1,9 +1,10 @@
 import { I, type Icon } from '../app/icons'
-import { colours, faceMenu, INKS } from '../app/typing'
+import { colours, dyes, faceMenu } from '../app/typing'
 import { h, iconButton, menu, type Choice } from '../app/ui'
 import { blobOf } from '../export/compose'
 import type { Desk } from './desk'
 import { addCard, cardOf, EMPTY, folded, HUES, MARKS, SLIDE, treeOf, type Board, type Look, type Spot, type Way } from './graph'
+import { titleOf } from './keep'
 import { boxed, seat } from './onpage'
 import { sections } from './paste'
 import { hueOf } from './slide'
@@ -112,7 +113,7 @@ export class DeskBar {
     const id = picked.at(-1)!.id, mark = picked.every(c => c.mark === picked[0].mark) ? picked[0].mark : undefined, doubt = mark === 'doubt'
     this.card.replaceChildren(
       ...(picked.length === 1 ? [b('pen', 'Write in it', () => d.edit(d.at!, id, 'end'), '↵')] : []),
-      b('tag', 'Mark as…', at => this.markMenu(at), '1 to 6', !!mark), b('mark', 'Colour', at => (plain ? this.inkMenu(at) : this.hueMenu(at))), b('font', 'Typeface', at => this.faceMenu(at)),
+      b('tag', 'Mark as…', at => this.markMenu(at), '1 to 6', !!mark), plain ? b('dye', 'Colours and textures', at => this.inkMenu(at)) : b('mark', 'Colour', at => this.hueMenu(at)), b('font', 'Typeface', at => this.faceMenu(at)),
       ...(page ? [b('size', 'How large', at => this.sizeMenu(at)), b('box', picked.every(c => c.box) ? 'Take the box away' : 'Put a box round it', () => this.boxUp(), undefined, picked.every(c => c.box))] : []),
       ...(doubt ? [b('check', picked[0].done ? 'Not cleared up after all' : 'This doubt is cleared up', () => d.set({ done: picked[0].done ? undefined : true }), undefined, !!picked[0].done)] : []),
       ...(picked.length === 1 ? [b('child', 'Add a branch', () => d.add('under', d.at!, id), '⇥'), b('join', 'Join to something', () => d.startJoining(id), 'J')] : []),
@@ -123,7 +124,7 @@ export class DeskBar {
   private markMenu(at: HTMLElement | { x: number; y: number }) { const now = this.d.chosen[0]?.mark; menu(at, [...MARKS.map((m, i): Choice => ({ label: m.name, hint: `${m.te}. ${m.hint}`, key: String(i + 1), checked: now === m.id, run: () => this.d.mark(m.id) })), ...(now ? ['-' as const, { label: 'No mark', key: '0', run: () => this.d.set({ mark: undefined, done: undefined }) } as Choice] : [])]) }
   private hueMenu(at: HTMLElement) { colours(at, HUES.map((c, i) => [HUE_NAMES[i], c] as const), this.d.chosen[0]?.hue === undefined ? undefined : HUES[this.d.chosen[0].hue], c => this.d.set({ hue: c ? HUES.indexOf(c) : undefined }), 'The colour of its branch') }
   /** Words on a page by themselves have no branch to take a colour from. This is the colour of the writing. */
-  private inkMenu(at: HTMLElement) { colours(at, INKS, this.d.chosen[0]?.ink, c => this.d.set({ ink: c ?? undefined }), 'Ordinary ink') }
+  private inkMenu(at: HTMLElement) { const one = () => this.d.chosen[0]; dyes(at, { text: one() ? titleOf(one()) : '', dark: !!this.d.setting(this.d.at!)?.dark, on: one() && this.d.view({ key: this.d.at!, id: one().id })?.el, now: () => ({ ink: one()?.ink, finish: one()?.finish, font: one()?.font }), set: l => this.d.set({ ink: l.ink, finish: l.finish }) }) }
   private sizeMenu(at: HTMLElement | { x: number; y: number }) { const now = this.d.chosen[0]?.size ?? 1; menu(at, SIZES.map(([v, label]): Choice => ({ label, checked: Math.abs(now - v) < 0.05, run: () => this.d.resize(v) }))) }
   private boxUp() { const all = this.d.chosen.every(c => c.box); this.d.set({ box: all ? undefined : true }) }
   private faceMenu(at: HTMLElement | { x: number; y: number }) { faceMenu(at, this.d.chosen[0]?.font, css => this.d.set({ font: css ?? undefined })) }

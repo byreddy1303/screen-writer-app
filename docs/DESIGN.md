@@ -60,6 +60,54 @@ What is dark is judged from a small map of the slide, picture or video, at nine 
 
 In a note at night the same judgement decides which ink is shown pale: on the dark page, but not on a white picture in it.
 
+## Handwriting into words
+
+**Convert** has two halves. `src/core/convert.ts` decides what to have read and how the words are set, and knows nothing about who reads. `read` in `Env` does the reading, and could be anything that takes strokes and gives back lines of text. Between them, `src/core/guesses.ts` chooses among the guesses of the readers.
+
+**What is read.** Handwriting is sorted into rows and words by the code that neatens it, and read a row at a time, so each line of words can go exactly where its ink was. A change of colour or a wide gap starts a new piece. An underline is left as ink; taken for writing, it would run the words above it together. Strokes go in the order they were written, scaled to the size of writing on paper.
+
+Rows are the bands where most of the ink lies, and the pen is followed through them in the order it wrote. Place alone is not enough. In real handwriting the dot of an i and the bar of a t can land among the letters of the row above, and only the order tells which word they belong to. Strokes that broke off inside a letter are put together first, because a reader that goes by strokes takes each piece for a letter.
+
+**How well it reads.** Twelve lines of one person's quick, partly joined-up writing, 67 words in all, on macOS 27.2.1: PencilKit read 56 right and Vision 51. Turning the same strokes by up to 45 degrees, slanting the letters, shaking them or throwing them about made next to no difference (53 to 59). Lifting the pen inside the letters did: 13.
+
+**Choosing between guesses.** For 8 of the 11 words that PencilKit got wrong, the right one was among its other candidates (`indexableContent`) or in what Vision read. So both readers are asked, and each word is chosen by three things: how far it is from what the first reader saw, how far from what the second saw, and how likely it is after the word before it. Look-alike letters, such as h and L, count as half a mistake. How likely a word is comes from ordinary English (30,000 words), from `src/app/terms.txt` for the subjects of GATE CS, and from the notes and PDFs opened last. A word that neither reader saw can be chosen too, if it looks almost the same and fits much better: “Leap sort” becomes “heap sort”.
+
+On the twelve lines this gets 65 words of 67 right, and offers the other two. They are the lines it was made with, so expect less of new ones. What it must not do is spoil a word that was read rightly, and that was measured on other people's prose with made-up mistakes: about 1 in 1,000, while two thirds of the misread words were mended. Where both readers agree nothing is changed, and a word that isn't known, such as a name, is left as it was read.
+
+**Formulas.** When PencilKit takes something for mathematics, one of its candidates is in LaTeX, and none of the plain lines had one. Such a line is read again a word at a time. The words that are mathematics stay ink, and the others are read once more together, since a reader does better with a whole phrase.
+
+**What W takes.** What was written last: back from the end of the ink to a pause of a minute and a half, to words that were converted already, or to writing that stands somewhere else. Strokes keep no times, so the pauses are known only for what was written since the page was opened.
+
+**How words are set.** All of them get one size. It is found by comparing each written word with how high that same word stands in type, and taking the middle answer, because a word of capitals is all tall letters and another has none. Then it is reduced if words would run past where their ink ended or into the row below. If words were set on this page before, at about that size, theirs is used. Rows that began almost level begin exactly level, and stand on the printed line if there is one. Nothing is changed that was edited while it was being read.
+
+**Who reads.** From macOS 27, PencilKit's `PKStrokeRecognizer`, which goes by the strokes. A part of the system does the work, and it answers only the app in front, so `src/mac/reader.swift` is a library loaded into the main process. Before 27, over other apps, or if that gives nothing, the strokes are drawn as a picture for Vision. Both are on the Mac already, work without a network and need no licence.
+
+**A question that gets no answer.** On macOS 27.2 a question to PencilKit once stayed without any answer: the first one after the app had been in the background for a moment. The next was answered at once. Why is not known. So a second question sets out when there is no answer to the first, then a third. The first to be answered leads, and the others stop (`Patience` and `Race` in `reader.swift`). Just after an app has come to the front, the answer can also be nothing although the strokes are writing. So nothing is believed only when it has been said twice, and beside Chrome a word that is surely writing is tried before that. Measured on an M5 with 27.2: the first reading takes about 1.4 seconds with everything that has to be loaded, and later ones 0.3 to 0.8.
+
+**In Chrome** the same code reads, chooses and sets the words, and only the way to the Mac is different. An extension may start one program on the computer and talk to it over its standard input and output (native messaging). That program is `src/mac/chrome.swift`, built together with `reader.swift`. PencilKit answers only the app in front, and there that is Chrome. So the program is there twice. The first is started by Chrome and has nothing to show. It has macOS open the second, which is an app without a place in the Dock. That one comes to the front with a single clear dot for a window, reads the strokes, and hands the front back as soon as they are read. If a formula may be among them it stays a moment longer, because its words are asked about next. They leave each other what is to be read, and the answer, in files that are deleted at once. If none of its questions is answered although it is in front, a new copy of the app takes over, and from then on each reading gets a new one. If that isn't answered either, it tries once more with a place in the Dock, then gives up for ten minutes and says so, and Vision reads alone. How long each step took is in `reader.log` beside the program, never what was written. macOS has become careful about who may take the front, and Chrome's helper isn't in front itself when it opens the app. So the app asks for the front in several ways, one after another, and quits if it can't hand it back.
+
+The page can see that it isn't in front for that moment, and a test can take that for leaving. So where a page has a test on it (`inTest` in `src/rough/question.ts`), nothing is brought to the front. The extension's worker does the asking (`src/ext/reader.ts`), and keeps the program for three seconds in case there is another question. Chrome knows an extension that was loaded from a folder by the address of that folder, and the program answers only the extensions it was set up for, so `scripts/chrome.mjs` works out the name from the address.
+
+MyScript was looked at first, because it also reads formulas. Its free licences are for iOS, Android and Windows apps; for a native Mac library its certificate has to be asked for. Its cloud service would send handwriting off the Mac. If formulas are ever to be converted, it would go behind `read`.
+
+`scripts/reader.mjs` builds the library when the app is built, with whatever Apple tools are there. Without them everything else still works, and Convert says what is missing. Other computers can't build it, so on Linux the tests answer in its place, and `test/e2e/mac.test.ts` has a real Mac read. For the extension, `test/e2e/macreader.mjs` stands in for the program, and Chrome starts it as it would the real one.
+
+## Finishes
+
+**What one is.** A piece of cloth, metal or paint, 640 by 320 dots, worked out from noise the first time it is needed (`src/core/finish.ts`) and laid under the letters as a pattern. It joins up with itself on every side. Nothing is downloaded, and the same numbers come up each time, so words look the same tomorrow and on another Mac.
+
+**What is stored.** `finish` beside `color`, on strokes, words, typed cards and marks in typed text. `color` always holds a plain colour that suits it, so a version that knows nothing of finishes shows something fitting.
+
+**Where it lies.** Under words it begins where they do and is as large as they are, because what looks like gold in a heading would be dust in a note. In large letters the grain grows more slowly than they do. Under pen strokes one piece lies beneath the whole page, so it runs on from stroke to stroke.
+
+**The edge.** A thin line round the letters keeps pale parts readable on white. It is drawn first and the letters over it, since typefaces with adjustable weight are made of parts that overlap, and a line on top would show every seam.
+
+**Dark paper.** Colours that a finish brings along are made paler there. `onDark` is stored with the ink when it lands on a dark page. A typed note's own night is seen to as it is drawn, like all its ink.
+
+**Typed words** are the browser's own, so there the piece is a background that shows only through the letters (`background-clip: text`). Each finish in use gets a rule in one style sheet (`src/app/cloths.ts`), and whatever is saved or printed takes the rules it needs along.
+
+**In a PDF** that mask shows a hairline round its box in every viewer that was tried. So for print each word has a box a little larger than itself, and all but the middle of that box is masked once more.
+
 ## Highlighter that joins
 
 A highlighter's sheet is blended with the page by `multiply`. Multiplying by a colour at some strength equals multiplying by a paler, solid one, so every stroke is painted solid (`washOf` in `src/core/paint.ts`) and the sheet is blended once. Strokes that cross then leave no trace. The stroke being drawn goes on the same sheet, and pictures, HTML and PDFs are made the same way. Over other Mac apps there is no page to blend with, so there the colour is pure and the whole sheet is see-through.
@@ -160,6 +208,6 @@ Each of the 44 arts is one text file in `culture/stories`. `src/guide/story.ts` 
 | `src/notes` | White slides: cards and lines, pasting, diagrams, recall, and when a slide is due |
 | `src/export` | PNG, PDF and HTML output |
 | `src/platform` | Storage |
-| `src/mac` | The windows, menus, Touch ID and printing that only the Mac can do |
+| `src/mac` | The windows, menus, Touch ID, printing and reading of handwriting that only the Mac can do |
 
 `Env` in `src/core/writer.ts` is the whole contract between the engine and its surroundings.

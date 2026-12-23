@@ -49,6 +49,8 @@ export interface Card {
   /** The colour of its writing, and how large it is beside the usual size, where it was typed with the text tool. */
   ink?: string
   size?: number
+  /** What its writing is made of, such as gold. Where that isn't known, `ink` stands in for it. */
+  finish?: string
   at: number
 }
 export type Look = 'line' | 'arrow' | 'both' | 'dash'

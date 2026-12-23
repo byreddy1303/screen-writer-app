@@ -52,6 +52,8 @@ const redrawn = (s: Stroke, a: XY, b: XY): Stroke => ({ ...s, from: [...a, ...b]
 export function restyled(i: Stroke, p: Partial<Looks>, usual: Looks): Stroke {
   const n: Stroke = { ...i }
   for (const k of ['color', 'alpha', 'pen', 'size'] as const) if (p[k] !== undefined) Object.assign(n, { [k]: p[k] })
+  if ('finish' in p) n.finish = p.finish
+  if (!n.finish || n.pen === 'marker') delete n.finish
   if (p.kind && p.kind !== i.kind) {
     const e = endsOf(i), b = boxOf(i), from = i.from ?? (e ? e.flat() : [b.x, b.y, b.x + b.w, b.y + b.h])
     // A line has no height to give a box.

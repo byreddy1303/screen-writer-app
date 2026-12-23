@@ -8,7 +8,7 @@ import { inflateSync } from 'node:zlib'
 
 export const OUT = resolve('test/output')
 
-export interface Rig { ctx: BrowserContext; sw: Worker; id: string; base: string; server: Server; close(): Promise<void> }
+export interface Rig { ctx: BrowserContext; sw: Worker; id: string; base: string; server: Server; /** Where this Chrome keeps everything. */ dir: string; close(): Promise<void> }
 
 export async function rig(opts: { files?: Record<string, Uint8Array>; routes?: (path: string) => { file?: string; go?: string } | undefined; dpr?: number; /** Tell the page how sharp the screen is as well, as a Mac does. */ sharp?: boolean; width?: number; height?: number; /** Another build of the extension, or a copy of it. */ ext?: string } = {}): Promise<Rig> {
   await mkdir(OUT, { recursive: true })
@@ -25,7 +25,7 @@ export async function rig(opts: { files?: Record<string, Uint8Array>; routes?: (
   })
   await new Promise<void>(r => server.listen(0, '127.0.0.1', r))
   const ext = opts.ext ?? process.env.EXT ?? resolve('dist/chrome')
-  const ctx = await chromium.launchPersistentContext(await mkdtemp(join(tmpdir(), 'sw-')), {
+  const dir = await mkdtemp(join(tmpdir(), 'sw-')), ctx = await chromium.launchPersistentContext(dir, {
     channel: 'chromium', headless: true, viewport: { width: opts.width ?? 1440, height: opts.height ?? 820 }, ...(opts.sharp && { deviceScaleFactor: opts.dpr ?? 1 }),
     acceptDownloads: true, args: [`--force-device-scale-factor=${opts.dpr ?? 1}`, `--disable-extensions-except=${ext}`, `--load-extension=${ext}`],
   })
@@ -33,7 +33,7 @@ export async function rig(opts: { files?: Record<string, Uint8Array>; routes?: (
   const id = new URL(sw.url()).host
   await new Promise(r => setTimeout(r, 600)) // let the welcome page open
   return {
-    ctx, sw, id, server, base: `http://127.0.0.1:${(server.address() as AddressInfo).port}/`,
+    ctx, sw, id, server, dir, base: `http://127.0.0.1:${(server.address() as AddressInfo).port}/`,
     async close() { await ctx.close(); server.close() },
   }
 }

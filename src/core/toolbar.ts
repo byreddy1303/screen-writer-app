@@ -1,4 +1,7 @@
 import { ICON, penSvg, SHAPE_ICON } from './art'
+import { h } from './dom'
+import { opening, PALE, Palette, sampleText, swatch, type Colours } from './colours'
+import { finishOf } from './finish'
 import { BORDERS, edgeTile, motifPath, MOTIFS, tileSvg, WAYS, type Border } from './cloth'
 import { loadFace, luminance, paint } from './paint'
 import { hasInside, isWave, make, nameOf, SHAPES, type Looks } from './shapes'
@@ -6,6 +9,7 @@ import { isPen, PENS } from './types'
 import { drawnIn, FACES } from './faces'
 import { FONTS, type FontKind, type PenKind, type Prefs, type Rect, type Tool } from './types'
 import type { Action, Writer } from './writer'
+import type { Item, Stroke, TextItem } from './types'
 
 const NAMES: Record<Tool, [string, string?]> = {
   fountain: ['Fountain pen', 'P'], ball: ['Ballpoint'], pencil: ['Pencil'], brush: ['Brush'], nib: ['Calligraphy pen'], chalk: ['Chalk'],
@@ -16,18 +20,7 @@ const FONT_NAMES: [FontKind, string][] = [['sans', 'Plain'], ['hand', 'Handwritt
 
 type Pop = 'pen' | 'area' | 'stamp' | 'shape' | 'eraser' | 'text' | 'note' | 'faces' | 'color' | 'save' | 'more' | 'keys'
 
-const h = <K extends keyof HTMLElementTagNameMap>(tag: K, props: Record<string, unknown> = {}, ...kids: (Node | string)[]) => {
-  const el = document.createElement(tag)
-  for (const [k, v] of Object.entries(props)) {
-    if (k === 'html') el.innerHTML = v as string
-    else if (k.startsWith('on')) el.addEventListener(k.slice(2), v as EventListener)
-    else if (typeof v === 'boolean' && !k.startsWith('aria')) el.toggleAttribute(k, v)
-    else el.setAttribute(k, String(v))
-  }
-  el.append(...kids)
-  return el
-}
-
+const rectOf = (el: Element): Rect => { const r = el.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height } }
 /** A short length of border, drawn as a button's face. */
 const strip = (b: Border, way: number, w = 108, tall = 24) => {
   const t = edgeTile(b), c = WAYS[way].c, id = `e${b}${way}`
@@ -48,6 +41,9 @@ export class Toolbar {
   private popFrom: HTMLElement | null = null
   private btn = new Map<string, HTMLButtonElement>()
   private inks = h('div', { class: 'inks' })
+  /** Opens the colour panel, and shows what is in hand where no ink in the row does. */
+  private dye!: HTMLButtonElement
+  private palette: Palette | null = null
   private slides = h('div', { class: 'group slides', role: 'group', 'aria-label': 'Slides' })
   private count = h('output', { class: 'count' })
   private toastTimer = 0
@@ -84,13 +80,15 @@ export class Toolbar {
   }
 
   private toolButton(t: Tool, html: string, cls?: string, pop?: Pop) {
-    const [label, key] = NAMES[t]
-    return this.button(t, label, key, html, () => {
-      const same = this.w.prefs.tool === t && this.w.mode === 'draw'
-      this.w.setTool(t)
+    const [label, key] = NAMES[t], b = this.button(t, label, key, html, () => {
+      // Its settings go for the words being typed as well, so those stay open.
+      const same = this.w.prefs.tool === t && this.w.mode === 'draw', typing = !!pop && t === 'text' && this.w.busy
+      if (!typing) this.w.setTool(t)
       // Pressing the tool already in hand opens its settings.
-      if (pop) { if (same) this.toggle(pop, this.btn.get(t)!); else if (this.popKind !== pop || pop === 'pen') this.closePopover() }
+      if (pop) { if (same || typing) this.toggle(pop, this.btn.get(t)!); else if (this.popKind !== pop || pop === 'pen') this.closePopover() }
     }, cls)
+    b.dataset.tool = t
+    return b
   }
 
   private build() {
@@ -101,6 +99,7 @@ export class Toolbar {
       ...PENS.map(p => this.toolButton(p, penSvg(p), 'penb', 'pen')),
       this.toolButton('eraser', penSvg('eraser'), 'penb', 'eraser'))
     grip.addEventListener('dblclick', () => this.resize())
+    this.dye = this.button('colours', 'Colours and textures', undefined, '', () => this.toggle('color', this.dye), 'ink any')
     const group = (...b: HTMLElement[]) => h('div', { class: 'group' }, ...b)
     const keep = (g: HTMLElement) => { g.classList.add('keep'); return g }
     this.slides.append(
@@ -115,6 +114,7 @@ export class Toolbar {
       keep(this.slides),
       group(
         this.toolButton('select', ICON.select),
+        ...(w.env.read ? [this.button('convert', 'Turn what I wrote into neat words', 'W', ICON.convert, () => void w.convertNow())] : []),
         this.toolButton('area', ICON.area, undefined, 'area'),
         this.toolButton('shape', SHAPE_ICON.arrow, undefined, 'shape'),
         this.toolButton('text', ICON.text, undefined, 'text'),
@@ -137,15 +137,15 @@ export class Toolbar {
   }
 
   /** What can be done with a selection, beside it. */
-  actions(at: { x: number; y: number; w: number; h: number } | null) {
+  actions(at: Rect | null) {
     const { w, acts } = this
-    acts.hidden = !at
+    acts.hidden = !at; this.picked = at
     if (!at) return
-    const words = w.selected().some(i => i.type === 'text' || i.type === 'note'), key = `${w.canNeaten} ${words}`
+    const words = w.selected().some(i => i.type === 'text' || i.type === 'note'), dyed = w.wearable, key = `${w.canConvert} ${w.canNeaten} ${words} ${dyed}`
     if (acts.dataset.key !== key) {
       acts.dataset.key = key
-      const act = (label: string, run: () => void) => h('button', { type: 'button', onclick: run, onpointerdown: (e: Event) => e.stopPropagation() }, label)
-      acts.replaceChildren(...(w.canNeaten ? [act('Neaten', () => w.neatenNow())] : []), ...(words ? [act('Typeface', () => this.toggle('faces', acts))] : []), act('Copy', () => w.duplicateSelection()), act('To front', () => w.restack(true)), act('To back', () => w.restack(false)), act('Delete', () => w.deleteSelection()))
+      const act = (label: string, run: () => void, title = '') => h('button', { type: 'button', ...(title && { title }), onclick: run, onpointerdown: (e: Event) => e.stopPropagation() }, label)
+      acts.replaceChildren(...(w.canConvert ? [act('Convert', () => void w.convertNow(), 'Turn this handwriting into neat words  W')] : []), ...(w.canNeaten ? [act('Neaten', () => w.neatenNow())] : []), ...(dyed ? [act('Colour', () => this.toggle('color', acts), 'Colours and textures')] : []), ...(words ? [act('Typeface', () => this.toggle('faces', acts))] : []), act('Copy', () => w.duplicateSelection()), act('To front', () => w.restack(true)), act('To back', () => w.restack(false)), act('Delete', () => w.deleteSelection()))
     }
     const r = acts.getBoundingClientRect(), above = at.y - r.height - 18
     acts.style.left = `${Math.max(8, Math.min(innerWidth - r.width - 8, at.x + at.w / 2 - r.width / 2))}px`
@@ -193,31 +193,40 @@ export class Toolbar {
     this.renderInks()
     this.cursor()
     if (this.pop && this.popKind === 'pen' && !isPen(p.tool)) this.closePopover()
-    if (this.pop && ['pen', 'area', 'shape', 'eraser', 'text', 'stamp', 'more'].includes(this.popKind!) && !this.pop.contains(w.ui.root.activeElement)) this.fill()
+    if (this.popKind === 'color') { const now = this.colours; if (now) this.palette!.set(now); else this.closePopover() }
+    // While words are being typed, the panel stays as it is, or its list would jump at every choice.
+    if (this.pop && !w.busy && ['pen', 'area', 'shape', 'eraser', 'text', 'stamp', 'more'].includes(this.popKind!) && !this.pop.contains(w.ui.root.activeElement)) this.fill()
   }
 
   private renderInks() {
     const w = this.w, list = w.bright ? w.prefs.markerInks : w.prefs.inks
-    const now = w.selection.size ? w.selected()[0]?.color : w.color
-    const key = list.join() + now
+    const now = w.selection.size ? w.selected()[0]?.color : w.color, f = finishOf(w.finish), own = !!f && !f.tinted, other = !!now && (own || !list.includes(now))
+    // `on` is taken off every button that isn't a tool, so it is put back each time.
+    this.dye.classList.toggle('on', other)
+    const key = `${list.join()} ${now} ${w.finish}`
     if (this.inks.dataset.key === key) return
     this.inks.dataset.key = key
+    this.dye.style.cssText = other && !own ? `--c:${now}` : ''
+    this.dye.replaceChildren(...(f && now ? [(() => { const c = h('canvas', { width: 40, height: 40 }); swatch(c, f.id, now); return c })()] : []))
     this.inks.replaceChildren(
       ...list.map((c, i) => {
-        const b = h('button', { class: 'ink' + (c === now ? ' on' : ''), type: 'button', style: `--c:${c}`, 'aria-label': `Colour ${i + 1}, ${c}`, 'aria-pressed': c === now, onclick: () => w.setColor(c) })
+        const on = c === now && !own, b = h('button', { class: 'ink' + (on ? ' on' : ''), type: 'button', style: `--c:${c}`, 'aria-label': `Colour ${i + 1}, ${c}`, 'aria-pressed': on, onclick: () => w.setColor(c) })
         b.addEventListener('mousedown', e => e.preventDefault())
         return b
-      }),
-      (() => {
-        const other = !!now && !list.includes(now)
-        const pick = h('input', { type: 'color', value: now ?? '#1d2f8f', 'aria-label': 'Choose any colour' })
-        pick.addEventListener('input', () => { const c = pick.value; w.setColor(c) })
-        const l = h('label', { class: 'ink any' + (other ? ' on' : ''), style: other ? `--c:${now}` : '' }, pick)
-        l.addEventListener('pointerenter', () => this.showTip(l, 'Any colour'))
-        l.addEventListener('pointerleave', () => this.hideTip())
-        return l
-      })(),
-    )
+      }), this.dye)
+  }
+  /** What the colour panel is about just now, or null if there is nothing in hand that has a colour. */
+  private get colours(): Colours | null {
+    const { w } = this, { prefs: p } = w, picked = w.selected(), color = (picked[0]?.color ?? w.color)
+    if (!color) return null
+    const about = (sample: Item[], key: string) => ({ color, finish: w.finish, sample, about: key, dark: w.onBoard, turns: w.night, made: w.wearable, picked: !!picked.length, ...(!picked.length && w.bright && { shades: PALE }) })
+    const words = picked.find(i => i.type === 'text') ?? (w.typing?.type === 'text' ? w.typing : p.tool === 'text' && !picked.length ? { type: 'text' as const, ...p.text, text: (w.busy && w.env.typed!.words()) || 'Kalam' } : null)
+    if (words?.type === 'text') { const t = sampleText(words.text, words); return about([t], `${t.text} ${t.font} ${t.face} ${t.bold}`) }
+    const ink = picked.filter((i): i is Stroke => i.type === 'stroke')
+    if (ink.length) { const some = opening(ink); return about(some, some.map(i => i.id).join()) }
+    if (p.tool === 'shape') { const s = w.shapeStyle; return about([{ id: '', z: 0, layer: 'page', ...make({ ...s, size: Math.min(6, s.size) }, { x: 6, y: 30 }, { x: 70, y: 6 }) }], `${s.kind} ${s.pen} ${s.size}`) }
+    const pen = isPen(p.tool) ? p.tool : p.pen, s = p.pens[pen]
+    return about([loops(pen, s.size)], `${pen} ${s.size}`)
   }
 
   cursor() {
@@ -318,9 +327,10 @@ export class Toolbar {
   }
   private hideTip() { clearTimeout(this.tipTimer); this.tip.classList.remove('on') }
 
-  toast(msg: string, action?: { label: string; run(): void }, stay = action ? 6000 : 3500) {
+  /** `picks` are things to choose from. Each goes once it is chosen, and the message stays for the others. */
+  toast(msg: string, action?: { label: string; run(): void }, stay = action ? 6000 : 3500, picks: { label: string; run(): void }[] = []) {
     clearTimeout(this.toastTimer)
-    this.toastEl.replaceChildren(h('span', {}, msg), ...(action
+    this.toastEl.replaceChildren(h('span', {}, msg), ...picks.map(p => h('button', { type: 'button', class: 'pick', onclick: (e: Event) => { p.run(); (e.currentTarget as HTMLElement).remove() } }, p.label)), ...(action
       ? [h('button', { type: 'button', onclick: () => { action.run(); this.toastEl.classList.remove('on') } }, action.label)] : []))
     this.toastEl.classList.add('on')
     this.toastTimer = window.setTimeout(() => this.toastEl.classList.remove('on'), stay)
@@ -330,9 +340,14 @@ export class Toolbar {
 
   get open() { return !!this.pop }
 
+  /** Whether this is something in the panel that is open. */
+  holds(n: Node | null) { return !!n && !!this.pop?.contains(n) }
+  /** A press anywhere else puts the panel away. */
+  private elsewhere = (e: Event) => { const at = e.composedPath(); if (this.pop && !at.includes(this.pop) && !at.includes(this.el) && !at.includes(this.acts)) this.closePopover() }
   closePopover(): boolean {
     if (!this.pop) return false
-    this.pop.remove(); this.pop = null; this.popKind = null; this.popFrom = null; this.w.ui.host.toggleAttribute('data-popped', false)
+    removeEventListener('pointerdown', this.elsewhere, true)
+    this.pop.remove(); this.pop = null; this.palette = null; this.popKind = null; this.popFrom = null; this.w.ui.host.toggleAttribute('data-popped', false)
     this.btn.forEach(b => b.removeAttribute('aria-expanded'))
     return true
   }
@@ -346,9 +361,13 @@ export class Toolbar {
     this.pop.classList.toggle('dark', this.el.classList.contains('dark'))
     for (const t of ['keyup', 'keypress'] as const) this.pop.addEventListener(t, e => e.stopPropagation())
     this.pop.addEventListener('keydown', e => { if (e.key === 'Escape') { e.stopPropagation(); this.closePopover(); from.focus() } })
+    // Whatever is pressed here is about the words being typed, and typing goes on after it.
+    this.pop.addEventListener('mousedown', e => { if (this.w.busy && !(e.target as Element).closest('input')) e.preventDefault() })
+    this.pop.addEventListener('change', () => this.w.resume()); this.pop.addEventListener('pointerup', e => { if (!(e.target as Element).closest('[type=color]')) this.w.resume() })
     this.popKind = kind; this.popFrom = from
     from.setAttribute('aria-expanded', 'true')
     this.w.holder.append(this.pop); this.w.ui.host.toggleAttribute('data-popped', true)
+    addEventListener('pointerdown', this.elsewhere, true)
     this.fill(); this.placePop()
   }
   /** Typefaces, each shown as itself once it scrolls into sight. */
@@ -365,7 +384,24 @@ export class Toolbar {
     setTimeout(() => list.querySelector('[aria-pressed=true]')?.scrollIntoView({ block: 'center' }))
     return list
   }
-  private placePop() { if (this.pop && this.popFrom) this.beside(this.pop, this.popFrom.getBoundingClientRect(), 12) }
+  /** Go from one panel to another, in the same place. */
+  private turnTo(kind: Pop) { this.popKind = kind; this.fill(); this.placePop() }
+  /** Where the selection is, in the window. */
+  private picked: Rect | null = null
+  /** What a panel is about ought to be seen to change, so where there is room, it stands to one side of that. */
+  private placePop() {
+    const { pop, popFrom, w } = this
+    if (!pop || !popFrom) return
+    this.beside(pop, popFrom.getBoundingClientRect(), 12)
+    const words = popFrom === this.acts ? this.picked : w.typingAt
+    if (!words) return
+    const r = rectOf(pop), all = [words, ...(popFrom === this.acts ? [rectOf(this.acts)] : [])]
+    if (!all.some(b => r.x < b.x + b.w + 10 && r.x + r.w > b.x - 10 && r.y < b.y + b.h + 10 && r.y + r.h > b.y - 10)) return
+    for (const l of [all, [words]]) {
+      const right = Math.max(...l.map(b => b.x + b.w)) + 18, left = Math.min(...l.map(b => b.x)) - r.w - 18, x = right + r.w <= innerWidth - 8 ? right : left >= 8 ? left : null
+      if (x !== null) { pop.style.left = `${x}px`; return }
+    }
+  }
 
   private fill() {
     const w = this.w, p = w.prefs, pop = this.pop!
@@ -387,6 +423,12 @@ export class Toolbar {
       const hint = typeof why === 'function' ? why(w) : why
       return h('button', { type: 'button', class: 'item', onclick: run }, h('span', {}, label, ...(hint ? [h('small', {}, hint)] : [])))
     }
+    // The way from a tool's settings to the colour panel, with what is in hand to be seen on it.
+    const dyes = () => {
+      const f = finishOf(w.finish), b = item('Colours and textures', f?.name, () => this.turnTo('color')), dot = h('i', { class: 'dyed', style: w.color ? `--c:${w.color}` : '' })
+      if (f && w.color) { const c = h('canvas', { width: 48, height: 48 }); swatch(c, f.id, w.color); dot.append(c) }
+      b.append(dot); return b
+    }
     const pc = (v: number) => `${Math.round(v * 100)}%`
     let preview: (() => void) | undefined
     const kids: Node[] = []
@@ -399,7 +441,7 @@ export class Toolbar {
         preview()
         const inks = p.small || this.cramped ? h('div', { class: 'inks' }, ...(kind === 'marker' ? p.markerInks : p.inks).map(col =>
           h('button', { class: 'ink' + (col === s.color ? ' on' : ''), type: 'button', style: `--c:${col}`, 'aria-label': `Colour ${col}`, 'aria-pressed': col === s.color, onclick: () => { w.setColor(col); this.fill() } }))) : ''
-        kids.push(h('h2', {}, NAMES[kind][0]), c, ...(inks ? [inks] : []),
+        kids.push(h('h2', {}, NAMES[kind][0]), c, ...(inks ? [inks] : []), ...(kind === 'marker' ? [] : [dyes()]),
           slider('Thickness', 1, kind === 'marker' ? 60 : 40, 0.5, s.size, v => w.setSize(v), v => `${v}`),
           slider('Strength', 0.1, 1, 0.05, s.alpha, v => { s.alpha = v; w.setPrefs({}) }, pc),
           slider('Smoothing', 0, 1, 0.05, p.smooth, v => w.setPrefs({ smooth: v }), pc),
@@ -435,8 +477,8 @@ export class Toolbar {
             h('button', { type: 'button', 'aria-label': nameOf(k), title: nameOf(k), 'aria-pressed': s.kind === k, html: SHAPE_ICON[k], onclick: () => set({ kind: k }) }))),
           h('h2', {}, 'Draw with'),
           h('div', { class: 'shapes pens', role: 'group', 'aria-label': 'Draw with' }, ...PENS.map(k => {
-            const [name] = NAMES[k], { color, alpha, size } = p.pens[k]
-            return h('button', { type: 'button', 'aria-label': name, title: name, 'aria-pressed': s.pen === k, onclick: () => set({ pen: k, color, alpha, size: Math.min(k === 'marker' ? 40 : 20, size) }) }, penSample(k, s.pen === k ? s.color : color))
+            const [name] = NAMES[k], { color, alpha, size, finish } = p.pens[k]
+            return h('button', { type: 'button', 'aria-label': name, title: name, 'aria-pressed': s.pen === k, onclick: () => set({ pen: k, color, finish, alpha, size: Math.min(k === 'marker' ? 40 : 20, size) }) }, penSample(k, s.pen === k ? s.color : color))
           })),
           slider('Thickness', 1, s.pen === 'marker' ? 40 : 20, 0.5, s.size, v => w.setShape({ size: v }), v => `${v}`),
           ...(wavy ? [slider('Frequency', 1, 14, 0.5, s.waves, v => w.setShape({ waves: v }), v => `${v}`), slider('Height', 2, 48, 1, s.height, v => w.setShape({ height: v }), v => `${v}`)] : []),
@@ -454,9 +496,9 @@ export class Toolbar {
           item(w.slide === null ? 'Clear this page' : 'Clear this slide', undefined, () => { this.closePopover(); w.clear() }))
         break
       case 'text':
-        kids.push(this.faces(p.text.face, p.text.font, (font, face) => { p.text.font = font; p.text.face = face; w.setPrefs({}) }),
+        kids.push(dyes(), this.faces(p.text.face, p.text.font, (font, face) => w.setLetters({ font, face })),
           slider('Size', 10, 96, 1, p.text.size, v => w.setSize(v), v => `${v}`),
-          toggle('Bold', p.text.bold, v => { p.text.bold = v; w.setPrefs({}) }),
+          toggle('Bold', p.text.bold, v => w.setLetters({ bold: v })),
           h('p', {}, 'Start a line with “- ” for a bullet, “[] ” for a box to tick, or “# ” for a heading. Drag to choose how wide lines run.'))
         break
       case 'note':
@@ -464,7 +506,17 @@ export class Toolbar {
         break
       case 'faces': {
         const one = w.selected().find(i => i.type === 'text' || i.type === 'note')
-        if (one) kids.push(this.faces(one.face, one.type === 'text' ? one.font : 'sans', (font, face) => w.setFace(font, face), one.type === 'note'))
+        if (!one) break
+        const now = () => w.selected().find((i): i is TextItem => i.type === 'text'), mine = () => { const i = now(); return !!i && p.words.font === i.font && p.words.face === i.face }
+        const own = toggle('Convert my handwriting to this', mine(), () => { const i = now(); if (i) w.setPrefs({ words: mine() ? { font: 'hand' } : { font: i.font, ...(i.face && { face: i.face }) } }) })
+        kids.push(this.faces(one.face, one.type === 'text' ? one.font : 'sans', (font, face) => void w.setFace(font, face).then(() => own.setAttribute('aria-checked', String(mine()))), one.type === 'note'), ...(w.env.read && now() ? [own] : []))
+        break
+      }
+      case 'color': {
+        const now = this.colours
+        if (!now) break
+        this.palette ??= new Palette({ ink: c => c && w.setColor(c), make: id => w.setFinish(id), keep: () => { this.closePopover(); w.adopt() } })
+        this.palette.set(now); kids.push(this.palette.el)
         break
       }
       case 'stamp': {
@@ -500,7 +552,7 @@ export class Toolbar {
           ...(w.ui.host.dataset.look ? [] : [choice('Tray colour', [['auto', 'Match Mac'], ['light', 'Light'], ['dark', 'Dark']], p.theme, v => w.setPrefs({ theme: v }))]),
           h('hr'),
           ...w.env.menu.filter(a => a.when?.(w) ?? true).map(a => item(a.label, a.hint, () => { this.closePopover(); w.env.run(a.id, w) })),
-          item('Keyboard shortcuts', undefined, () => { this.popKind = 'keys'; this.fill(); this.placePop() }),
+          item('Keyboard shortcuts', undefined, () => this.turnTo('keys')),
           item(mac ? 'Clear the screen' : w.slide === null ? 'Clear this page' : 'Clear this slide', undefined, () => { this.closePopover(); w.clear() }))
         break
       }
@@ -510,7 +562,7 @@ export class Toolbar {
         // Beside a slide the notes come first, since those are the keys less likely to be known.
         if (w.kind === 'sheet') kids.push(h('h2', {}, 'Notes and typing, with the pen down'), keys([['B', 'Show or hide notes'], ['N', 'New note, or type on a page'], ['S', 'Cut a part out'], ['⇥', 'Add a branch'], ['⇧↵', 'Add the next one'], ['↵', 'Write in it'], ['Space', 'Open it large'], ['M', 'Shrink it'], ['F', 'Fold its branch'], ['J', 'Join it to…'], ['L', 'Arrange them all'], ['1 – 6', 'Mark it']]))
         kids.push(h('h2', {}, 'While a pen is in hand'), keys([
-          ['P', 'Last pen'], ['H', 'Highlighter'], ['A', 'Free-form highlight'], ['E', 'Eraser'], ['S', 'Select'], ['G', 'Shapes'], ['U', 'Wavy underline'], ['T', 'Text'], ['N', 'Sticky note'], ['B', 'Block prints'],
+          ['P', 'Last pen'], ['H', 'Highlighter'], ['A', 'Free-form highlight'], ['E', 'Eraser'], ['S', 'Select'], ...(w.env.read ? [['W', 'Turn what I wrote into neat words'] as const] : []), ['G', 'Shapes'], ['U', 'Wavy underline'], ['T', 'Text'], ['N', 'Sticky note'], ['B', 'Block prints'],
           ['C', 'Cover'], ['L', 'Laser'], ['F', 'Fading ink'], ['O', 'Spotlight'], ['1 – 6', 'Colours'], ['[  ]', 'Thinner, thicker'],
           ['⌘Z', 'Undo'], ['⇧⌘Z', 'Redo'], ['M', 'Smaller tray'], ['Esc', 'Use the page'], ...(w.env.rough ? [['R', 'Rough sheet'] as const] : []), ...(w.pager ? [['←  →', 'Turn slides'] as const, ['X', 'Leave slide out'] as const] : []),
         ]))
@@ -536,6 +588,13 @@ function penSample(pen: PenKind, color: string) {
   x.scale(2, 2)
   paint(x, { id: '', z: 0, layer: 'page', type: 'stroke', pen, color, size: { marker: 12, nib: 6, ball: 2.5 }[pen as string] ?? 4.5, alpha: pen === 'marker' ? 0.75 : 1, pts, sim: false, smooth: 0.4 })
   return c
+}
+
+/** A few loops in one pen, to show what it would be like in something else. */
+function loops(pen: PenKind, size: number): Stroke {
+  const pts: number[] = []
+  for (let k = 0; k <= 90; k++) { const t = k / 90, a = t * 17.4 - 1.2; pts.push(t * 92 + Math.sin(a) * 13, -Math.cos(a) * 17 * (1 - t * 0.35), 0.3 + 0.5 * Math.abs(Math.sin(t * 8))) }
+  return { id: '', z: 0, layer: 'page', type: 'stroke', pen, color: '', size: Math.max(5, Math.min(pen === 'nib' ? 12 : 8, size)), alpha: 1, pts, sim: false, smooth: 0.4 }
 }
 
 /** A looping scribble showing the pen as it is set now. */

@@ -16,7 +16,7 @@ export function invert([a, b, c, d, e, f]: Matrix): Matrix {
 }
 
 /** Smooth pens go in as real curves. Textured pens, lettering and notes go in as sharp pictures. */
-const asCurve = (i: Item): i is Stroke | Shape => i.type === 'shape' || (i.type === 'stroke' && !hasGrain(i.pen))
+const asCurve = (i: Item): i is Stroke | Shape => i.type === 'shape' || (i.type === 'stroke' && !i.finish && !hasGrain(i.pen))
 
 /** A highlighter stroke's outline where it lies on the page. Its path is made of points alone, so they can simply be moved. */
 const outlineOn = (p: Placed & { item: Stroke }) => pathOf(p.item).replace(/(-?[\d.]+(?:e-?\d+)?) (-?[\d.]+(?:e-?\d+)?)/g, (_, x, y) => `${+(x * p.tf.s + p.tf.dx).toFixed(2)} ${+(y * p.tf.s + p.tf.dy).toFixed(2)}`)

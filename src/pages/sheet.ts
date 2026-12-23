@@ -1,6 +1,7 @@
 import { Writer, uid, type Env } from '../core/writer'
 import { luminance } from '../core/paint'
 import { I, type Icon } from '../app/icons'
+import { hand } from '../app/hand'
 import { dress, dressPlainly, h, iconButton, menu, tell, type Choice } from '../app/ui'
 import { drawAcross, enliven, foldPicture, petals, unroll } from '../app/flourish'
 import { coverOf } from '../app/store'
@@ -630,7 +631,7 @@ const env: Env = {
     if (!w.doc.unsaved && !desk?.waitingToSave) tell('unsaved', false)
   },
   watchInk: cb => kv.watch<SavedInk>(inkKey(meta.id), cb),
-  loadPrefs, savePrefs, watchPrefs,
+  loadPrefs, savePrefs, watchPrefs, ...hand(),
   shows(i) {
     const k = keyOf(i)
     if (!k) return true
@@ -703,6 +704,7 @@ const env: Env = {
     setTimeout(() => void notes().then(d => { layTyping(k); d.typeAt(k, { clientX: at.x, clientY: at.y }, wide) })); return true
   },
   grab: at => !!desk?.grab({ clientX: at.x, clientY: at.y }),
+  typed: { on: () => !!desk?.editing?.tool, words: () => desk?.typing.e?.getText().slice(0, 200) ?? '', at: () => { const r = desk?.typing.e?.view.dom.closest('.card')?.getBoundingClientRect(); return r ? { x: r.x, y: r.y, w: r.width, h: r.height } : null }, wear: p => void desk?.restyle(p), resume: () => desk?.typing.e?.commands.focus(undefined, { scrollIntoView: false }) },
   onClose: () => { if (document.fullscreenElement) void document.exitFullscreen(); else { w.setMode('browse'); w.toast('Press P to pick the pen up again.') } },
 }
 

@@ -67,7 +67,7 @@ test('a double press types at that place, and the menu there has the rest', asyn
   await card('Beside it').click(); await pause(150); await f.locator('#cardbar').getByRole('button', { name: 'How large' }).click(); await f.getByRole('menuitemradio', { name: 'Larger', exact: true }).click(); await pause(200)
   assert.equal((await cards()).find(x => says(x) === 'Beside it')!.size, 1.8); await onLine('Beside it')
   await f.locator('#cardbar').getByRole('button', { name: 'Put a box round it' }).click(); await pause(150); assert.equal(await card('Beside it').evaluate(e => e.classList.contains('boxed')), true); await f.locator('#cardbar').getByRole('button', { name: 'Take the box away' }).click(); await pause(150)
-  await f.locator('#cardbar').getByRole('button', { name: 'Colour' }).click(); await f.getByRole('button', { name: 'Madder' }).click(); await pause(150); assert.equal((await cards()).find(x => says(x) === 'Beside it')!.ink, '#c0282d')
+  await f.locator('#cardbar').getByRole('button', { name: 'Colour' }).click(); await f.getByRole('button', { name: 'Madder' }).click(); await pause(150); assert.equal((await cards()).find(x => says(x) === 'Beside it')!.ink, '#d3233b'); await p.keyboard.press('Escape')
 })
 
 test('dragged, it keeps to the lines and to the page, and takes the handwriting on it along', async () => {

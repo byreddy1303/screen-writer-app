@@ -1,20 +1,24 @@
 import { chooseHome, darkAt, homesOf, keepOnly, locate, lookAgain, makeAnchor, pathTo, refind, relearn, scrollerAt, sheetUnder, stale, thingOf, viewOf } from './anchor'
 import { InkDoc } from './doc'
 import { above, foreign, innerDoc, meet, rectOf, setCovered, windowOf } from './frames'
-import { bounds, dist, inPolygon, layText, overlaps, piece, rub, samples, segDist, noteFont, textFont, touches, transform, union, LINE, NOTE_FONT, NOTE_PAD } from './geometry'
+import { bounds, dist, inPolygon, layText, lettering, overlaps, piece, rub, sag, samples, segDist, needs, noteFont, textFont, textWidth, touches, transform, union, LINE, NOTE_FONT, NOTE_PAD } from './geometry'
 import { Bars, BLEND, elementFor, Layer, makeHost, STILL, TOP, type Sight, type Tf } from './layers'
 import { Steady } from './steady'
 import { shape, type Sample } from './hand'
 import { mostly } from './dark'
+import { finishOf, ownColours, pictureOf, spread as reach, styleOf } from './finish'
 import { atNight, isMarker, isWriting, loadFace, loadPictures, luminance, paint, paintStroke, strokeShape, washOf } from './paint'
 import { boxOf, dotsOf, endsOf, isFormed, lookUnder, refit, restyled, type Dot } from './fit'
 import { arrow, isScribble, meant, perfect, region, wavy, type Mark } from './recognise'
 import { between, bow, dense, drawn, edges, flat3, gap, isLine, isWave, make, pairs, type Looks, type XY } from './shapes'
 import { DEFAULT_PREFS, isPen, mergePrefs } from './types'
 import type { Stamp, Tape, Cover, Anchor, FontKind, Item, LayerKey, Note, PenKind, PenStyle, Prefs, Pt, Rect, SavedInk, Shape, Stroke, TextItem, Tool } from './types'
+import { hear, latest, plan, typeset } from './convert'
 import { tidy } from './tidy'
+import colours from './colours.css'
 import css from './style.css'
 import { Toolbar } from './toolbar'
+import { bare, type Read } from './guesses'
 import { dressIn } from './woven'
 
 export type Mode = 'draw' | 'browse'
@@ -68,8 +72,17 @@ export interface Env {
   night?(): boolean
   /** This place has typing of its own, with more to it than a plain box among the ink. True if it has taken it over. `wide` is how far the pen was dragged. */
   type?(at: Pt, wide: number): boolean
+  /** Words that are being typed there just now. What the tray's text tool is set to goes for them as well. */
+  typed?: { on(): boolean; words(): string; /** Where in the window. */ at(): Rect | null; wear(p: Partial<Prefs['text']>): void; resume(): void }
   /** Something typed lies at this point, which isn't ink and can't be picked with it. True if it has been taken up. */
   grab?(at: Pt): boolean
+  /**
+   * What each line of handwriting says. A line is a list of strokes, each x, y, x, y and so on, in points of
+   * an A4 page. Left out where nothing here can read.
+   */
+  read?(lines: number[][][], /** For something about it that is worth saying with the result. */ tell?: (note: string) => void): Promise<Read[]>
+  /** Words that were read here have been put right, which may help the next time. Both are the whole of what was read together. */
+  taught?(was: string, now: string): void
 }
 
 interface Live { layer: Layer; pen: PenKind; style: PenStyle; pts: number[]; /** When each point arrived. */ at: number[]; ahead: Sample[]; ruled: boolean; pointer: string; flat: boolean; held: number; /** Whether it lies on something dark, and when that was last looked at. Only highlighter needs to know, and at night all ink in a note. */ glow: boolean; judged: number; hub?: Pt; snapped?: Stroke; fade: boolean;
@@ -98,6 +111,13 @@ type Gesture =
 export const uid = () => crypto.randomUUID().slice(0, 13)
 const HOLD_MS = 480, HOLD_AREA_MS = 380
 const FADE_AFTER = 2200, FADE_FOR = 900, LASER_MS = 900
+
+/** What a finish can be given to. Highlighter has to let the words through. */
+const canWear = (i: Item): i is Stroke | TextItem => i.type === 'text' || (i.type === 'stroke' && !isMarker(i))
+/** Something in a new colour. A finish that has colours of its own makes way for it. */
+const plainer = (i: Item): Item => { if (!i.finish || finishOf(i.finish)?.tinted) return i; const { finish: _, ...rest } = i; return rest as Item }
+/** A colour as Convert carries it along, with what the ink is made of. */
+const lookOf = (c: string) => { const [color, finish] = c.split(' '); return { color, ...(finish && { finish }) } }
 
 export class Writer {
   readonly doc = new InkDoc()
@@ -132,7 +152,15 @@ export class Writer {
   private pointer: Pt | null = null
   private laser: { x: number; y: number; t: number }[] = []
   private fading: { layer: Layer; item: Stroke; t: number }[] = []
-  private editor: { el: HTMLTextAreaElement; place(): void; done(): void } | null = null
+  private editor: { el: HTMLTextAreaElement; place(): void; done(): void; item(): TextItem | Note; wear(f: (i: TextItem | Note) => TextItem | Note): void } | null = null
+  /** The words being typed in a box just now, if there are any. */
+  get typing(): TextItem | Note | null { const e = this.editor; return e ? { ...e.item(), text: e.el.value } : null }
+  /** Where they are in the window. */
+  get typingAt(): Rect | null { const r = this.editor?.el.getBoundingClientRect(); return r ? { x: r.x, y: r.y, w: r.width, h: r.height } : this.busy ? this.env.typed!.at() : null }
+  /** Something is being typed with the text tool just now, here or in a place that has typing of its own. */
+  get busy() { return !!this.editor || (this.prefs.tool === 'text' && !!this.env.typed?.on()) }
+  /** Go back to typing after something else had the keys, such as a slider. */
+  resume() { if (this.editor) this.editor.el.focus(); else if (this.busy) this.env.typed!.resume() }
   private lastAnchor: { a: Anchor | undefined; box: Rect; t: number; layer: LayerKey } | null = null
   private queued = false
   private liveQueued = false
@@ -144,10 +172,11 @@ export class Writer {
     if (env.kind === 'sheet' || env.kind === 'note') {
       // On our own pages the title bar (z-index 12) stays above the ink and within reach.
       this.hosts.forEach((h, i) => { h.host.style.zIndex = String([9, 10, 11, 13, 14][i]) })
+      this.bars = new Bars(11)
     }
     for (const h of [this.glow, this.hl, this.ink]) h.root.innerHTML = `<style>${css}</style><slot></slot>`
     this.hl.host.style.mixBlendMode = BLEND.hl; this.glow.host.style.mixBlendMode = BLEND.glow
-    this.ui.root.innerHTML = `<style>${css}</style>`
+    this.ui.root.innerHTML = `<style>${css}</style><style>${colours}</style>`
     this.live.style.cssText = this.coat.style.cssText = this.wash.style.cssText = 'position:fixed;left:0;top:0;pointer-events:none;'
     this.liveHost.root.append(this.live); this.glow.root.append(this.coat); this.hl.root.append(this.wash)
     this.wash.style.zIndex = '1'
@@ -346,6 +375,7 @@ export class Writer {
   }
   get color(): string | null {
     const { tool, text, note } = this.prefs
+    if (this.editor) return this.editor.item().color
     if (tool === 'text') return text.color
     if (tool === 'note') return note.color
     if (tool === 'stamp') return this.prefs.stamp.color
@@ -354,19 +384,23 @@ export class Writer {
 
   get kind() { return this.env.kind }
   /** Another typeface for the words that are picked. */
-  setFace(font: FontKind, face: string | undefined) {
+  async setFace(font: FontKind, face: string | undefined) {
     const old = this.selected().filter((i): i is TextItem | Note => i.type === 'text' || i.type === 'note')
-    void (face ? loadFace(face) : Promise.resolve(true)).then(() => this.doc.change(old, old.map(i => { const { face: _, ...rest } = i; return { ...rest, ...(i.type === 'text' && { font }), ...(face && { face }) } as Item })))
+    await loadFace(needs({ font, face }))
+    this.doc.change(old, old.map(i => { const { face: _, ...rest } = i; return { ...rest, ...(i.type === 'text' && { font }), ...(face && { face }) } as Item }))
   }
 
   setColor(color: string) {
     const p = this.prefs, t = p.tool
     if (this.selection.size) {
       const old = this.selected()
-      return this.doc.change(old, old.map(i => ({ ...i, color })))
+      return this.doc.change(old, old.map(i => ({ ...plainer(i), color })))
     }
     this.fitted = null
-    if (t === 'text') p.text.color = color
+    if (this.editor) { this.editor.wear(i => ({ ...plainer(i), color }) as TextItem | Note); if (t !== this.editor.item().type) return }
+    const now = t === 'text' ? p.text : this.style
+    if (now && 'finish' in now) Object.assign(now, { finish: finishOf(now.finish)?.tinted ? now.finish : undefined })
+    if (t === 'text') { p.text.color = color; this.env.typed?.wear({ color, finish: p.text.finish }) }
     else if (t === 'note') p.note.color = color
     else if (t === 'stamp') { p.stamp.color = color; p.stamp.what = 'motif' }
     else {
@@ -377,10 +411,63 @@ export class Writer {
     this.setPrefs({})
   }
 
+  /** Whether something lies on dark paper, where that makes a difference to it: colours that a finish brings along are paler there. A note's own night is seen to as it is drawn. */
+  private clothed<T extends Item>(i: T, l = this.on(i), t = l ? l.tf(i) : STILL): T {
+    const dark = ownColours(i.finish) && !this.env.night && !!l && (this.onDark(l, i, t) ?? !!i.onDark)
+    if (dark === !!i.onDark) return i
+    const { onDark: _, ...rest } = i
+    return (dark ? { ...rest, onDark: true } : rest) as T
+  }
+  /** Whether what the colour panel is about lies on dark paper. */
+  get onBoard(): boolean {
+    if (this.night || this.env.night) return this.night
+    const i = this.selected()[0], l = i && this.on(i), at = this.typingAt
+    return l ? !!this.onDark(l, i, l.tf(i)) : this.under(() => (at ? darkAt(at.x + 4, at.y + 4) : darkAt(innerWidth / 2, innerHeight / 2)))
+  }
+  /** What the ink in hand is made of, or what is selected. */
+  get finish(): string | undefined {
+    if (this.selection.size) return this.selected().find(canWear)?.finish
+    if (this.editor) return this.editor.item().finish
+    return this.prefs.tool === 'text' ? this.prefs.text.finish : this.prefs.tool === 'area' ? undefined : (this.style as PenStyle | null)?.finish
+  }
+  /** Whether there is something in hand, or selected, that a finish can be given to. */
+  get wearable() { return this.selection.size ? this.selected().some(canWear) : this.editor ? this.editor.item().type === 'text' : this.prefs.tool === 'text' || (!!this.style && this.prefs.tool !== 'area' && !this.bright) }
+  setFinish(id: string | undefined) {
+    const f = finishOf(id), wear = <T extends { color: string; finish?: string }>(x: T): T => {
+      const { finish: _, ...rest } = x
+      // One with colours of its own brings them.
+      return { ...rest, color: f && !f.tinted ? f.base : x.color, ...(f && { finish: f.id }) } as T
+    }
+    if (this.selection.size) { const old = this.selected().filter(canWear); return this.doc.change(old, old.map(i => this.clothed(wear(i)))) }
+    if (this.editor) { this.editor.wear(i => (canWear(i) ? this.clothed(wear(i)) : i)); if (this.prefs.tool !== 'text') return this.emit() }
+    const p = this.prefs, s = p.tool === 'text' ? p.text : this.style as PenStyle | null
+    if (!s) return
+    const now = wear(s); s.color = now.color; s.finish = now.finish
+    if (s === p.text) this.env.typed?.wear({ color: now.color, finish: now.finish })
+    this.setPrefs({})
+  }
+  /** How typed words are lettered from now on, and with them the ones being typed just now. */
+  setLetters(v: Partial<Pick<Prefs['text'], 'font' | 'face' | 'bold'>>) {
+    const t = Object.assign(this.prefs.text, v)
+    this.editor?.wear(i => { if (i.type !== 'text') return i; const { face: _, bold: _b, ...rest } = i; return { ...rest, font: t.font, ...(t.face && { face: t.face }), ...(t.bold && { bold: true as const }) } })
+    void loadFace(needs(t)).then(() => this.editor?.place())
+    this.env.typed?.wear(v)
+    this.setPrefs({})
+  }
+  /** Go on writing in the colour, and what it is made of, of the words or strokes that are selected. */
+  adopt() {
+    const i = this.selected().find(canWear), p = this.prefs
+    if (!i) return
+    const pen = p.pens[p.pen === 'marker' ? 'fountain' : p.pen]
+    pen.color = i.color; pen.finish = i.finish
+    this.selection.clear(); this.setTool(p.pen === 'marker' ? 'fountain' : p.pen)
+    this.toast('Your pen now writes in this, and W keeps it.')
+  }
+
   setSize(size: number) {
     const t = this.prefs.tool
     if (t === 'shape') return this.setShape({ size: clamp(Math.round(size * 2) / 2, 1, 80) })
-    if (t === 'text') this.prefs.text.size = clamp(Math.round(size), 10, 120)
+    if (t === 'text') { const tall = (this.prefs.text.size = clamp(Math.round(size), 10, 120)); this.editor?.wear(i => (i.type === 'text' ? { ...i, size: tall } : i)); this.env.typed?.wear({ size: tall }) }
     else if (t === 'stamp') this.prefs.stamp.size = clamp(Math.round(size), 24, 600)
     else if (t === 'eraser') this.prefs.eraser.size = clamp(Math.round(size), 6, 120)
     else if (this.style?.size) this.style.size = clamp(Math.round(size * 2) / 2, 1, 80)
@@ -402,7 +489,7 @@ export class Writer {
     const p = this.prefs.shape, i = this.picked
     if (!i) return p
     return {
-      ...p, color: i.color, size: i.area ? p.size : i.size, alpha: i.alpha, pen: i.pen, fill: !!i.tint || !!i.area, ...(i.kind !== 'poly' && i.kind !== 'cut' && { kind: i.kind! }),
+      ...p, color: i.color, finish: i.finish, size: i.area ? p.size : i.size, alpha: i.alpha, pen: i.pen, fill: !!i.tint || !!i.area, ...(i.kind !== 'poly' && i.kind !== 'cut' && { kind: i.kind! }),
       ...(i.wave && { waves: Math.round(280 / i.wave[0]) / 2, height: Math.round(i.wave[1] * 2) }), ...(i.bend !== undefined && { bend: i.bend }), ...(i.cells && { cols: i.cells[0], rows: i.cells[1] }),
     }
   }
@@ -415,7 +502,7 @@ export class Writer {
     if (!this.styling) this.doc.begin()
     clearTimeout(this.styling)
     this.styling = window.setTimeout(this.styled, 700)
-    const next = restyled(i, p, this.prefs.shape)
+    const next = this.clothed(restyled(i, p, this.prefs.shape))
     this.doc.change([i], [next])
     if (isMarker(next) && !isMarker(i)) this.rejudge([next])
     this.emit()
@@ -431,7 +518,7 @@ export class Writer {
   }
 
   showBar(show: boolean) { this.bar.show(show); if (!show) this.setMode('browse'); this.stage() }
-  toast(msg: string, action?: { label: string; run(): void }, stay?: number) { this.bar.toast(msg, action, stay); this.stage() }
+  toast(msg: string, action?: { label: string; run(): void }, stay?: number, picks?: { label: string; run(): void }[]) { this.bar.toast(msg, action, stay, picks); this.stage() }
 
   clear() {
     const here = this.doc.items.filter(i => this.visible(i)), what = this.slide === null ? 'page' : 'slide'
@@ -689,6 +776,8 @@ export class Writer {
       const l = this.visible(i) && this.layerFor(i)
       if (!l) continue
       this.where.set(i.id, l)
+      // While its words are being changed, the text box stands in for it.
+      if (i.id === this.editing) continue
       const a = by.get(l); if (a) a.push(i); else by.set(l, [i])
     }
     for (const l of this.layers.values()) l.items = by.get(l) ?? []
@@ -750,7 +839,7 @@ export class Writer {
 
   /** Whether each highlighter stroke seen so far lies on something dark just now, and at night in a note, all other ink. */
   private lit = new Map<string, boolean>()
-  private get night() { return !!this.env.night?.() }
+  get night() { return !!this.env.night?.() }
   /**
    * Whether every stroke that was made on something dark, and has been seen
    * since, still lies on something dark. Then one not seen yet surely does too.
@@ -821,6 +910,7 @@ export class Writer {
   private rejudge(items: Item[]) {
     const fresh: Item[] = []
     for (const i of items) {
+      if (ownColours(i.finish) && !this.night) { const now = this.clothed(i); if (now !== i) fresh.push(now); continue }
       const l = (isMarker(i) || this.night) && this.on(i)
       if (!l) continue
       const is = this.onDark(l, i, l.tf(i))
@@ -974,13 +1064,13 @@ export class Writer {
         const live: Live = {
           layer, pen, style: { ...this.prefs.pens[pen] }, pts: [p.x, p.y, this.pressure(e)], at: [e.timeStamp], ahead: [], ruled: false,
           pointer: e.pointerType, flat: true, held: 0, fade: tool === 'fade', judged: e.timeStamp,
-          glow: (pen === 'marker' || this.night) && this.under(() => darkAt(e.clientX, e.clientY)),
+          glow: (pen === 'marker' || this.night || ownColours(this.prefs.pens[pen].finish)) && this.under(() => darkAt(e.clientX, e.clientY)),
         }
         if (this.mirrored) { const h = this.hubFor(e.clientX, e.clientY), o = layer.origin(); live.hub = { x: h.x - o.x, y: h.y - o.y } }
         this.gesture = { kind: 'pen', live }
       } else if (tool === 'area') {
         this.gesture = { kind: 'pen', live: { layer, pen: 'marker', area: true, style: { ...this.prefs.area, size: 2 }, pts: [p.x, p.y, 0.5], at: [e.timeStamp], ahead: [], ruled: false, pointer: e.pointerType, flat: true, held: 0, fade: false, judged: e.timeStamp, glow: this.under(() => darkAt(e.clientX, e.clientY)) } }
-      } else if (tool === 'shape') this.gesture = { kind: 'shape', layer, a: p, b: p, glow: (this.prefs.shape.pen === 'marker' || this.night) && this.under(() => darkAt(e.clientX, e.clientY)) }
+      } else if (tool === 'shape') this.gesture = { kind: 'shape', layer, a: p, b: p, glow: (this.prefs.shape.pen === 'marker' || this.night || ownColours(this.prefs.shape.finish)) && this.under(() => darkAt(e.clientX, e.clientY)) }
       else if (tool === 'cover') this.gesture = { kind: tool, layer, a: p, b: p }
       else if (tool === 'select') this.beginSelect(e, layer)
       else if (tool === 'stamp') this.gesture = { kind: 'press', layer, a: p, b: p }
@@ -1176,7 +1266,7 @@ export class Writer {
       if (!s) { if (this.pointer) this.pick(this.pointer.x, this.pointer.y); return false }
     }
     if (l.fade) { this.fading.push({ layer: l.layer, item: s, t: performance.now() }); return true }
-    if (!l.hub) { this.neatSoon(this.place(l.layer, s, l.glow)); return true }
+    if (!l.hub) { const made = this.place(l.layer, s, l.glow); this.when.set(made.id, performance.now()); this.neatSoon(made); return true }
     const first = this.home(l.layer, s)
     if (this.night) this.lit.set(first.id, l.glow)
     // Repeats share the first one's place, so the whole figure moves as one.
@@ -1186,7 +1276,7 @@ export class Writer {
   }
   /** Put a finished stroke on the page. `glow` is whether it seemed to lie on something dark while it was drawn. If it is a shape, its dots come out. */
   private place(layer: Layer, s: Stroke, glow: boolean): Stroke {
-    if (isMarker(s)) { glow = this.onDark(layer, lookUnder(s)) ?? glow; if (glow) s = { ...s, glow: true } }
+    if (isMarker(s)) { glow = this.onDark(layer, lookUnder(s)) ?? glow; if (glow) s = { ...s, glow: true } } else if (glow && !this.night) s = { ...(s as Stroke), onDark: true }
     const made = this.home(layer, s)
     if (isMarker(made) || this.night) this.lit.set(made.id, glow)
     this.fitted = isFormed(made) ? made.id : null
@@ -1311,23 +1401,34 @@ export class Writer {
   neatenNow(amount = 0.75) {
     const all = (this.selection.size ? this.selected() : this.doc.items.filter(i => this.visible(i))).filter(Writer.writes)
     if (!all.length) return this.toast('There is no handwriting here to neaten.')
-    const groups = new Map<string, Stroke[]>()
-    for (const i of all) { const k = `${this.homeOf(i)}|${i.anchor?.path.startsWith('[data-') ? i.anchor.path : ''}`, g = groups.get(k); if (g) g.push(i); else groups.set(k, [i]) }
     this.doc.begin()
-    for (const g of groups.values()) this.neaten(g, amount, new Set(g))
+    for (const g of this.together(all)) this.neaten(g, amount, new Set(g))
     this.doc.end()
     this.toast('Neatened.', { label: 'Undo', run: () => this.doc.undo() })
   }
 
-  private neaten(group: Stroke[], amount: number, change: Set<Stroke>, still = false) {
+  /** Items that share a home: those in the same box, and on our own pages those on the same page. */
+  private pageOf(i: Item) { return `${this.homeOf(i)}|${i.anchor?.path.startsWith('[data-') ? i.anchor.path : ''}` }
+  private together(all: Stroke[]): Stroke[][] {
+    const groups = new Map<string, Stroke[]>()
+    for (const i of all) { const k = this.pageOf(i), g = groups.get(k); if (g) g.push(i); else groups.set(k, [i]) }
+    return [...groups.values()]
+  }
+  /** Handwriting in its layer's own space, so writing done at different zooms is compared fairly, and where a printed line lies there. */
+  private laid(group: Stroke[]) {
     const l = this.on(group[0])
-    if (!l) return
+    if (!l) return null
     l.measure()
-    // Worked out in the layer's own space, so writing done at different zooms is compared fairly.
     const o = l.origin(), ts = group.map(i => l.tf(i)), first = l.box(group[0])
-    const flat = group.map((i, n) => ({ made: i.made, pts: i.pts.map((v, j) => (j % 3 === 0 ? v * ts[n].s + ts[n].dx : j % 3 === 1 ? v * ts[n].s + ts[n].dy : v)) }))
+    const flat = group.map((i, n) => ({ made: i.made, color: i.finish ? `${i.color} ${i.finish}` : i.color, pts: i.pts.map((v, j) => (j % 3 === 0 ? v * ts[n].s + ts[n].dx : j % 3 === 1 ? v * ts[n].s + ts[n].dy : v)) }))
     const line = this.env.line && ((y: number) => { const at = this.env.line!(o.x + first.x + first.w / 2, o.y + y); return at === null ? null : at - o.y })
-    const done = tidy(flat, amount, { line, still }), del: Item[] = [], add: Item[] = []
+    return { l, ts, flat, line }
+  }
+
+  private neaten(group: Stroke[], amount: number, change: Set<Stroke>, still = false) {
+    const at = this.laid(group)
+    if (!at) return
+    const { ts, flat, line } = at, done = tidy(flat, amount, { line, still }), del: Item[] = [], add: Item[] = []
     group.forEach((i, n) => {
       if (!change.has(i) || !this.doc.has(i.id)) return
       const t = ts[n], pts = done[n].map((v, j) => (j % 3 === 2 ? v : Math.round(((v - (j % 3 ? t.dy : t.dx)) / t.s) * 100) / 100))
@@ -1335,6 +1436,103 @@ export class Writer {
       del.push(i); add.push({ ...i, pts })
     })
     if (add.length) this.doc.change(del, add)
+  }
+
+  /* ---------- handwriting into type ---------- */
+
+  /** Some handwriting is being read just now. */
+  private reading = false
+  /** When each stroke was made, for those made since this was opened. */
+  private when = new Map<string, number>()
+  /** What was read here, by the words it became, so that it shows when some are put right. */
+  private heard = new Map<string, string>()
+  /** Ink that couldn't be read. It isn't tried again unless it is selected. */
+  private unread = new Set<string>()
+  /** Whether handwriting is selected, and there is something here that can read it. */
+  get canConvert() { return !!this.env.read && this.canNeaten }
+
+  /** What was written last and is still ink: back to a pause, another page, or words that have been converted already. */
+  private lately(): Stroke[] {
+    const seen = (i: Item) => { const l = this.on(i), o = l?.origin(), b = l?.box(i); return !!l && !!o && !!b && o.x + b.x < innerWidth && o.x + b.x + b.w > 0 && o.y + b.y < innerHeight && o.y + b.y + b.h > 0 }
+    const out: Stroke[] = []
+    for (const i of [...this.doc.items].reverse()) {
+      if (out.length > 1500) break
+      if (this.heard.has(i.id) && out.length) break
+      if (!Writer.writes(i) || this.unread.has(i.id) || !this.visible(i) || !seen(i) || (out.length && this.pageOf(i) !== this.pageOf(out[0]))) continue
+      out.push(i)
+    }
+    out.reverse()
+    const at = out.length ? this.laid(out) : null
+    return at ? latest(at.flat, out.map(i => this.when.get(i.id))).map(n => out[n]) : []
+  }
+
+  /**
+   * Have handwriting read, and set its words in handwritten lettering where it
+   * stood: what is selected, or else what was written last. What can't be read
+   * stays ink.
+   */
+  async convertNow() {
+    if (!this.env.read || this.reading || this.gesture) return
+    const chosen = this.selected().filter(Writer.writes), all = chosen.length ? chosen : this.selection.size ? [] : this.lately()
+    if (!all.length) return this.toast(this.selection.size ? 'There is no handwriting in what is selected.' : this.doc.items.some(i => this.unread.has(i.id) && this.visible(i)) ? 'What is left as ink couldn’t be read. Select it to try again.' : 'There is no handwriting left here to convert.')
+    const letters = this.prefs.words
+    this.reading = true
+    // Neatening would change the ink while it is being read.
+    clearTimeout(this.neatTimer); this.fresh = []
+    const slow = setTimeout(() => this.toast('Reading your handwriting…', undefined, 2e5), 350)
+    let aside = ''
+    try {
+      const jobs = this.together(all).flatMap(group => {
+        const at = this.laid(group)
+        if (!at) return []
+        const kin = this.doc.items.flatMap(i => (i.type === 'text' && i.font === letters.font && i.face === letters.face && this.pageOf(i) === this.pageOf(group[0]) ? [i.size * at.l.tf(i).s] : []))
+        return [{ group, ts: at.ts, flat: at.flat, kin, of: plan(at.flat, at.line) }]
+      })
+      const [said] = await Promise.all([Promise.all(jobs.map(j => hear(j.of, j.flat, lines => this.env.read!(lines, t => { aside = t })))), loadFace(needs(letters)), document.fonts.load(textFont({ size: 20, ...letters }))])
+      const del: Item[] = [], add: TextItem[] = [], type = lettering(letters.font, letters.face), unsure: { id: string; at: number; was: string; or: string[]; by: number }[] = []
+      let stepped = false, left = 0, sums = false
+      jobs.forEach(({ group, ts, flat, kin, of }, n) => {
+        const kept = said[n].filter(s => !s.said.text)
+        for (const { piece } of kept) for (const i of piece.strokes) this.unread.add(group[i].id)
+        sums ||= kept.some(s => s.said.formula); left += kept.filter(s => !s.said.formula).length
+        for (const { piece: p, text, doubts, x, y, size } of typeset(of, said[n], type, kin)) {
+          const was = p.strokes.map(i => group[i]), i = was[0], t = ts[p.strokes[0]], to = (v: number) => Math.round(v * 100) / 100
+          // It may have been rubbed out or moved while it was being read.
+          if (was.some(s => this.doc.get(s.id) !== s)) continue
+          stepped ||= p.stepped && /\d|\b(?![ai]\b)[a-z]\b/i.test(text)
+          const id = uid(), words = text.split(' ')
+          del.push(...was); this.heard.set(id, text)
+          add.push({
+            id, z: Math.max(...was.map(s => s.z)), layer: i.layer, ...(i.anchor && { anchor: i.anchor }), ...(i.slide !== undefined && { slide: i.slide }),
+            type: 'text', at: { x: to((x - t.dx) / t.s), y: to((y - t.dy) / t.s) }, text, size: to(size / t.s), ...letters, ...lookOf(flat[p.strokes[0]].color), ...(i.onDark && { onDark: true }),
+          })
+          for (const d of doubts) if (words[d.at]) unsure.push({ id, at: d.at, was: bare(words[d.at]), or: d.or.map(bare), by: d.by })
+        }
+      })
+      if (!add.length) return this.toast(sums && !left ? 'That is a formula, so it is still ink.' : 'That couldn’t be read, so it is still ink.')
+      // What was selected stays selected, with the words in place of the ink, ready to be moved or resized.
+      if (chosen.length && del.some(i => this.selection.has(i.id))) { for (const i of del) this.selection.delete(i.id); for (const i of add) this.selection.add(i.id) }
+      this.doc.change(del, add)
+      // The four likeliest mistakes, in the order they are read. A word that stands there twice is told by the one before it.
+      const words = add.flatMap(i => i.text.toLowerCase().split(' ').map(bare)), before = (u: { id: string; at: number; was: string }) => (words.filter(w => w === u.was.toLowerCase()).length > 1 && u.at ? `${add.find(i => i.id === u.id)!.text.split(' ')[u.at - 1]} ` : '')
+      const picks = unsure.flatMap((u, n) => u.or.map((now, r) => ({ n, by: u.by + r, label: `${before(u)}${u.was} → ${now}`, run: () => this.swap(u.id, u.at, now) }))).sort((a, b) => a.by - b.by).slice(0, 4).sort((a, b) => a.n - b.n || a.by - b.by)
+      const how = left ? `${left === 1 ? 'One part' : `${left} parts`} couldn’t be read and ${left === 1 ? 'is' : 'are'} still ink.` : sums ? 'The formula is as you wrote it.' : stepped ? 'Powers and small numbers come out level, so check those.' : ''
+      this.toast(['Converted.', aside, how, picks.length ? 'Tap to change:' : how || aside ? '' : chosen.length ? 'Double-click the words to correct them.' : ''].filter(Boolean).join(' '), { label: 'Undo', run: () => this.undo() }, picks.length ? 20000 : 8000, picks)
+    } catch (e) { this.toast((e as Error).message || 'That couldn’t be read just now.', undefined, 9000) } finally { clearTimeout(slow); this.reading = false }
+  }
+  /** Put another reading of a word in its place. */
+  private swap(id: string, at: number, now: string) {
+    const it = this.doc.get(id)
+    // It may have been typed over since.
+    if (it?.type !== 'text' || it.text !== this.heard.get(id)) return
+    const text = it.text.split(' ').map((w, i) => (i === at ? w.replace(bare(w), () => now) : w)).join(' ')
+    this.doc.change([it], [{ ...it, text }]); this.putRight(id, text)
+  }
+  /** Learn from words that were read wrongly. */
+  private putRight(id: string, now: string) {
+    const was = this.heard.get(id)
+    if (was === undefined) return
+    this.heard.set(id, now); this.env.taught?.(was, now)
   }
 
   /* ---------- muggu: strokes repeated around a centre ---------- */
@@ -1388,7 +1586,7 @@ export class Writer {
   /** White ink doesn't show on a white slide, nor blue on a black one. With both in sight, the pen takes up the colour it last had on this kind. */
   private suited(e: PointerEvent) {
     const now = this.color
-    if (!now || this.suit.off || !this.env.suits?.()) return
+    if (!now || ownColours(this.finish) || this.suit.off || !this.env.suits?.()) return
     const dark = this.under(() => darkAt(e.clientX, e.clientY)), light = luminance(now), here = dark ? 'dark' : 'light'
     if (dark ? light >= 0.22 : light <= 0.72) { this.suit[here] = now; return }
     this.setColor(this.suit[here])
@@ -1400,7 +1598,7 @@ export class Writer {
   /** Say so when the ink can barely be seen, such as black on a black slide. Once for each colour and slide. */
   private checkContrast(ink: string, e: PointerEvent) {
     const key = `${this.slide}|${ink}`
-    if (this.judged.has(key) || this.glassOnly) return
+    if (this.judged.has(key) || this.glassOnly || ownColours(this.finish)) return
     this.judged.add(key)
     const dark = this.under(() => darkAt(e.clientX, e.clientY)), light = luminance(ink)
     if (dark ? light > 0.2 : light < 0.92) return
@@ -1560,12 +1758,12 @@ export class Writer {
   /** `wide` is how far the pen was dragged, to choose where lines wrap. */
   private write(kind: 'text' | 'note', layer: Layer, p: Pt, at: Pt, wide: number) {
     const it = this.hit(at.x, at.y, 2)
-    if (it && it.type === kind) { if (it.type !== 'text' || !this.tick(it, at)) this.edit(it) }
+    if (it && it.type === kind) { if (it.type !== 'text') this.edit(it); else if (!this.tick(it, at)) { const n = this.textAt(it, at.x, at.y).at; this.edit(it, [n, n]) } }
     else if (kind === 'text' && this.env.type?.(at, wide > 60 ? wide : 0)) return
     else {
       const base = { id: '', z: 0, layer: layer.key }
       this.edit(kind === 'text'
-        ? { ...base, type: 'text', color: this.prefs.text.color, at: { x: p.x, y: p.y - this.prefs.text.size * 0.7 }, text: '', size: this.prefs.text.size, font: this.prefs.text.font, ...(this.prefs.text.face && { face: this.prefs.text.face }),
+        ? { ...base, type: 'text', color: this.prefs.text.color, at: { x: p.x, y: p.y - this.prefs.text.size * 0.7 }, text: '', size: this.prefs.text.size, font: this.prefs.text.font, ...(this.prefs.text.face && { face: this.prefs.text.face }), ...(this.prefs.text.finish && { finish: this.prefs.text.finish }),
           ...(this.prefs.text.bold && { bold: true as const }), ...(wide > 60 ? { w: wide } : this.env.kind === 'sheet' && { w: this.lineRoom(at) }) }
         : { ...base, type: 'note', color: this.prefs.note.color, at: p, w: 210, text: '', ...(this.prefs.note.face && { face: this.prefs.note.face }) })
     }
@@ -1583,14 +1781,42 @@ export class Writer {
     this.doc.change([it], [{ ...it, text: rows.join('\n') }])
     return true
   }
-  private dbl = (e: MouseEvent) => {
-    if (this.prefs.tool !== 'select') return
-    const it = this.hit(e.clientX, e.clientY, 4)
-    if (it?.type === 'text' || it?.type === 'note') { this.selection.clear(); this.edit(it) }
+  private dbl = (e: MouseEvent) => { if (this.prefs.tool === 'select') this.amend(e.clientX, e.clientY) }
+  /** Type over the words at this point, if there are any, beginning with the word that lies there. */
+  amend(x: number, y: number): boolean {
+    const it = this.hit(x, y, 4)
+    if (it?.type !== 'text' && it?.type !== 'note') return false
+    this.selection.clear(); this.edit(it, it.type === 'text' ? this.textAt(it, x, y).word : undefined)
+    return true
+  }
+  /** Which letter of its text lies at a point of the window, and where the word around it begins and ends. */
+  private textAt(it: TextItem, x: number, y: number): { at: number; word: [number, number] } {
+    const p = this.local(it, x, y), n = it.text.length
+    if (!p) return { at: n, word: [n, n] }
+    let from = 0, line = { text: '', x: 0, font: '' }, start = 0
+    for (const l of layText(it)) {
+      const at = it.text.indexOf(l.text, from)
+      if (at < 0) continue
+      from = at + l.text.length; line = l; start = at
+      if (p.y - it.at.y < l.y + l.h) break
+    }
+    const word = /[\p{L}\p{M}\p{N}'’]/u, room = p.x - it.at.x - line.x
+    let k = 0
+    while (k < line.text.length && textWidth(line.text.slice(0, k + 1), line.font) < room) k++
+    let a = k, b = k
+    while (a > 0 && word.test(line.text[a - 1])) a--
+    while (b < line.text.length && word.test(line.text[b])) b++
+    return { at: start + k, word: [start + a, start + b] }
   }
 
-  private edit(item: TextItem | Note) {
-    const layer = this.on(item)!, isNew = !item.id
+  /** What is being typed over just now. The box shows it, so it isn't drawn as well. */
+  private editing = ''
+  private edit(was: TextItem | Note, pick?: [number, number]) {
+    let item = was, worn = '', lie = '', altered = false
+    const layer = this.on(item)!, isNew = !item.id, { words } = this.prefs
+    // Words that stand on a line of their own are done with when Return is pressed.
+    const single = !isNew && item.type === 'text' && (item.font === 'hand' || (item.font === words.font && item.face === words.face)) && !item.w && !item.text.includes('\n')
+    const swap = (id: string) => { this.editing = id; this.spread(); if (!layer.sync()) layer.redraw() }
     const el = document.createElement('textarea')
     el.className = `editor ${item.type}`
     if (item.type === 'text' && item.w) el.classList.add('wraps')
@@ -1599,31 +1825,47 @@ export class Writer {
     el.placeholder = item.type === 'text' ? 'Type here' : 'Write a note'
     const place = () => {
       const o = layer.origin(), t = isNew ? { s: 1, dx: 0, dy: 0 } : layer.tf(item), size = item.type === 'text' ? item.size : NOTE_FONT
+      const font = item.type === 'text' ? textFont({ ...item, size: size * t.s }) : noteFont(item, size * t.s)
+      // The words in the box lie exactly where they are drawn on the page, with some room around for tall letters.
+      const pad = item.type === 'text' ? Math.round(size * t.s * 0.2) : 0, low = item.type === 'text' ? sag(font) : 0
       Object.assign(el.style, {
-        left: `${o.x + item.at.x * t.s + t.dx}px`, top: `${o.y + item.at.y * t.s + t.dy}px`,
-        font: item.type === 'text' ? textFont({ ...item, size: size * t.s }) : noteFont(item, size * t.s),
+        left: `${o.x + item.at.x * t.s + t.dx - pad}px`, top: `${o.y + item.at.y * t.s + t.dy - pad - low}px`, font,
         lineHeight: String(LINE), color: item.type === 'text' ? (this.night ? atNight(item) : item).color : luminance(item.color) > 0.45 ? '#17213a' : '#fff',
-        background: item.type === 'note' ? item.color : '', width: item.w ? `${item.w * t.s}px` : '',
-        padding: item.type === 'note' ? `${NOTE_PAD * t.s}px` : '',
+        ...(item.type === 'note' && { background: item.color }), width: item.w ? `${item.w * t.s + pad * 2}px` : '',
+        padding: item.type === 'note' ? `${NOTE_PAD * t.s}px` : `${pad}px`,
       })
       el.style.height = 'auto'; el.style.height = el.scrollHeight + 'px'
+      // The cloth begins where it does on the page, so nothing moves when the box closes.
+      lie = `${pad}px ${pad + low}px / ${reach(size * t.s).map(v => `${v}px`).join(' ')}`
+      dress()
+    }
+    /** Gold is gold while it is being typed, too. */
+    const dress = () => {
+      const f = item.type === 'text' ? finishOf(item.finish) : undefined, night = this.night || !!item.onDark, ink = (this.night ? atNight(item) : item).color, now = f ? `${f.id} ${ink} ${night} ${lie}` : ''
+      if (now === worn || item.type !== 'text') return
+      worn = now
+      if (!f) { el.classList.remove('worn'); for (const k of Object.keys(styleOf(finishOf('zari')!, ink, ''))) el.style.removeProperty(k); return }
+      void pictureOf(f.id, ink, night).then(url => { if (worn === now) { el.classList.add('worn'); for (const [k, v] of Object.entries(styleOf(f, ink, url, night, lie))) el.style.setProperty(k, v) } })
     }
     let open = true
     const done = () => {
       if (!open) return
       open = false; this.editor = null; el.remove()
       const text = el.value.replace(/\s+$/, '')
+      if (!isNew) swap('')
+      this.emit()
       if (isNew) {
         if (!text) return
         const made = { ...item, text } as TextItem | Note
         this.lastAnchor = null
         this.doc.change([], [this.home(layer, made)])
-      } else if (!text) this.doc.change([item], [])
-      else if (text !== item.text) this.doc.change([item], [{ ...item, text }])
+      } else if (!text) this.doc.change([was], [])
+      else if (text !== was.text || altered) { this.doc.change([was], [{ ...item, text }]); if (text !== was.text) this.putRight(was.id, text) }
     }
     el.addEventListener('input', place)
     el.addEventListener('keydown', e => {
-      if (e.key !== 'Enter' || e.shiftKey || e.metaKey || e.ctrlKey || item.type !== 'text') return
+      if (e.key !== 'Enter' || e.shiftKey || e.metaKey || e.ctrlKey || item.type !== 'text' || e.isComposing) return
+      if (single) { e.preventDefault(); return done() }
       // Carry a list on to the next line, and end it on an empty one.
       const from = el.value.lastIndexOf('\n', el.selectionStart - 1) + 1, line = el.value.slice(from, el.selectionStart), m = line.match(/^(\s*)(-|•|\*|\[[ xX]?\])(\s+)/)
       if (!m) return
@@ -1632,16 +1874,19 @@ export class Writer {
       else el.setRangeText(`\n${m[1]}${m[2].startsWith('[') ? '[ ]' : m[2]}${m[3]}`, el.selectionStart, el.selectionEnd, 'end')
       place()
     })
-    el.addEventListener('blur', done)
+    // A slider in the tray has the keys for a moment. The box stays open, and they come back to it.
+    el.addEventListener('blur', e => { if (!this.bar.holds(e.relatedTarget as Node | null)) done() })
     for (const t of ['keydown', 'keyup', 'keypress'] as const) el.addEventListener(t, ev => {
       ev.stopPropagation()
       if (t === 'keydown' && (ev.key === 'Escape' || (ev.key === 'Enter' && (ev.metaKey || ev.ctrlKey)))) { ev.preventDefault(); done() }
     })
     this.holder.append(el)
-    this.editor = { el, place, done }
-    place()
+    this.editor = { el, place, done, item: () => item, wear: f => { item = f(item); altered = true; place(); this.emit() } }
+    item = this.clothed(item, layer)
+    if (!isNew) swap(item.id)
+    place(); this.emit()
     // The press that opened this is still going; focusing now would be undone when it ends.
-    setTimeout(() => { el.focus(); place() }, 0)
+    setTimeout(() => { el.focus(); if (pick) el.setSelectionRange(...pick); place() }, 0)
   }
 
   /* ---------- wheel and keys ---------- */
@@ -1681,6 +1926,7 @@ export class Writer {
     if (k === 'x' && this.pager && this.env.skip) { this.env.skip(); return true }
     if (k === 'r' && this.env.rough) { this.env.rough(); return true }
     if (k === 'm') { this.setPrefs({ small: !this.prefs.small }); this.bar.layout(); return true }
+    if (k === 'w' && this.env.read) { void this.convertNow(); return true }
     if (k === 'escape') {
       if (this.bar.closePopover()) return true
       if (this.selection.size) { this.selection.clear(); this.drawLiveSoon(); this.emit() } else this.setMode('browse')
@@ -1828,7 +2074,7 @@ export class Writer {
   /** Paint the stroke being made. Highlighter goes on the sheets that the finished ones are on, so that it already joins them. `c` says where. */
   private drawWet(c: CanvasRenderingContext2D, k: number, s: Stroke, dark: boolean) {
     const path = strokeShape(s)
-    if (!isMarker(s)) return paintStroke(c, this.night && dark ? atNight(s) : s, path)
+    if (!isMarker(s)) { const i = s as Stroke; return paintStroke(c, !dark ? i : this.night ? atNight(i) : ownColours(i.finish) ? { ...i, onDark: true } : i, path) }
     const at = c.getTransform(), on = (cv: HTMLCanvasElement, x: CanvasRenderingContext2D, color: string) => {
       this.fitLive(cv, k)
       x.setTransform(1, 0, 0, 1, 0, 0); x.clearRect(0, 0, cv.width, cv.height)

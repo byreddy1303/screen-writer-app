@@ -1,7 +1,9 @@
+import { read, taught } from '../app/reading'
 import { filesOf } from '../core/faces'
 import { kv, type KVCall } from '../platform/kv'
-import { lookForQuestion } from '../rough/question'
+import { inTest, lookForQuestion } from '../rough/question'
 import { ask, type Reply, type State, type ToBackground, type ToPage } from './messages'
+import { macReads } from './reader'
 
 const OFF: State = { on: false, mode: 'browse' }
 const getState = async (): Promise<State> => ((await chrome.storage.session.get('state')).state as State) ?? OFF
@@ -226,6 +228,14 @@ async function handle(m: ToBackground, sender: chrome.runtime.MessageSender): Pr
       for (let i = 0; i < b.length; i += 32768) s += String.fromCharCode(...b.subarray(i, i + 32768))
       return btoa(s)
     }))
+    case 'read': {
+      // The better reader needs something else to come to the front for a moment, and a test may take that for leaving it.
+      const test = !!tab?.id && !ours(tab.url) && (await inFrames(tab.id, inTest)).some(r => r.result)
+      let note = test ? 'This page looks like a test, so one of the two readers was left out. Check the words.' : ''
+      const said = await read(m.lines, async lines => { const s = await macReads(lines, test); if (s.refused) note = 'The better of the two readers didn’t answer, so check the words.'; return s.lines })
+      return { said, note }
+    }
+    case 'taught': return tab?.incognito ? undefined : taught(m.was, m.now)
     case 'rough': return tab?.id && rough(tab)
     case 'roughAt': { if (tab?.id) { const all = await roughs(); all[tab.id] = { open: m.open, set: m.set }; await chrome.storage.session.set({ rough: all }) } return }
     case 'roughHello': return (tab?.id && (await roughs())[tab.id]) || null

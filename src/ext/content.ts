@@ -8,6 +8,7 @@ import { kv } from '../platform/kv'
 import { backup, dated, fileName, getMeta, goesOn, inkKey, lessonId, loadInk, loadPrefs, pageId, saveInk, savePrefs, watchPrefs, type Meta } from '../platform/library'
 import { copyView, savePage } from './capture'
 import type { FromFrame, ToFrame } from './frame'
+import { hand } from './hand'
 import { ask, type State, type ToPage } from './messages'
 import { Pager, type Slide } from './pager'
 import { copyReport } from './report'
@@ -115,7 +116,7 @@ const env: Env = {
   async loadInk() { const ink = await loadInk(id); before = new Set(ink?.items.map(i => i.id)); return ink },
   saveInk: items => saveInk(meta(), items),
   watchInk(cb) { heard = cb; listen(); return () => stop() },
-  loadPrefs, savePrefs, watchPrefs,
+  loadPrefs, savePrefs, watchPrefs, ...hand(),
   exports: [
     { id: 'deck', label: 'Download PDF with my ink', when: slidesOnly, hint: w => skip.size ? `Without the ${skip.size === 1 ? 'slide' : `${skip.size} slides`} you left out, of ${w.pager?.total}` : 'Press X on a slide first to leave it out' },
     { id: 'mine', label: 'Download only slides I wrote on', when: slidesOnly },

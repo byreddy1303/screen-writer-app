@@ -5,6 +5,7 @@ import { drawInk } from '../export/compose'
 import { draw } from '../notes/diagram'
 import type { DiagramKind } from '../notes/paste'
 import type { Meta } from '../platform/library'
+import { clothsIn, cutOut } from './cloths'
 import { asUrl, partsOf, worn } from './wear'
 
 interface Out { dom: HTMLElement; title: string; meta: Meta; items: readonly Item[]; writer: Writer; picture(src: string): Promise<Blob | undefined>; /** Shown by the app itself, which has the fonts. */ forPrint: boolean }
@@ -72,9 +73,9 @@ export async function noteHtml(o: Out): Promise<string> {
   // The borders between pages are pictures the live page made for itself, so they go along.
   const live = getComputedStyle(document.documentElement), edges = ['--edge-m', '--edge-m-size', '--edge-v', '--edge-v-size', '--bead'].map(v => `${v}:${live.getPropertyValue(v)}`).join(';')
   copy.querySelectorAll('.border').forEach(x => x.classList.remove('fresh'))
-  const { faces, rest } = await partsOf(o.forPrint ? ['note.css'] : ['note.css', 'faces.css']), html = copy.outerHTML
+  const { faces, rest } = await partsOf(o.forPrint ? ['note.css'] : ['note.css', 'faces.css']), html = o.forPrint ? cutOut(copy.outerHTML) : copy.outerHTML
   const fonts = o.forPrint ? faces.join('\n') : await worn(faces, `<h1>${o.title}</h1>${html}`, false)
-  return `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${esc(o.title)}</title>${o.forPrint ? '<base href="app://screen-writer/"><link rel="stylesheet" href="faces.css">' : ''}<style>${fonts}${rest}
+  return `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${esc(o.title)}</title>${o.forPrint ? '<base href="app://screen-writer/"><link rel="stylesheet" href="faces.css">' : ''}<style>${fonts}${rest}${await clothsIn(html)}
 html{${edges}}html,body{background:#fff!important}body{padding:0}#page{box-shadow:none;min-height:0;margin:0 auto}#band{height:16px;background:var(--edge-m) 50% 0/var(--edge-m-size) repeat-x}#band::after{display:none}.held{position:relative}.held+*{margin-top:.75em}.ink{position:absolute;max-width:none!important;margin:0!important}.ink.under{mix-blend-mode:multiply}
 @page{size:A4;margin:13mm 4.6mm 14mm}@media screen{html,body{background:#eef2ee!important}#page{margin:28px auto 60px;padding-bottom:70px}.seam{background:#eef2ee}}
 @media print{#page{padding:0;width:auto;max-width:none;background:none}#head,#text>.tiptap,#after{padding-inline:42px!important}#head{padding-top:26px}.seam{break-before:page;height:16px;margin:0 -42px 26px!important;background:none}.seam::before,.seam span{display:none}.tiptap .hand,.hand{margin-inline:-40px!important;break-inside:avoid}h1,h2,h3{break-after:avoid}figure,pre,table,.katex-display{break-inside:avoid}}</style>

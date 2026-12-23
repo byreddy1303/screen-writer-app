@@ -2,6 +2,7 @@ import { Editor } from '@tiptap/core'
 import { blocks, type Host } from '../app/blocks'
 import { native } from '../app/native'
 import { h } from '../app/ui'
+import { clothsIn, cutOut } from '../app/cloths'
 import { asUrl, partsOf, worn } from '../app/wear'
 import type { Artist, Doc } from '../pages/document'
 import { files } from '../platform/kv'
@@ -77,12 +78,12 @@ export class Press implements Artist {
   }
 
   async html(key: string) { return (await this.copy(key)).html }
-  sheet(title: string, parts: string[]) { return sheetOf(title, parts) }
+  async sheet(title: string, parts: string[]) { return sheetOf(title, parts, await clothsIn(parts.join(''))) }
 
   /* ---------- as a picture ---------- */
 
   /** The styles, with only the typefaces that this slide uses, all written out inside. */
-  private async css(html: string): Promise<string> { const { faces, rest } = await this.styles(); return (await worn(faces, html)) + rest }
+  private async css(html: string): Promise<string> { const { faces, rest } = await this.styles(); return (await worn(faces, html)) + rest + (await clothsIn(html)) }
   async face(key: string, scale: number) { const c = await this.copy(key); return this.picture_(c.html, c.w, c.h, scale) }
   /** Any page written as HTML, drawn as a picture. */
   async picture_(html: string, wide: number, tall: number, scale: number): Promise<OffscreenCanvas | null> {
@@ -120,16 +121,16 @@ export class Press implements Artist {
     if (!native.canPrint) return null
     const list = await Promise.all(keys.map(k => this.copy(k))), k = scale * (96 / 72), clear = !!this.setting(keys[0])
     const page = `<!doctype html><html lang="en" class="plainly"><meta charset="utf-8"><base href="${new URL('.', location.href).href}"><link rel="stylesheet" href="faces.css"><link rel="stylesheet" href="sheet.css"><style>${list.map((c, i) => `@page n${i}{size:${(c.w * scale).toFixed(2)}pt ${(c.h * scale).toFixed(2)}pt;margin:0}`).join('')}
-      html,body{background:${clear ? 'none' : '#fff'}!important;margin:0;padding:0;min-height:0} .leafed{break-after:page;break-inside:avoid;overflow:hidden;position:relative} .leafed:last-child{break-after:auto} .leafed>.sheet{box-shadow:none!important;display:block!important;zoom:${k}} .card{box-shadow:none!important;outline:1px solid color-mix(in srgb,var(--c) 30%,#fff)} .typed .card:not(.boxed){outline:0}</style>
-      <body>${list.map((c, i) => `<div class="leafed" style="page:n${i};width:${(c.w * k).toFixed(2)}px;height:${(c.h * k - 0.5).toFixed(2)}px">${c.html}</div>`).join('')}</body></html>`
+      html,body{background:${clear ? 'none' : '#fff'}!important;margin:0;padding:0;min-height:0} .leafed{break-after:page;break-inside:avoid;overflow:hidden;position:relative} .leafed:last-child{break-after:auto} .leafed>.sheet{box-shadow:none!important;display:block!important;zoom:${k}} .card{box-shadow:none!important;outline:1px solid color-mix(in srgb,var(--c) 30%,#fff)} .typed .card:not(.boxed){outline:0}${await clothsIn(list.map(c => c.html).join(''))}</style>
+      <body>${list.map((c, i) => `<div class="leafed" style="page:n${i};width:${(c.w * k).toFixed(2)}px;height:${(c.h * k - 0.5).toFixed(2)}px">${cutOut(c.html)}</div>`).join('')}</body></html>`
     // The bytes belong to the window around this one, and pdf-lib only takes its own.
     return new Uint8Array(await native.printPdf(page))
   }
 }
 
 /** Loose notes one after another on A4, in two columns. */
-export function sheetOf(title: string, parts: string[]) {
+export function sheetOf(title: string, parts: string[], cloths = '') {
   return `<!doctype html><html lang="en" class="plainly"><meta charset="utf-8"><base href="${new URL('.', location.href).href}"><title>${title.replace(/</g, '&lt;')}</title><link rel="stylesheet" href="faces.css"><link rel="stylesheet" href="sheet.css"><style>@page{size:A4;margin:14mm 13mm 15mm}
-    html,body{background:#fff!important;min-height:0;margin:0;color:#1b2142} h1{font:600 24px/1.25 var(--book);margin:0 0 14px} .ones{columns:2;column-gap:16px} .one{break-inside:avoid;margin:0 0 14px} .one .card{position:relative;box-shadow:none!important;outline:1px solid color-mix(in srgb,var(--c) 30%,#fff);width:auto!important} .one small{display:block;text-align:right;color:#59617d;font-size:12.5px;padding-top:3px} .one .card .tiptap{font-size:15px} .from{column-span:all;font:600 16px/1.3 var(--book);margin:14px 0 10px;padding-bottom:4px;border-bottom:1.5px solid #cfd6e2}</style>
-    <body><h1>${title.replace(/</g, '&lt;')}</h1><div class="ones noted">${parts.join('')}</div></body></html>`
+    html,body{background:#fff!important;min-height:0;margin:0;color:#1b2142} h1{font:600 24px/1.25 var(--book);margin:0 0 14px} .ones{columns:2;column-gap:16px} .one{break-inside:avoid;margin:0 0 14px} .one .card{position:relative;box-shadow:none!important;outline:1px solid color-mix(in srgb,var(--c) 30%,#fff);width:auto!important} .one small{display:block;text-align:right;color:#59617d;font-size:12.5px;padding-top:3px} .one .card .tiptap{font-size:15px} .from{column-span:all;font:600 16px/1.3 var(--book);margin:14px 0 10px;padding-bottom:4px;border-bottom:1.5px solid #cfd6e2}${cloths}</style>
+    <body><h1>${title.replace(/</g, '&lt;')}</h1><div class="ones noted">${cutOut(parts.join(''))}</div></body></html>`
 }

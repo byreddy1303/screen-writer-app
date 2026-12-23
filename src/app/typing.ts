@@ -1,4 +1,7 @@
 import type { Editor, Range } from '@tiptap/core'
+import { Palette, sampleText } from '../core/colours'
+import { finishOf } from '../core/finish'
+import { hexOf } from './cloths'
 import { native } from './native'
 import type { Meta } from '../platform/library'
 import { editDiagram } from '../notes/drawing'
@@ -11,13 +14,33 @@ import type { Pick } from './suggest'
 import { h, iconButton, menu, tell, toast, type Choice } from './ui'
 
 export const PIGMENTS = [['Haldi', '#ffd84d'], ['Leaf', '#9fdc8a'], ['Rani', '#ff9cc8'], ['Neel', '#8fcbf5'], ['Kesari', '#ffb86b'], ['Jamun', '#cdb4f5']] as const
-export const INKS = [['Indigo', '#2b3fa0'], ['Madder', '#c0282d'], ['Leaf', '#2f7d43'], ['Rani', '#b0135a'], ['Kesari', '#c96a12'], ['Jamun', '#6b3590']] as const
 
 export const choose = (accept: string, many = true): Promise<File[]> => new Promise(ok => { const i = h('input', { type: 'file', accept, multiple: many }); i.onchange = () => ok([...(i.files ?? [])]); i.click() })
 /** A row of colours to pick from, with a way to have none. */
 export const colours = (at: HTMLElement, list: readonly (readonly [string, string])[], now: string | undefined, set: (c: string | null) => void, none: string) => {
   const row = h('div', { class: 'dots' }, h('button', { type: 'button', class: 'none', title: none, 'aria-label': none, onclick: () => { set(null); m.close() } }), ...list.map(([n, c]) => h('button', { type: 'button', title: n, 'aria-label': n, 'aria-pressed': now === c, style: `--c:${c}`, onclick: () => { set(c); m.close() } })))
   const m = menu(at, [row])
+}
+/** How some typed words look: no ink is the usual one. */
+export interface Dyed { ink?: string; finish?: string; font?: string }
+/** Whether what is typed here lies on dark paper: a blackboard, or a note at night. White slides stay white. */
+export const isDarkUnder = (el: Element) => !!el.closest('.chalk') || (document.documentElement.classList.contains('night') && !el.closest('.noted'))
+/** The colour panel, for words that are typed. It stays open, so that one after another can be tried, beside the words where there is room. */
+export function dyes(at: HTMLElement | { x: number; y: number }, o: { text: string; dark: boolean; on?: Element | null; now(): Dyed; set(l: Dyed): void }) {
+  const own = o.dark ? '#f2f1e8' : '#1b2142', show = () => {
+    const n = o.now(), face = faceName(n.font)?.id, t = sampleText(o.text, { font: 'sans', face })
+    p.set({ color: n.ink ?? own, finish: n.finish, sample: [t], about: `${t.text} ${face}`, dark: o.dark, turns: true, made: true, usual: { name: 'Ordinary ink', is: !n.ink } })
+  }
+  const p = new Palette({
+    ink: c => { const n = o.now(), f = finishOf(n.finish); o.set(c ? { ink: c, finish: f?.tinted ? f.id : undefined } : {}); show() },
+    make: id => { const n = o.now(), f = finishOf(id); o.set({ ink: f && !f.tinted ? f.base : n.ink ?? (f ? own : undefined), finish: id }); show() },
+  })
+  const m = menu(at, [p.el]), b = m.box.getBoundingClientRect(), w = o.on?.getBoundingClientRect()
+  if (w && b.left < w.right + 8 && b.right > w.left - 8 && b.top < w.bottom + 8 && b.bottom > w.top - 8) {
+    const x = w.right + 16 + b.width <= innerWidth - 10 ? w.right + 16 : w.left - 16 - b.width >= 10 ? w.left - 16 - b.width : null
+    if (x !== null) m.box.style.left = `${x}px`
+  }
+  show(); return m
 }
 const LANGUAGES = [['', 'Guess the language'], ['c', 'C'], ['cpp', 'C++'], ['java', 'Java'], ['python', 'Python'], ['javascript', 'JavaScript'], ['typescript', 'TypeScript'], ['sql', 'SQL'], ['bash', 'Shell'], ['xml', 'HTML'], ['css', 'CSS'], ['json', 'JSON'], ['go', 'Go'], ['rust', 'Rust'], ['plaintext', 'Plain']]
 
@@ -53,7 +76,7 @@ export class Typing {
   constructor(private o: Around) {
     this.insert = this.inserts()
     const b = (i: keyof typeof I, label: string, run: (at: HTMLElement) => void) => { const x = iconButton(i, label, () => run(x)); x.addEventListener('pointerdown', y => y.preventDefault()); return x }
-    this.float.append(b('bold', 'Bold', () => this.do(c => c.toggleBold())), b('italic', 'Italic', () => this.do(c => c.toggleItalic())), b('strike', 'Strike through', () => this.do(c => c.toggleStrike())), b('code', 'Code', () => this.do(c => c.toggleCode())), b('mark', 'Highlight', this.mark), b('pen', 'Ink colour', this.tint), b('font', 'Typeface', this.faces), b('link', 'Link', () => void this.editLink()), b('hide', 'Cover, to test yourself', () => this.do(c => c.toggleHide())))
+    this.float.append(b('bold', 'Bold', () => this.do(c => c.toggleBold())), b('italic', 'Italic', () => this.do(c => c.toggleItalic())), b('strike', 'Strike through', () => this.do(c => c.toggleStrike())), b('code', 'Code', () => this.do(c => c.toggleCode())), b('mark', 'Highlight', this.mark), b('dye', 'Colours and textures', this.tint), b('font', 'Typeface', this.faces), b('link', 'Link', () => void this.editLink()), b('hide', 'Cover, to test yourself', () => this.do(c => c.toggleHide())))
     document.body.append(this.float, this.context)
     addEventListener('pointerdown', x => { if ((x.target as HTMLElement).closest?.('.tiptap')) this.dragging = true }, true)
     addEventListener('pointerup', () => { if (this.dragging) { this.dragging = false; setTimeout(() => this.around()) } }, true)
@@ -169,7 +192,17 @@ export class Typing {
     this.buttons.push({ el: b, on }); return b
   }
   mark = (at: HTMLElement) => colours(at, PIGMENTS, this.e?.getAttributes('highlight').color, c => this.do(x => (c ? x.setHighlight({ color: c }) : x.unsetHighlight())), 'No highlight')
-  tint = (at: HTMLElement) => colours(at, INKS, this.e?.getAttributes('textStyle').color, c => this.do(x => (c ? x.setColor(c) : x.unsetColor())), 'Ordinary ink')
+  /** Colours and textures for the selected words, or for what is typed next. */
+  tint = (at: HTMLElement) => {
+    const { e } = this
+    if (!e) return
+    const now = () => e.getAttributes('textStyle') as { color?: string; finish?: string; fontFamily?: string }, { from, to, empty, $from } = e.state.selection, set = (a: Record<string, unknown>) => this.do(c => c.setMark('textStyle', a).removeEmptyTextStyle())
+    dyes(at, {
+      text: (empty ? $from.parent.textContent : e.state.doc.textBetween(from, to, ' ')).slice(0, 200), dark: isDarkUnder(e.view.dom), on: e.view.dom.closest('.card'),
+      now: () => { const n = now(); return { ink: hexOf(n.color) ?? undefined, finish: n.finish ?? undefined, font: n.fontFamily ?? e.view.dom.closest<HTMLElement>('.card')?.style.fontFamily } },
+      set: l => set({ color: l.ink ?? null, finish: l.finish ?? null }),
+    })
+  }
   styles = (at: HTMLElement) => { const { e } = this; if (e) menu(at, ([['Text', 0], ['Heading', 1], ['Smaller heading', 2], ['Smallest heading', 3]] as const).map(([label, l]): Choice => ({ label, checked: l ? e.isActive('heading', { level: l }) : e.isActive('paragraph'), run: () => this.do(c => (l ? c.toggleHeading({ level: l }) : c.setParagraph())) }))) }
   /** Typefaces for the selected words, or for what is typed next. */
   faces = (at: HTMLElement) => {
@@ -181,7 +214,7 @@ export class Typing {
   row(): HTMLElement[] {
     const g = (...k: Node[]) => h('div', { class: 'group' }, ...k)
     return [
-      g(this.tool('head', 'Text style', e => e.isActive('heading'), this.styles), this.tool('font', 'Typeface', e => !!e.getAttributes('textStyle').fontFamily, this.faces), this.tool('bold', 'Bold', e => e.isActive('bold'), () => this.do(c => c.toggleBold()), '⌘B'), this.tool('italic', 'Italic', e => e.isActive('italic'), () => this.do(c => c.toggleItalic()), '⌘I'), this.tool('under', 'Underline', e => e.isActive('underline'), () => this.do(c => c.toggleUnderline()), '⌘U'), this.tool('mark', 'Highlight', e => e.isActive('highlight'), this.mark)),
+      g(this.tool('head', 'Text style', e => e.isActive('heading'), this.styles), this.tool('font', 'Typeface', e => !!e.getAttributes('textStyle').fontFamily, this.faces), this.tool('dye', 'Colours and textures', e => !!e.getAttributes('textStyle').color, this.tint), this.tool('bold', 'Bold', e => e.isActive('bold'), () => this.do(c => c.toggleBold()), '⌘B'), this.tool('italic', 'Italic', e => e.isActive('italic'), () => this.do(c => c.toggleItalic()), '⌘I'), this.tool('under', 'Underline', e => e.isActive('underline'), () => this.do(c => c.toggleUnderline()), '⌘U'), this.tool('mark', 'Highlight', e => e.isActive('highlight'), this.mark)),
       g(this.tool('bullet', 'Bullets', e => e.isActive('bulletList'), () => this.do(c => c.toggleBulletList())), this.tool('number', 'Numbered list', e => e.isActive('orderedList'), () => this.do(c => c.toggleOrderedList())), this.tool('check', 'Checklist', e => e.isActive('taskList'), () => this.do(c => c.toggleTaskList()))),
       g(this.tool('link', 'Link', e => e.isActive('link'), () => void this.editLink(), '⌘K'), this.tool('picture', 'Picture', () => false, () => void this.pickPicture()), this.tool('sum', 'Formula', () => false, () => this.addMath(true)), this.tool('table', 'Table', e => e.isActive('table'), () => this.do(c => c.insertTable({ rows: 3, cols: 3, withHeaderRow: true }))), this.tool('hide', 'Cover these words, to test yourself', e => e.isActive('hide'), () => { if (this.e?.state.selection.empty) toast('Select the words to cover first.'); else this.do(c => c.toggleHide()) }, '⇧⌘H'), this.tool('plus', 'Insert anything', () => false, this.insertMenu, '/')),
     ]
