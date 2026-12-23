@@ -1,6 +1,6 @@
 {
  "format": 1,
- "rev": 29967533,
+ "rev": 29967549,
  "stories": {
   "amaravati": {
    "h": "9020f3a36466",
@@ -315,7 +315,7 @@
    "k": 5
   },
   "mangalagiri": {
-   "h": "6783157d6889",
+   "h": "87e2416bf0f3",
    "c": {
     "file": "Mangalagiri Gali Gopuram.JPG",
     "w": 4000,
@@ -333,8 +333,8 @@
     "say": "A weaver of Mangalagiri at her loom."
    },
    "hook": "Plain cotton, a line of gold, and a tower that everyone can see from the loom.",
-   "n": 0,
-   "r": 1,
+   "n": 24,
+   "r": 7,
    "f": 3,
    "k": 0
   },
@@ -355,7 +355,7 @@
    "k": 0
   },
   "narayanpet": {
-   "h": "b8612288cfa8",
+   "h": "8f80999f2b8c",
    "c": {
     "file": "film:ehNvOFnzUeQ/2",
     "w": 1280,
@@ -365,8 +365,8 @@
     "say": "Narayanpet saris, spread out by the people who sell them."
    },
    "hook": "Checks, a temple border, and eight saris on one warp.",
-   "n": 0,
-   "r": 1,
+   "n": 22,
+   "r": 7,
    "f": 2,
    "k": 0
   },
