@@ -1,6 +1,6 @@
 {
  "format": 1,
- "rev": 29966807,
+ "rev": 29966914,
  "stories": {
   "kalamkari": {
    "h": "39b06034702a",
@@ -17,6 +17,38 @@
    "r": 14,
    "f": 3,
    "k": 16
+  },
+  "ramappa": {
+   "h": "61b950bf880c",
+   "c": {
+    "file": "13th century Ramappa temple, Rudresvara, Palampet Telangana India - 05.jpg",
+    "w": 3976,
+    "h": 2982,
+    "x": 50,
+    "y": 45,
+    "say": "The temple from the front. Each bay of the hall has its own deep eaves, held up by leaning brackets."
+   },
+   "hook": "It stands on a bed of sand, under a tower of bricks that float, and it is named after a sculptor nobody can prove existed.",
+   "n": 21,
+   "r": 12,
+   "f": 0,
+   "k": 0
+  },
+  "thoranam": {
+   "h": "1cce8d1ab5a4",
+   "c": {
+    "file": "Kakatiya Kala Toranam.jpg",
+    "w": 6016,
+    "h": 4016,
+    "x": 50,
+    "y": 60,
+    "say": "One of the four gates of the lost temple, Warangal fort."
+   },
+   "hook": "Four doorways to a temple that isn’t there. You have seen them on every letter the Telangana government sends.",
+   "n": 21,
+   "r": 11,
+   "f": 0,
+   "k": 0
   }
  }
 }
