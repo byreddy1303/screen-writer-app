@@ -58,6 +58,8 @@ async function statics() {
   await cp('src/ext/offscreen.html', 'dist/chrome/offscreen.html')
   for (const out of ['dist/chrome/fonts', 'dist/mac/app/fonts']) { await mkdir(out, { recursive: true }); for (const [name, file] of Object.entries(FONTS)) await cp(`node_modules/${file}.woff2`, `${out}/${name}.woff2`); await faces(out.slice(0, -6)) }
   for (const out of ['dist/chrome/fonts', 'dist/mac/app/fonts']) await cp('node_modules/katex/dist/fonts', out, { recursive: true, filter: f => !/\.(ttf|woff)$/.test(f) })
+  // The stories in Culture. The app looks for newer ones on GitHub, so these are only the ones it was built with.
+  await cp('culture', 'dist/mac/app/culture', { recursive: true })
   for (const f of ['app/app.html', 'app/note.html', 'mac/overlay.html']) await cp(`src/${f}`, `dist/mac/app/${f.split('/')[1]}`)
   const manifest = JSON.parse(await readFile('src/ext/manifest.json', 'utf8'))
   await writeFile('dist/chrome/manifest.json', JSON.stringify({ ...manifest, version }, null, 2))

@@ -1,0 +1,22 @@
+{
+ "format": 1,
+ "rev": 29966807,
+ "stories": {
+  "kalamkari": {
+   "h": "39b06034702a",
+   "c": {
+    "file": "Kalamkari painting.jpg",
+    "w": 4288,
+    "h": 2848,
+    "x": 52,
+    "y": 30,
+    "say": "A painter at work. The jar by his elbow is the iron ink, brown until it meets the cloth."
+   },
+   "hook": "The pen draws in rust, not in colour. The red comes days later, out of a pot of roots, and it lands only where someone has painted an invisible salt.",
+   "n": 21,
+   "r": 14,
+   "f": 3,
+   "k": 16
+  }
+ }
+}

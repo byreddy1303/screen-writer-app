@@ -1,5 +1,6 @@
 import { grab, peek } from '../platform/peek'
 import { readWords } from './eyes'
+import { allPictures, credits, hang, introduce, PLAYER, refresh, settle, tale } from './gallery'
 import { app, BrowserWindow, clipboard, ClipboardItem, desktopCapturer, dialog, globalShortcut, ipcMain, Menu, nativeImage, nativeTheme, net, powerMonitor, protocol, safeStorage, screen, session, shell, systemPreferences, Tray, type Display, type IpcMainInvokeEvent, type MenuItemConstructorOptions } from 'electron'
 import { mkdir, readdir, readFile, unlink, writeFile } from 'node:fs/promises'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
@@ -23,7 +24,7 @@ protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: t
 
 /* ---------- our own pages ---------- */
 
-const CSP = "default-src 'self' blob: data:; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self' data:; connect-src 'self' blob: data:; worker-src 'self' blob:; frame-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'none'"
+const CSP = "default-src 'self' blob: data:; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self' data:; connect-src 'self' blob: data:; worker-src 'self' blob:; frame-src 'self' blob: https://www.youtube-nocookie.com; object-src 'none'; base-uri 'self'; form-action 'none'"
 /** Pages waiting to be laid out as PDFs. They are held here, in memory, and never written to disk. */
 const prints = new Map<string, string>()
 
@@ -31,6 +32,7 @@ function serve() {
   protocol.handle('app', async req => {
     const url = new URL(req.url), print = url.pathname.match(/^\/__print\/([\w-]+)$/)?.[1]
     if (print) return new Response(prints.get(print) ?? '', { headers: { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': "default-src 'none'; style-src 'self' 'unsafe-inline'; img-src data: blob:; font-src 'self' data:" } })
+    const hung = await hang(url.pathname); if (hung) return hung
     const path = normalize(join(ROOT, decodeURIComponent(url.pathname)))
     if (!path.startsWith(ROOT + sep)) return new Response('Not found', { status: 404 })
     const res = await net.fetch(pathToFileURL(path).toString()).catch(() => null)
@@ -53,7 +55,8 @@ function guard(w: BrowserWindow) {
     if (/^(https?|mailto):/.test(url)) void shell.openExternal(url)
   }
   c.on('will-navigate', (e, url) => stay(e, url))
-  c.on('will-frame-navigate', e => stay(e, e.url))
+  // A film in Culture plays in YouTube's own player, in a frame of its own.
+  c.on('will-frame-navigate', e => { if (e.isMainFrame || !e.url.startsWith(`${PLAYER}/embed/`)) stay(e, e.url) })
   c.on('context-menu', (_e, p) => {
     const words = p.misspelledWord ? [...p.dictionarySuggestions.map((s): MenuItemConstructorOptions => ({ label: s, click: () => c.replaceMisspelling(s) })), { label: 'Add to dictionary', click: () => c.session.addWordToSpellCheckerDictionary(p.misspelledWord) }, { type: 'separator' } as MenuItemConstructorOptions] : []
     const list: MenuItemConstructorOptions[] = [...words, ...(p.linkURL && /^https?:/.test(p.linkURL) ? [{ label: 'Open link', click: () => void shell.openExternal(p.linkURL) }, { label: 'Copy link', click: () => clipboard.writeText(p.linkURL) }, { type: 'separator' } as MenuItemConstructorOptions] : []),
@@ -274,8 +277,9 @@ function wire() {
   answer('copy', async (b: Uint8Array) => clipboard.write([new ClipboardItem({ 'image/png': new Blob([b as BlobPart], { type: 'image/png' }) })]))
   answer('touchReady', touchReady); answer('keepKey', keepKey); answer('takeKey', takeKey)
   answer('dropKey', async () => { await unlink(keyFile()).catch(() => {}) })
-  answer('pageTitle', pageTitle); answer('peek', lookAt); answer('grab', async (url: string) => carry(await grab(url, visit))); answer('printPdf', printPdf); answer('readWords', (l: Uint8Array[]) => readWords(l, app.getPath('temp'))); answer('keepCopy', keepCopy)
-  const s = session.defaultSession
+  answer('pageTitle', pageTitle); answer('peek', lookAt); answer('grab', async (url: string) => carry(await grab(url, visit))); answer('printPdf', printPdf); answer('credits', credits); answer('tale', tale); answer('allPictures', (files: [string, number][]) => allPictures(files, n => main?.webContents.send('kalam', 'pictures', n)))
+  hear('refresh', () => void refresh().then(is => { if (is) main?.webContents.send('kalam', 'tales') })); answer('readWords', (l: Uint8Array[]) => readWords(l, app.getPath('temp'))); answer('keepCopy', keepCopy)
+  const s = session.defaultSession; introduce(); settle(ROOT)
   s.setPermissionRequestHandler((_c, what, ok) => ok(['clipboard-read', 'clipboard-sanitized-write', 'fullscreen', 'persistent-storage', 'local-fonts'].includes(what)))
   s.on('will-download', (_e, item) => {
     const dir = app.getPath('downloads'), name = item.getFilename(), dot = name.lastIndexOf('.')

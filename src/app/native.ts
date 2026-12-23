@@ -33,12 +33,21 @@ export interface Native {
   /** Whether anything is still on its way to the disk, and that it has arrived. The window waits for it before closing. */
   unsaved(is: boolean): void
   settled(): void
+  /** The photographer and licence of pictures from Wikimedia Commons, by file name. */
+  credits(files: string[]): Promise<Record<string, { by: string; lic: string; url?: string; when?: string }>>
+  /** A newer version of a story in Culture, if one has been fetched since the app was built. */
+  tale(name: string): Promise<string | null>
+  refreshTales(): void
+  /** Fetch every picture that isn't here yet, saying how many are left. */
+  allPictures(files: [string, number][]): Promise<number>
+  /** What the app calls itself on the web, as YouTube asks of players inside apps. */
+  home?: string
   /** Files opened from Finder, menu commands, and the Mac going to sleep. */
   on(cb: (what: string, arg?: unknown) => void): void
 }
 const none: Native = {
   touchReady: async () => false, keepKey: async () => false, takeKey: async () => null, dropKey: async () => {}, shield() {},
-  pageTitle: async () => null, peek: async () => null, grab: async () => null, canPrint: false, printPdf: async () => { throw new Error('Saving as PDF works in the Mac app.') }, readWords: async () => [], overlay() {}, view: async () => { throw new Error('Pictures of the window are taken in the Mac app.') }, keepCopy: async () => {}, showCopies() {}, pick: async () => null, unsaved() {}, settled() {}, on() {},
+  pageTitle: async () => null, peek: async () => null, grab: async () => null, credits: async () => ({}), tale: async () => null, allPictures: async () => 0, refreshTales() {}, canPrint: false, printPdf: async () => { throw new Error('Saving as PDF works in the Mac app.') }, readWords: async () => [], overlay() {}, view: async () => { throw new Error('Pictures of the window are taken in the Mac app.') }, keepCopy: async () => {}, showCopies() {}, pick: async () => null, unsaved() {}, settled() {}, on() {},
 }
 // Pages in tabs reach the Mac through the window around them.
 export const native: Native = (globalThis as { kalam?: Native }).kalam ?? (parent as unknown as { kalam?: Native }).kalam ?? none

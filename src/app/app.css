@@ -1,6 +1,7 @@
 @import "./theme.css";
 @import "./calendar.css";
 @import "./guide.css";
+@import "./tale.css";
 @import "katex/dist/katex.min.css";
 @import "./text.css";
 @import "./revise.css";

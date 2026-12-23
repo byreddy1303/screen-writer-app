@@ -1,57 +1,88 @@
 import { blockOf, diamondOf, loops, type Cloth } from '../core/cloth'
-import { lively, unroll } from '../app/flourish'
-import { choose, ending, known, round, shuffle, type Memory, type Question } from '../app/practice'
-import { h, iconButton } from '../app/ui'
+import { lively } from '../app/flourish'
+import { native } from '../app/native'
+import { choose, ending, known, round, shuffle, type Question } from '../app/practice'
+import { h } from '../app/ui'
 import { kv } from '../platform/kv'
 import { art } from './art'
 import { ENTRIES, WALKS, type Entry } from './entries'
+import { film, hush } from './film'
 import { ANDHRA, spot, TELANGANA, VIEW } from './map'
+import { photo } from './pictures'
+import { progress, read, type Mind } from './read'
+import { clipsOf, parse, type Pic, type Story } from './story'
 
 export interface Host { view: HTMLElement; /** Make a notebook in a cloth, or on a paper. */ book(o: { cloth?: { cloth: Cloth; way: number }; paper?: 'muggu'; title: string }): void }
-type Tab = 'walks' | 'map' | 'practise'
-let host: Host, tab: Tab = 'walks', here: string | null = null, mem: Memory & { seen?: string[] } = { box: {} }
+type Tab = 'walks' | 'map' | 'watch' | 'practise'
+let host: Host, tab: Tab = 'walks', here: string | null = null, mem: Mind = { box: {} }
 const save = () => void kv.set({ 'learn:guide': mem })
 const STATE = { AP: 'Andhra Pradesh', TG: 'Telangana', both: 'Both states' }
 const of = (id: string) => ENTRIES.find(e => e.id === id)!
 const te = (s: string, tag: 'span' | 'b' = 'span') => h(tag, { lang: 'te' }, s)
 
+/* ---------- the stories ---------- */
+
+/** What is known of a story without opening it: its cover, and how much there is. */
+export interface Brief { h: string; c?: Omit<Pic, 'key'>; hook?: string; n: number; r: number; f: number; k: number }
+let briefs: Record<string, Brief> = {}
+const stories = new Map<string, Story>()
+/** A newer version of a story may have come since the app was built. */
+const text = async (name: string) => (await native.tale(name).catch(() => null)) ?? (await fetch(`culture/${name}`).then(r => (r.ok ? r.text() : '')).catch(() => ''))
+async function story(id: string): Promise<Story> { let s = stories.get(id); if (!s) stories.set(id, (s = parse(id, briefs[id] ? await text(`stories/${id}.md`) : ''))); return s }
+const cover = (id: string, css: number) => { const c = briefs[id]?.c; return c ? photo({ ...c, key: 'cover' }, { css, under: art(id) }) : h('span', { class: 'pic', html: art(id) }) }
+
 export async function guide(o: Host, open?: string) {
-  host = o; mem = { box: {}, ...(await kv.get<Memory>('learn:guide')) }
+  host = o; mem = { box: {}, ...(await kv.get<Mind>('learn:guide')) }
+  briefs = (JSON.parse((await text('index.json')) || '{}') as { stories?: Record<string, Brief> }).stories ?? {}; stories.clear(); native.refreshTales()
   if (open) here = open
-  draw()
+  await draw()
 }
 /** One a day, the same all day. */
 const today = () => ENTRIES[Math.floor((Date.now() + 5.5 * 36e5) / 864e5) % ENTRIES.length]
 
-function draw() {
-  const tabs = h('div', { class: 'kinds', role: 'group', 'aria-label': 'Culture' }, ...([['walks', 'Explore'], ['map', 'Map'], ['practise', 'Practise']] as const).map(([t, l]) => h('button', { type: 'button', 'aria-pressed': tab === t && !here, onclick: () => { tab = t; here = null; draw(); host.view.scrollTop = 0 } }, l)))
+let turn = 0
+async function draw() {
+  host.view.querySelector('.tale')?.dispatchEvent(new Event('leave')); hush()
+  const mine = ++turn
+  if (here) { const s = await story(here); if (mine === turn && here === s.id) host.view.replaceChildren(page(of(here), s)); return }
+  const tabs = h('div', { class: 'kinds', role: 'group', 'aria-label': 'Culture' }, ...([['walks', 'Explore'], ['map', 'Map'], ['watch', 'Watch'], ['practise', 'Practise']] as const).map(([t, l]) => h('button', { type: 'button', 'aria-pressed': tab === t && !here, onclick: () => { tab = t; here = null; void draw(); host.view.scrollTop = 0 } }, l)))
   host.view.replaceChildren(h('header', { class: 'head' }, h('h1', {}, 'Culture', h('small', { lang: 'te' }, 'సంస్కృతి')), h('span', { class: 'fill' }), tabs))
-  if (here) host.view.append(page(of(here))); else if (tab === 'walks') host.view.append(walks()); else if (tab === 'map') host.view.append(map()); else practise()
+  if (tab === 'walks') host.view.append(walks()); else if (tab === 'map') host.view.append(map()); else if (tab === 'watch') await watch(mine); else await practise(mine)
 }
-const go = (id: string) => { here = id; draw(); host.view.scrollTop = 0 }
+const go = (id: string) => { here = id; void draw().then(() => { host.view.scrollTop = 0 }) }
 const saw = (id: string) => mem.seen?.includes(id)
 
+/** A strip of cloth along the foot of a picture, woven as far as its story has been read. */
+const strip = (id: string) => { const b = briefs[id]; return b?.n ? h('i', { class: 'strip', style: `--p:${progress(mem, id, b.n)}` }) : null }
 function tile(e: Entry) {
-  return h('button', { type: 'button', class: `craft${saw(e.id) ? ' seen' : ''}`, onclick: () => go(e.id) }, h('span', { class: 'pic', html: art(e.id) }), h('span', { class: 'cap' }, h('b', { lang: 'te' }, e.te), h('strong', {}, e.en), h('small', {}, e.place ?? STATE[e.state], e.place && e.state !== 'both' ? `, ${STATE[e.state]}` : '')))
+  const b = briefs[e.id]
+  return h('button', { type: 'button', class: `craft${saw(e.id) ? ' seen' : ''}`, onclick: () => go(e.id) }, h('span', { class: 'shot' }, cover(e.id, 330), strip(e.id)), h('span', { class: 'cap' }, h('b', { lang: 'te' }, e.te), h('strong', {}, e.en), h('small', {}, e.place ?? STATE[e.state], e.place && e.state !== 'both' ? `, ${STATE[e.state]}` : ''), b?.n ? h('small', { class: 'full' }, `The whole story, ${b.r} min`) : null))
 }
 function walks() {
-  const t = today(), n = ENTRIES.filter(e => saw(e.id)).length
-  return h('div', {}, h('button', { type: 'button', class: 'feature', onclick: () => go(t.id) }, h('span', { class: 'pic', html: art(t.id) }), h('span', { class: 'say' }, h('small', {}, 'For today'), h('b', { lang: 'te' }, t.te), h('strong', {}, t.en), h('span', {}, t.what), h('em', {}, 'Read on'))),
+  // The one for today has a story to tell, if any of them do.
+  const deep = ENTRIES.filter(e => briefs[e.id]?.n), t = deep.length ? deep[Math.floor((Date.now() + 5.5 * 36e5) / 864e5) % deep.length] : today(), n = ENTRIES.filter(e => saw(e.id)).length
+  const under = Object.entries(mem.tales ?? {}).filter(([id, x]) => briefs[id]?.n && x.read.length && x.read.length < briefs[id].n).map(([id]) => of(id)).filter(Boolean).slice(0, 4)
+  return h('div', { class: 'walks' }, h('button', { type: 'button', class: 'feature', onclick: () => go(t.id) }, cover(t.id, 1100), h('span', { class: 'say' }, h('small', {}, 'For today'), h('b', { lang: 'te' }, t.te), h('strong', {}, t.en), h('span', {}, briefs[t.id]?.hook || t.what), h('em', {}, 'Read on'))),
+    under.length ? h('section', { class: 'walk' }, h('h2', {}, 'On the loom'), h('p', {}, 'Stories you have begun.'), h('div', { class: 'crafts' }, ...under.map(tile))) : null,
     ...WALKS.map(w => { const list = ENTRIES.filter(e => e.walk === w.id), k = list.filter(e => saw(e.id)).length; return h('section', { class: 'walk' }, h('h2', {}, w.en, ' ', h('span', { lang: 'te' }, w.te), k ? h('small', {}, `${k} of ${list.length} read`) : null), h('p', {}, w.about), h('div', { class: 'crafts' }, ...list.map(tile))) }),
-    h('p', { class: 'aside' }, `${n ? `You have read ${n} of ${ENTRIES.length}. ` : ''}Places and protected names follow the Geographical Indications registry and the Ministry of Textiles. Kalamkari’s steps follow Sahapedia, and Cheriyal’s follow Telangana Tourism and Dastkari Haat Samiti. The drawings were made for this app. The map outline is from svg-maps, CC BY 4.0.`))
+    h('p', { class: 'aside' }, `${n ? `You have read ${n} of ${ENTRIES.length}. ` : ''}The photographs are from Wikimedia Commons and from museums that share their pictures there. Each one names whoever took it, and links to its page. Every story lists where it comes from. The drawings were made for this app, and the map outline is from svg-maps, CC BY 4.0.`))
 }
 
-function page(e: Entry) {
+function page(e: Entry, s: Story) {
   mem.seen = [...new Set([...(mem.seen ?? []), e.id])]; save()
-  const list = ENTRIES.filter(x => x.walk === e.walk), i = list.indexOf(e), w = WALKS.find(x => x.id === e.walk)!, prev = list[i - 1], next = list[i + 1] ?? ENTRIES[ENTRIES.indexOf(e) + 1]
-  const part = (title: string, ...k: (Node | string)[]) => h('section', {}, h('h3', {}, title), ...k)
-  const el = h('article', { class: 'entry1' },
-    h('div', { class: 'crumbs' }, iconButton('back', 'Back to all', () => { here = null; draw() }), h('span', {}, w.en), h('span', { class: 'fill' }), prev ? h('button', { type: 'button', class: 'plain', onclick: () => go(prev.id) }, prev.en) : null, next ? h('button', { type: 'button', class: 'plain', onclick: () => go(next.id) }, `Next: ${next.en}`) : null),
-    h('div', { class: 'spread' }, h('figure', { html: art(e.id) }), h('div', {}, h('h2', {}, h('span', { lang: 'te' }, e.te), e.en), h('p', { class: 'where' }, [e.place, STATE[e.state]].filter(Boolean).join(', ')), h('p', { class: 'lead' }, e.what), e.line ? h('blockquote', {}, h('p', { lang: 'te' }, e.line.te), h('p', {}, h('i', {}, e.line.say)), h('p', {}, e.line.means)) : null)),
-    h('div', { class: 'cols' }, h('div', {}, part(e.walk === 'words' ? 'What to notice' : e.walk === 'table' ? 'What it tastes of' : 'How to recognise it', h('p', {}, e.tell)), e.how ? part('How it is made', h('ol', {}, ...e.how.map(s => h('li', {}, s)))) : '', e.story ? part('Its story', h('p', {}, e.story)) : ''),
-      h('div', {}, e.at ? part('Where it comes from', mini(e)) : '', e.here ? part('Where it is in this app', h('p', {}, e.here)) : '', e.cloth && e.id !== 'muggu' ? h('button', { type: 'button', class: 'act', onclick: () => host.book({ cloth: e.cloth, title: e.en }) }, 'Make a notebook in this cloth') : null, e.id === 'muggu' ? muggulu() : null)))
-  requestAnimationFrame(() => { const f = el.querySelector('figure'); if (f) unroll(f, 420) })
-  return el
+  const next = ENTRIES[(ENTRIES.indexOf(e) + 1) % ENTRIES.length], c = briefs[next.id]?.c
+  return read({ view: host.view, entry: e, story: s, mind: mem, save, back: () => { here = null; void draw() }, go, place: [e.place, STATE[e.state]].filter(Boolean).join(', '), map: e.at ? mini(e) : null, under: art(e.id), cloth: e.cloth ?? LOOMS[e.walk],
+    next: { entry: next, ...(c && { pic: { ...c, key: 'cover' } }) }, ...(e.cloth && e.id !== 'muggu' && { book: () => host.book({ cloth: e.cloth, title: e.en }) }), extra: e.id === 'muggu' ? muggulu() : null })
+}
+/** The cloth a story is woven in, where the thing itself isn't one. */
+const LOOMS: Record<Entry['walk'], { cloth: Cloth; way: number }> = { weave: { cloth: 'ikat', way: 0 }, paint: { cloth: 'kalamkari', way: 0 }, make: { cloth: 'banjara', way: 1 }, stage: { cloth: 'bandhani', way: 5 }, stone: { cloth: 'temple', way: 9 }, words: { cloth: 'bahi', way: 0 }, table: { cloth: 'buti', way: 4 } }
+
+/** Every film, hall by hall. */
+async function watch(mine: number) {
+  const box = h('div', { class: 'watch' }), have = ENTRIES.filter(e => briefs[e.id]?.f); host.view.append(box)
+  const all = await Promise.all(have.map(async e => ({ e, clips: clipsOf(await story(e.id)) }))); if (mine !== turn) return
+  box.append(h('p', { class: 'lead' }, have.length ? 'Films from YouTube, each starting where it matters, with what to look for. They play here, and need the internet.' : 'There are no films yet.'),
+    ...WALKS.flatMap(w => { const l = all.filter(x => x.e.walk === w.id && x.clips.length); return l.length ? [ h('section', { class: 'walk' }, h('h2', {}, w.en, ' ', h('span', { lang: 'te' }, w.te)), h('div', { class: 'reels' }, ...l.flatMap(x => x.clips.map(c => h('div', { class: 'reel' }, film(c, { small: true }), h('button', { type: 'button', class: 'plain', onclick: () => go(x.e.id) }, `Read about ${x.e.en}`))))))] : [] }))
 }
 
 /** Try it: choose the dots, and watch the line find its way round them. */
@@ -94,25 +125,32 @@ function map() {
 
 /* ---------- practice ---------- */
 
-const FACTS = [...ENTRIES.filter(e => e.walk !== 'words').map(e => `see:${e.id}`), ...ENTRIES.map(e => `tell:${e.id}`), ...ENTRIES.filter(e => e.place && e.walk !== 'words').map(e => `from:${e.id}`), ...ENTRIES.filter(e => e.line).map(e => `line:${e.id}`), ...ENTRIES.filter(e => e.state !== 'both').map(e => `state:${e.id}`)]
+const FIXED = [...ENTRIES.filter(e => e.walk !== 'words').map(e => `see:${e.id}`), ...ENTRIES.map(e => `tell:${e.id}`), ...ENTRIES.filter(e => e.place && e.walk !== 'words').map(e => `from:${e.id}`), ...ENTRIES.filter(e => e.line).map(e => `line:${e.id}`), ...ENTRIES.filter(e => e.state !== 'both').map(e => `state:${e.id}`)]
 function question(fact: string): Question {
-  const [kind, id] = fact.split(':'), e = of(id), near = shuffle(ENTRIES.filter(x => x.id !== id && x.walk === e.walk)), rest = shuffle(ENTRIES.filter(x => x.id !== id && x.walk !== e.walk && x.walk !== 'words')), others = [...near, ...rest].slice(0, 3)
+  const [kind, id, part] = fact.split(':')
+  if (kind === 'q') { const t = stories.get(id)!.threads.find(x => x.lens === part)!.quiz!, all = shuffle(t.options); return { fact, ask: [h('small', { class: 'from' }, of(id).en), plain(t.ask)], options: all.map(o => ({ label: plain(o.label), ...(o.why && { why: plain(o.why) }) })), right: all.findIndex(o => o.ok), after: plain(t.after) } }
+  const e = of(id), near = shuffle(ENTRIES.filter(x => x.id !== id && x.walk === e.walk)), rest = shuffle(ENTRIES.filter(x => x.id !== id && x.walk !== e.walk && x.walk !== 'words')), others = [...near, ...rest].slice(0, 3)
   const mix = (right: Node | string, wrong: { label: Node | string; why?: string }[], ask: (Node | string)[], after: string): Question => { const all = shuffle([{ label: right, ok: true, why: undefined as string | undefined }, ...wrong.map(w => ({ ...w, ok: false }))]); return { fact, ask, options: all, right: all.findIndex(o => o.ok), after } }
   const name = (x: Entry) => h('span', {}, te(x.te, 'b'), ' ', x.en)
   const low = (s: string) => /^(The|A|An|Every|Look|Hold|Light|Soft|Small|Plain|Figures|Tall|Round|Four|Three|Two|Sheet|Follow|Pick|You|Listen|Each|Shadows|No|Only|Checks|Crisp|It|All|Rings|Along|In)\b/.test(s) ? s[0].toLowerCase() + s.slice(1) : s
   const wrong = others.map(o => ({ label: name(o), why: `You would know ${o.en} like this: ${low(o.tell.split('. ')[0].replace(/\.$/, ''))}.` }))
   // A clue that names the thing gives the answer away.
   const clue = (s: string) => e.en.split(/\s+/).concat(e.te.split(' ')).filter(x => x.length > 4).reduce((t, x) => t.replace(new RegExp(x, 'gi'), '…'), s)
-  if (kind === 'see') return mix(name(e), wrong, [h('span', { class: 'pic', html: art(id) }), 'What is this?'], `This is ${e.en}. ${e.what}`)
+  if (kind === 'see') return mix(name(e), wrong, [cover(id, 420), 'What is this?'], `This is ${e.en}. ${e.what}`)
   if (kind === 'line') return mix(name(e), ENTRIES.filter(x => x.line && x.id !== id).sort(() => Math.random() - 0.5).slice(0, 3).map(o => ({ label: name(o), why: `${o.en}’s line is ${o.line!.te}.` })), ['Whose words are these? ', te(e.line!.te, 'b')], `${e.line!.say}. ${e.line!.means}`)
   if (kind === 'from') { const places = shuffle([...new Set(ENTRIES.filter(x => x.place && x.place !== e.place).map(x => x.place!))]).slice(0, 3); return mix(e.place!, places.map(p => ({ label: p, why: `${p} is known for ${ENTRIES.find(x => x.place === p)!.en}.` })), ['Where does ', te(e.te, 'b'), ` (${e.en.replace(new RegExp(e.place!.split(/[ ,]/)[0], 'i'), '…')}) come from?`], `${e.place}, ${STATE[e.state]}. ${e.what.split('. ')[0]}.`) }
   if (kind === 'state') return mix(STATE[e.state], [{ label: STATE[e.state === 'AP' ? 'TG' : 'AP'] }], ['Which state is ', te(e.te, 'b'), ` (${e.en}) from?`], `${e.place ? `${e.place}, ` : ''}${STATE[e.state]}. ${e.what.split('. ')[0]}.`)
   return mix(name(e), wrong, ['Which is it? ', h('b', {}, clue(e.tell))], `This is ${e.en}. ${e.what}`)
 }
-function practise() {
-  const box = h('section', { class: 'drill wide' })
-  const start = () => { const f = choose(FACTS.filter(x => !mem.seen?.length || known(mem, x) >= 0 || mem.seen.includes(x.split(':')[1]) || Math.random() < 0.35), mem); void round(box, f, question, mem, save).then(g => ending(box, g, f.length, start)) }
+const plain = (t: string) => t.replace(/\[\d+\]|[{}*]/g, '')
+async function practise(mine: number) {
+  const box = h('section', { class: 'drill wide' }); host.view.append(box)
+  // Questions from a story come once some of it has been read.
+  const open = Object.entries(mem.tales ?? {}).filter(([id, x]) => briefs[id]?.n && x.read.length), told: string[] = []
+  for (const [id, x] of open) { const s = await story(id); for (const t of s.threads) if (t.quiz && t.scenes.some(c => x.read.includes(`${t.lens}${c.age}`))) told.push(`q:${id}:${t.lens}`) }
+  if (mine !== turn) return
+  const FACTS = [...told, ...FIXED]
+  const start = () => { const f = choose(FACTS.filter(x => !mem.seen?.length || known(mem, x) >= 0 || x.startsWith('q:') || mem.seen.includes(x.split(':')[1]) || Math.random() < 0.35), mem); void round(box, f, question, mem, save).then(g => ending(box, g, f.length, start)) }
   const n = FACTS.filter(f => known(mem, f) >= 3).length, due = FACTS.filter(f => mem.box[f] && mem.box[f][1] <= Math.floor(Date.now() / 864e5)).length
-  box.append(h('h2', {}, 'Can you tell them apart?'), h('p', {}, 'Ten questions from the drawings, the places and the clues. What you’ve read about comes first, and what you miss comes back.'), h('div', { class: 'row' }, h('button', { type: 'button', class: 'act', onclick: start }, due ? `Practise, ${due} due` : 'Practise'), h('span', {}, n ? `You know ${n} of ${FACTS.length}.` : '')))
-  host.view.append(box)
+  box.append(h('h2', {}, 'Can you tell them apart?'), h('p', {}, 'Ten questions, from the stories you have read, the pictures, the places and the clues. What you miss comes back.'), h('div', { class: 'row' }, h('button', { type: 'button', class: 'act', onclick: start }, due ? `Practise, ${due} due` : 'Practise'), h('span', {}, n ? `You know ${n} of ${FACTS.length}.` : '')))
 }

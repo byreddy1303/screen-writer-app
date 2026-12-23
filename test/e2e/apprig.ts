@@ -1,15 +1,24 @@
 // The app's own pages, served to an ordinary browser. Everything works there except what only the Mac can do.
 import { chromium, type Browser, type Page } from 'playwright'
+import { createHash } from 'node:crypto'
 import { createServer, type Server } from 'node:http'
 import { readFile } from 'node:fs/promises'
 import type { AddressInfo } from 'node:net'
 
 const TYPES: Record<string, string> = { html: 'text/html', js: 'text/javascript', mjs: 'text/javascript', css: 'text/css', woff2: 'font/woff2', png: 'image/png', wasm: 'application/wasm', pdf: 'application/pdf' }
+/** Stands in for the photographs, which the Mac app fetches from Commons. A folder of real ones can be named in KALAM_PICS. */
+async function hung(path: string): Promise<[string, Buffer | string]> {
+  const name = path.split('/').slice(2).join('/')
+  if (process.env.KALAM_PICS) try { return ['image/jpeg', await readFile(`${process.env.KALAM_PICS}/${createHash('sha1').update(name).digest('hex').slice(0, 16)}.jpg`)] } catch { /* drawn instead */ }
+  const c = parseInt(createHash('sha1').update(name).digest('hex').slice(0, 6), 16) % 360
+  return ['image/svg+xml', `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="800"><rect width="1200" height="800" fill="hsl(${c} 35% 46%)"/><text x="40" y="760" font-size="38" fill="#fff" font-family="sans-serif">${name.replace(/[<&]/g, '').slice(0, 60)}</text></svg>`]
+}
 export interface App { browser: Browser; page: Page; base: string; errors: string[]; close(): Promise<void> }
 
 export async function app(o: { width?: number; height?: number; dpr?: number; dark?: boolean; /** Print as the Mac app does, with the same engine. */ print?: boolean; /** What day it is. */ now?: string } = {}): Promise<App> {
   const server: Server = createServer(async (q, s) => {
     const name = decodeURIComponent(new URL(q.url!, 'http://x').pathname.slice(1))
+    if (/^__(pic|poster)\//.test(name)) { const [type, b] = await hung(name.replace(/^__poster\//, '__poster/0/')); s.setHeader('content-type', type); return void s.end(b) }
     try { const b = await readFile(`dist/mac/app/${name}`); s.setHeader('content-type', TYPES[name.split('.').pop()!] ?? 'application/octet-stream'); s.end(b) } catch { s.statusCode = 404; s.end() }
   })
   await new Promise<void>(r => server.listen(0, '127.0.0.1', r))
