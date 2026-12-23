@@ -1,5 +1,5 @@
 import { find, homesOf, locate, OURS, restless, thingOf, viewOf, waits } from './anchor'
-import { above, meet, rectOf, stackAt, windowOf } from './frames'
+import { above, HOUSE, meet, rectOf, stackAt, windowOf } from './frames'
 import { bounds, overlaps, union } from './geometry'
 import { atNight, colourCoat, isMarker, onMarker, paint, path2d, washOf, whiteCoat } from './paint'
 import type { Anchor, Cover, Item, LayerKey, Pt, Rect, Stroke } from './types'
@@ -28,7 +28,11 @@ export const BLEND: Record<Kind, 'difference' | 'multiply' | 'normal'> = { glow:
  * whether the paper itself has gone dark for the night, and whether there is no
  * paper at all, only other apps showing through.
  */
-export interface Sight { lit(i: Item): boolean; night(): boolean; glass(): boolean }
+export interface Sight {
+  lit(i: Item): boolean; night(): boolean; glass(): boolean
+  /** Whether this is written on a page of our own, which carries its ink itself. */
+  housed(i: Item): boolean
+}
 
 export interface Tf { s: number; dx: number; dy: number; clip?: Rect }
 export const STILL: Tf = { s: 1, dx: 0, dy: 0 }
@@ -102,6 +106,154 @@ interface Nest {
 }
 /** Further than anything scrolls. */
 const FAR = 4000000
+
+/* ---------- ink inside its page ---------- */
+
+/** More points of the screen than this in one picture would take too much memory. */
+const MOST = 2.4e7
+/** Whether a page is small enough, at the size it is shown at, to have its ink painted on it all at once. */
+const roomy = (el: Element, k: number) => { const { width: w, height: h } = el.getBoundingClientRect(); return w * h * k * k <= MOST }
+
+/**
+ * The ink on one such page. It is painted once, when the page is, which is well
+ * before that comes into sight, and from then on it lies in the page like
+ * anything printed there. So however fast the pages go by, and however busy the
+ * browser is with the next ones, none is ever seen without what was written on it.
+ */
+class House {
+  readonly host = document.createElement('div')
+  private root = this.host.attachShadow({ mode: 'open' })
+  private sheets: Partial<Record<Kind, Sheet>> = {}
+  private covers: HTMLElement | null = null
+  private items: Item[] = []
+  private how = ''
+  private wide = 0
+  private later = 0
+  private bright: { path: Path2D; box: Rect }[] = []
+
+  constructor(readonly el: HTMLElement, private sight: Sight, looks: Node, private onCover: (id: string) => void) {
+    this.host.setAttribute(OURS, 'ink')
+    // It has no depth of its own, or the highlighter couldn't blend with the page under it. `--ink` is how all of it is put out of sight at once.
+    this.host.style.cssText = 'all:initial;display:var(--ink-shown,block);position:absolute;left:0;top:0;width:0;height:0;pointer-events:none;'
+    this.root.append(looks)
+  }
+  private signs(items: Item[]) { return `${devicePixelRatio} ${this.sight.night()} ${items.map(i => (i.type === 'cover' ? (i.open ? 3 : 2) : isMarker(i) && this.sight.lit(i) ? 1 : 0)).join('')}` }
+  private tf(i: Item): Tf { const a = i.anchor!, s = a.w ? this.wide / a.w : 1; return { s, dx: -a.x * s, dy: -a.y * s } }
+
+  /** See that what is painted is what should be. */
+  paint(items: Item[]) {
+    const w = this.el.getBoundingClientRect().width, was = this.items, in_ = this.host.parentElement === this.el
+    if (!w) return
+    const alike = in_ && was.every((i, n) => i === items[n]), how = this.signs(items)
+    if (alike && items.length === was.length && how === this.how) {
+      if (Math.abs(w - this.wide) < 0.01) return
+      // Only its size has changed. Until that comes to rest the picture there is grows and shrinks with the page, as the page's own does.
+      clearTimeout(this.later); this.later = window.setTimeout(() => this.all(items), 120)
+      return
+    }
+    // The common case: one more stroke on top of what is there.
+    if (alike && items.length === was.length + 1 && Math.abs(w - this.wide) < 0.01 && this.add(items[was.length])) { this.items = items; this.how = how; return }
+    this.all(items)
+  }
+  private all(items: Item[]) {
+    clearTimeout(this.later)
+    const { el } = this, r = el.getBoundingClientRect(), k = Math.min(3, devicePixelRatio || 1)
+    if (!r.width || !r.height) return
+    if (this.host.parentElement !== el) el.append(this.host)
+    this.items = items; this.how = this.signs(items); this.wide = r.width
+    // Its points fall on those of the screen, so that lines are as sharp as they can be.
+    const snap = (v: number, o: number) => Math.floor((v + o) * k) / k - o
+    this.bright = items.filter((i): i is Stroke => isMarker(i) && this.sight.lit(i)).map(item => { const tf = this.tf(item); return { path: whiteCoat([{ item, tf }]), box: boxAt(item, tf) } })
+    for (const kind of ['glow', 'hl', 'ink'] as const) {
+      const mine = items.filter(i => i.type !== 'cover' && (kind === 'ink' ? !isMarker(i) : isMarker(i) && (kind === 'hl' || this.sight.lit(i))))
+      let b: Rect | null = null
+      for (const i of mine) b = union(b, boxAt(i, this.tf(i)))
+      if (!b) { this.drop(kind); continue }
+      b = { x: b.x - 8, y: b.y - 8, w: b.w + 16, h: b.h + 16 }
+      // More is likely to be written on this page, so there is room for it from the start. Highlighter is blended in every frame, so its sheet is only as large as it has to be.
+      if (kind === 'ink') { const page = union({ x: 0, y: 0, w: r.width, h: r.height }, b); if (page.w * page.h * k * k <= MOST) b = page }
+      const x = snap(b.x, r.left), y = snap(b.y, r.top)
+      this.lay(kind, { x, y, w: Math.ceil((b.x + b.w - x) * k) / k, h: Math.ceil((b.y + b.h - y) * k) / k }, k)
+      for (const i of mine) this.brush(kind, i)
+    }
+    this.layCovers()
+  }
+  /** Lengths on the page grow with it by themselves. */
+  private grows() { const z = parseFloat(getComputedStyle(this.el).getPropertyValue('--z')); return z > 0 ? (v: number) => `calc(var(--z) * ${v / z}px)` : (v: number) => `${v}px` }
+  private lay(kind: Kind, at: Rect, k: number) {
+    let s = this.sheets[kind]
+    if (!s) {
+      const canvas = document.createElement('canvas')
+      canvas.style.cssText = `position:absolute;display:block;pointer-events:none;z-index:${{ glow: 10, hl: 11, ink: 12 }[kind]};mix-blend-mode:${BLEND[kind]};`
+      this.root.append(canvas); s = this.sheets[kind] = { canvas, ctx: canvas.getContext('2d')!, at }
+    }
+    k = Math.min(k, Math.sqrt(MOST / (at.w * at.h)), 16000 / Math.max(at.w, at.h))
+    const { canvas, ctx } = s, W = Math.max(1, Math.round(at.w * k)), H = Math.max(1, Math.round(at.h * k)), px = this.grows()
+    s.at = at; ctx.setTransform(1, 0, 0, 1, 0, 0)
+    if (canvas.width !== W || canvas.height !== H) { canvas.width = W; canvas.height = H } else ctx.clearRect(0, 0, W, H)
+    Object.assign(canvas.style, { left: px(at.x), top: px(at.y), width: px(at.w), height: px(at.h) })
+  }
+  private brush(kind: Kind, item: Item) {
+    const { canvas, ctx, at: o } = this.sheets[kind]!, k = canvas.width / o.w, t = this.tf(item), to = (t: Tf) => ctx.setTransform(k * t.s, 0, 0, k * t.s, (t.dx - o.x) * k, (t.dy - o.y) * k)
+    ctx.save(); to(t)
+    lay(ctx, kind, item, this.sight)
+    const dark = kind === 'ink' && onMarker(seen(item, this.sight))
+    if (dark) for (const b of this.bright) if (overlaps(b.box, boxAt(item, t))) { ctx.save(); to(STILL); ctx.clip(b.path); to(t); paint(ctx, dark); ctx.restore() }
+    ctx.restore()
+  }
+  /** Says no if one more takes painting all of it again. */
+  private add(item: Item): boolean {
+    const kind: Kind = isMarker(item) ? 'hl' : 'ink', s = this.sheets[kind]
+    if (!s || item.type === 'cover' || (isMarker(item) && this.sight.lit(item))) return false
+    const b = boxAt(item, this.tf(item)), { at } = s
+    if (b.x < at.x + 2 || b.y < at.y + 2 || b.x + b.w > at.x + at.w - 2 || b.y + b.h > at.y + at.h - 2) return false
+    this.brush(kind, item)
+    return true
+  }
+  private layCovers() {
+    this.covers?.remove(); this.covers = null
+    const list = this.items.filter((i): i is Cover => i.type === 'cover')
+    if (!list.length) return
+    const px = this.grows()
+    this.covers = div('position:absolute;left:0;top:0;width:0;height:0;z-index:13;')
+    for (const c of list) {
+      const b = coverFor(c, () => this.onCover(c.id)), r = boxAt(c, this.tf(c))
+      b.style.cssText = `left:${px(r.x)};top:${px(r.y)};width:${px(r.w)};height:${px(r.h)};--c:${c.color}`
+      this.covers.append(b)
+    }
+    this.root.append(this.covers)
+  }
+  private drop(kind: Kind) { const s = this.sheets[kind]; if (!s) return; s.canvas.width = s.canvas.height = 0; s.canvas.remove(); delete this.sheets[kind] }
+  /** Out of the page. The memory is given back at once, not when the browser gets round to it. */
+  leave() { clearTimeout(this.later); this.host.remove(); this.covers?.remove(); for (const k of Object.keys(this.sheets) as Kind[]) this.drop(k); this.items = []; this.how = '' }
+  /** Where its ink is in the window, against where the page is. */
+  drift(): Pt { const s = Object.values(this.sheets)[0], r = this.el.getBoundingClientRect(), c = s?.canvas.getBoundingClientRect(); return s && c ? { x: c.left - r.left - (s.at.x * r.width) / this.wide, y: c.top - r.top - (s.at.y * r.width) / this.wide } : { x: 0, y: 0 } }
+}
+/** An item as it is to be seen now: at night, ink meant for white paper is turned light. */
+const seen = (i: Item, sight: Sight) => (sight.night() && sight.lit(i) ? atNight(i) : i)
+/** Put one item on one of the sheets. */
+function lay(ctx: CanvasRenderingContext2D, kind: Kind, i: Item, sight: Sight) {
+  if (kind === 'ink') return paint(ctx, seen(i, sight))
+  const s = i as Stroke
+  if (kind === 'glow') { ctx.fillStyle = '#fff'; ctx.fill(path2d(s)) }
+  else if (sight.lit(s)) colourCoat(ctx, s)
+  // Nothing can be blended with another app, so there the colour is pure and the whole sheet is see-through.
+  else { ctx.fillStyle = sight.glass() ? s.color : washOf(s, false); ctx.fill(path2d(s)) }
+}
+/** What hides an answer until it is pressed. */
+function coverFor(c: Cover, flip: () => void) {
+  const b = document.createElement('button')
+  b.className = 'cover'
+  // Nothing under it is to think that it was pressed itself.
+  for (const t of ['pointerdown', 'mousedown', 'dblclick']) b.addEventListener(t, e => e.stopPropagation())
+  b.addEventListener('click', e => { e.stopPropagation(); flip() })
+  tell(b, c)
+  return b
+}
+function tell(b: HTMLElement, c: Cover) {
+  b.setAttribute('aria-label', c.open ? 'Hide the answer again' : 'Show what is under this cover')
+  b.setAttribute('aria-pressed', String(c.open))
+}
 interface Sheet { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D; /** The part of the layer it covers. */ at: Rect }
 
 /**
@@ -125,7 +277,16 @@ export class Layer {
   /** Something has moved since this was last asked. */
   private went = false
   private covers = new Map<string, HTMLButtonElement>()
-  items: Item[] = []
+  /** All the ink that belongs here. */
+  private all: Item[] = []
+  /** What of it is painted over the window. The rest lies in pages that carry it themselves. */
+  private loose: Item[] = []
+  private inside = new Map<HTMLElement, Item[]>()
+  private houses = new Map<HTMLElement, House>()
+  get items() { return this.all }
+  set items(list: Item[]) { this.all = list; this.sort() }
+  /** Whether any of it is painted over the window, where it has to be kept in its place. */
+  get over() { return this.loose.length > 0 }
 
   constructor(
     readonly key: LayerKey,
@@ -143,6 +304,38 @@ export class Layer {
   }
 
   get how(): 'page' | 'screen' | 'in' | 'on' { return this.key === 'page' || this.key === 'screen' ? this.key : (this.key.slice(0, 2) as 'in' | 'on') }
+
+  /** The page of our own that an item is written on. */
+  pageOf(i: Item): HTMLElement | null { return this.sight.housed(i) ? (thingOf(i.anchor!, this.el) as HTMLElement | null) : null }
+  private sizes = new Map<HTMLElement, boolean>()
+  private sort() {
+    const inside = new Map<HTMLElement, Item[]>(), loose: Item[] = [], k = this.wantScale()
+    this.sizes.clear()
+    for (const i of this.all) {
+      if (!this.sight.housed(i)) { loose.push(i); continue }
+      const el = this.pageOf(i)
+      if (!el) continue
+      let fits = this.sizes.get(el)
+      if (fits === undefined) this.sizes.set(el, (fits = roomy(el, k)))
+      // A page blown up to many times the window would take too much memory. There only what is near the window is painted.
+      if (!fits) { loose.push(i); continue }
+      const at = inside.get(el)
+      if (at) at.push(i); else inside.set(el, [i])
+    }
+    this.inside = inside; this.loose = loose
+  }
+  /** See that every page that is drawn has its ink on it, and that no other keeps any. */
+  tend() {
+    const k = this.wantScale()
+    for (const [el, fits] of this.sizes) if (el.hasAttribute(HOUSE) && roomy(el, k) !== fits) { this.sort(); break }
+    for (const [el, h] of this.houses) if (!this.inside.has(el) || !el.isConnected || !el.hasAttribute(HOUSE)) { h.leave(); this.houses.delete(el) }
+    for (const [el, items] of this.inside) {
+      if (!el.isConnected || !el.hasAttribute(HOUSE)) continue
+      let h = this.houses.get(el)
+      if (!h) this.houses.set(el, (h = new House(el, this.sight, this.hosts.ink.querySelector('style')!.cloneNode(true), this.onCover)))
+      h.paint(items)
+    }
+  }
 
   /** Where this layer's 0,0 is in the window right now. */
   origin(): Pt {
@@ -246,7 +439,9 @@ export class Layer {
 
   /** See whether what is painted can simply be shifted. Returns true if it can't. */
   private settle(items: Item[], added: Item | null): boolean {
+    if (!this.loose.length) return false
     if (!this.tile.w) return this.tfs.size > 0
+    if (this.inside.size) { const loose = new Set(this.loose); items = items.filter(i => loose.has(i)) }
     const { painted, tfs, shift, tile } = this, votes = new Map<string, { n: number; x: number; y: number }>()
     const was = (i: Item) => (i.anchor ? painted.get(anchorKey(i)) : STILL), now = (i: Item) => (i.anchor ? tfs.get(anchorKey(i))! : STILL)
     // What can be seen decides. A stroke glued to nothing stays where it is.
@@ -344,7 +539,7 @@ export class Layer {
     const t = this.tile
     if (kind === 'ink') return t
     let b: Rect | null = null
-    for (const i of this.items) if (isMarker(i) && (kind === 'hl' || this.sight.lit(i))) { const r = boxAt(i, this.laid(i)); if (overlaps(r, t)) b = union(b, r) }
+    for (const i of this.loose) if (isMarker(i) && (kind === 'hl' || this.sight.lit(i))) { const r = boxAt(i, this.laid(i)); if (overlaps(r, t)) b = union(b, r) }
     if (!b) return { x: t.x, y: t.y, w: 1, h: 1 }
     const x = Math.floor(b.x) - 8, y = Math.floor(b.y) - 8
     return meet(t, { x, y, w: Math.ceil(b.x + b.w) + 8 - x, h: Math.ceil(b.y + b.h) + 8 - y })
@@ -358,7 +553,8 @@ export class Layer {
 
   /** Keep the canvas over the visible part. Call on scroll and resize. Returns true if it repainted. */
   sync(): boolean {
-    if (!this.items.length) return false
+    this.tend()
+    if (!this.loose.length) return false
     this.place()
     const v = this.view(), { tile, shift } = this, x = tile.x + shift.x, y = tile.y + shift.y, all = this.extent()
     // Repaint before the visible part reaches the edge of what is painted.
@@ -516,6 +712,8 @@ export class Layer {
   private bright: { path: Path2D; box: Rect; clip?: Rect }[] = []
 
   redraw() {
+    this.tend()
+    if (!this.loose.length) return this.empty()
     if (this.due) this.measure()
     const { shift } = this
     if (shift.x || shift.y) {
@@ -524,28 +722,33 @@ export class Layer {
       this.shift = { x: 0, y: 0 }; this.lift()
     }
     this.painted = new Map(this.tfs)
-    if (this.items.length && !this.tile.w) this.retile()
+    if (!this.tile.w) this.retile()
     for (const [kind, s] of Object.entries(this.sheets) as [Kind, Sheet][]) { this.fit(kind, s); s.ctx.setTransform(1, 0, 0, 1, 0, 0); s.ctx.clearRect(0, 0, s.canvas.width, s.canvas.height) }
-    this.bright = this.items.filter((i): i is Stroke => isMarker(i) && this.sight.lit(i)).map(item => { const tf = this.laid(item); return { path: whiteCoat([{ item, tf }]), box: boxAt(item, tf), clip: tf.clip } })
-    for (const it of this.items) this.draw(it)
+    this.bright = this.loose.filter((i): i is Stroke => isMarker(i) && this.sight.lit(i)).map(item => { const tf = this.laid(item); return { path: whiteCoat([{ item, tf }]), box: boxAt(item, tf), clip: tf.clip } })
+    for (const it of this.loose) this.draw(it)
     this.layCovers()
     this.place()
   }
 
+  /** Nothing is painted over the window any more. */
+  private empty() {
+    if (!this.tile.w) return
+    for (const s of Object.values(this.sheets)) { s.canvas.width = s.canvas.height = 0; s.canvas.remove() }
+    this.covers.forEach(b => b.remove()); this.covers.clear()
+    this.sheets = {}; this.painted = new Map(); this.bright = []; this.tile = { x: 0, y: 0, w: 0, h: 0 }; this.shift = { x: 0, y: 0 }; this.lift()
+  }
+
   /** Paint one more item on top of what is already there. */
   draw(item: Item) {
+    if (this.sight.housed(item) && !this.loose.includes(item)) return this.tend()
     if (!this.tile.w) this.retile()
     const k = item.anchor && anchorKey(item)
     if (k && !this.painted.has(k)) this.painted.set(k, less(this.tfs.get(k) ?? STILL, this.shift))
     if (item.type === 'cover' || !overlaps(boxAt(item, this.laid(item)), this.tile)) return
     if (isMarker(item) && this.outgrown(item)) return this.redraw()
-    if (!isMarker(item)) { const now = this.sight.night() && this.sight.lit(item) ? atNight(item) : item; this.put('ink', item, c => paint(c, now), onMarker(now)) }
-    // Nothing can be blended with another app, so there the colour is pure and the whole sheet is see-through.
-    else if (!this.sight.lit(item)) this.put('hl', item, c => { c.fillStyle = this.sight.glass() ? item.color : washOf(item, false); c.fill(path2d(item)) })
-    else {
-      this.put('glow', item, c => { c.fillStyle = '#fff'; c.fill(path2d(item)) })
-      this.put('hl', item, c => colourCoat(c, item))
-    }
+    if (!isMarker(item)) return this.put('ink', item, onMarker(seen(item, this.sight)))
+    if (this.sight.lit(item)) this.put('glow', item)
+    this.put('hl', item)
   }
 
   /** New highlighter beyond the edge of the sheets there are. */
@@ -555,35 +758,31 @@ export class Layer {
   }
 
   /** `dark` is how the item is written where bright highlighter lies over it. */
-  private put(kind: Kind, item: Item, brush: (c: CanvasRenderingContext2D) => void, dark: Item | null = null) {
+  private put(kind: Kind, item: Item, dark: Item | null = null) {
     const fresh = !this.sheets[kind]
     const { ctx, at: o } = this.sheet(kind), t = this.laid(item), k = this.scale, at = (t: Tf) => ctx.setTransform(k * t.s, 0, 0, k * t.s, (t.dx - o.x) * k, (t.dy - o.y) * k)
     const within = (r?: Rect) => { at(STILL); if (r) { ctx.beginPath(); ctx.rect(r.x, r.y, r.w, r.h); ctx.clip() } }
     if (fresh) this.place()
     ctx.save()
     // A slide scrolled inside a box or frame must not leave ink over the bars around it.
-    within(t.clip); at(t); brush(ctx)
+    within(t.clip); at(t); lay(ctx, kind, item, this.sight)
     if (dark) for (const b of this.bright) if (overlaps(b.box, boxAt(item, t))) { ctx.save(); within(b.clip); ctx.clip(b.path); at(t); paint(ctx, dark); ctx.restore() }
     ctx.restore()
   }
 
   private layCovers() {
-    const want = this.items.filter((i): i is Cover => i.type === 'cover')
+    const want = this.loose.filter((i): i is Cover => i.type === 'cover')
     const ids = new Set(want.map(i => i.id))
     for (const [id, b] of this.covers) if (!ids.has(id)) { b.remove(); this.covers.delete(id) }
     for (const c of want) {
       let b = this.covers.get(c.id)
       if (!b) {
-        b = document.createElement('button')
-        b.className = 'cover'
-        b.addEventListener('click', e => { e.stopPropagation(); this.onCover(c.id) })
+        b = coverFor(c, () => this.onCover(c.id))
         this.covers.set(c.id, b)
         this.nest('ink').carry.append(b)
       }
       const t = this.laid(c), r = t === GONE ? { x: 0, y: 0, w: 0, h: 0 } : boxAt(c, t)
-      b.hidden = t === GONE
-      b.setAttribute('aria-label', c.open ? 'Hide the answer again' : 'Show what is under this cover')
-      b.setAttribute('aria-pressed', String(c.open))
+      b.hidden = t === GONE; tell(b, c)
       b.style.cssText = `left:${r.x}px;top:${r.y}px;width:${r.w}px;height:${r.h}px;--c:${c.color}`
     }
   }
@@ -599,7 +798,8 @@ export class Layer {
     this.el?.removeEventListener('scroll', this.onScroll)
     for (const n of Object.values(this.nests)) { this.untie(n); n.wrap.remove(); unname(n.peg) }
     if (this.el && Object.keys(this.nests).length) unname(outside(this.el))
-    this.sheets = {}; this.nests = {}; this.covers.clear()
+    for (const h of this.houses.values()) h.leave()
+    this.sheets = {}; this.nests = {}; this.covers.clear(); this.houses.clear()
   }
 
   /** How the ink is held here, for a report on a page where it won't stay. */
@@ -607,8 +807,8 @@ export class Layer {
 
   /** Where the ink canvas is on screen, against where it should be. Used by the tests. */
   drift(): Pt {
-    const s = Object.values(this.sheets)[0]
-    if (!s) return { x: 0, y: 0 }
+    const s = this.loose.length ? Object.values(this.sheets)[0] : undefined, [h] = this.houses.values()
+    if (!s) return h?.drift() ?? { x: 0, y: 0 }
     const r = s.canvas.getBoundingClientRect(), o = this.origin()
     return { x: r.left - (o.x + s.at.x + this.shift.x), y: r.top - (o.y + s.at.y + this.shift.y) }
   }
@@ -652,7 +852,7 @@ export class Bars {
 
   /** Find them by feeling along the window's edges and middle, which is far cheaper than searching the whole page. */
   look(layers: Layer[], surface: HTMLElement) {
-    if (!layers.some(l => l.items.length && l.how !== 'screen')) { this.bars = []; this.cut(layers); return }
+    if (!layers.some(l => l.over && l.how !== 'screen')) { this.bars = []; this.cut(layers); return }
     const now = performance.now()
     if (now - this.looked > 400) {
       this.looked = now
@@ -664,7 +864,7 @@ export class Bars {
       }
       for (const x of [0.02, 0.15, 0.32, 0.5, 0.68, 0.85, 0.98]) for (const y of [4, 28, 60, 110, h * 0.3, h * 0.5, h * 0.75, h - 60, h - 8]) feel(w * x, y)
       // A heading that sticks to the top of a list, and the box to write in at the foot of a chat, lie along the edges of what scrolls.
-      for (const l of layers) if (l.items.length && l.how === 'in') {
+      for (const l of layers) if (l.over && l.how === 'in') {
         const v = viewOf(l.el!)
         for (const x of [0.06, 0.35, 0.65, 0.94]) for (const y of [3, 20, 48, v.h - 48, v.h - 20, v.h - 3]) feel(v.x + v.w * x, v.y + y)
       }
@@ -677,7 +877,7 @@ export class Bars {
   cut(layers: Layer[]) {
     const live = this.bars.filter(b => b.isConnected).map(el => ({ el, r: rectOf(el) })).filter(b => b.r.w > 0 && b.r.h > 0)
     for (const l of layers) {
-      if (!l.items.length || l.how === 'screen') continue
+      if (!l.over || l.how === 'screen') continue
       // A bar doesn't hide its own ink, nor that of anything inside it.
       l.hide(live.filter(b => { for (let e = l.el; e; e = above(e)) if (e === b.el) return false; return true }).map(b => b.r))
     }

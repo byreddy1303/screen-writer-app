@@ -4,19 +4,25 @@ import type { Meta } from '../platform/library'
 import { editDiagram } from '../notes/drawing'
 import { askLink, editMath } from './asks'
 import { FACES, faceName, faceOf, usual } from '../core/faces'
-import { I } from './icons'
+import { I, type Icon } from './icons'
 import { lookAt } from './web'
 import { everything, safeNotes } from './store'
 import type { Pick } from './suggest'
 import { h, iconButton, menu, tell, toast, type Choice } from './ui'
 
 export const PIGMENTS = [['Haldi', '#ffd84d'], ['Leaf', '#9fdc8a'], ['Rani', '#ff9cc8'], ['Neel', '#8fcbf5'], ['Kesari', '#ffb86b'], ['Jamun', '#cdb4f5']] as const
-export const INKS = [['Indigo', '#2b3fa0'], ['Madder', '#c0282d'], ['Leaf', '#2f7d43'], ['Rani', '#b0135a'], ['Kesari', '#c96a12'], ['Jamun', '#6b3590']] as const
+export const INKS = [['Indigo', '#2b3fa0'], ['Madder', '#c0282d'], ['Leaf', '#2f7d43'], ['Rani', '#b0135a'], ['Kesari', '#c96a12'], ['Jamun', '#6b3590'], ['Kajal', '#14181f'], ['Slate', '#69718a'], ['Neel', '#1f74d1'], ['Teal', '#0b7482'], ['Turmeric', '#a07400'], ['Chalk', '#ffffff']] as const
+/** Sizes for writing, in points of the page it is on. */
+const SIZES = [10, 12, 14, 16, 18, 20, 24, 28, 32, 40, 48, 64, 80]
 
 export const choose = (accept: string, many = true): Promise<File[]> => new Promise(ok => { const i = h('input', { type: 'file', accept, multiple: many }); i.onchange = () => ok([...(i.files ?? [])]); i.click() })
-/** A row of colours to pick from, with a way to have none. */
-export const colours = (at: HTMLElement, list: readonly (readonly [string, string])[], now: string | undefined, set: (c: string | null) => void, none: string) => {
-  const row = h('div', { class: 'dots' }, h('button', { type: 'button', class: 'none', title: none, 'aria-label': none, onclick: () => { set(null); m.close() } }), ...list.map(([n, c]) => h('button', { type: 'button', title: n, 'aria-label': n, 'aria-pressed': now === c, style: `--c:${c}`, onclick: () => { set(c); m.close() } })))
+/** Colours to pick from, with a way to have none, and one to choose any other. */
+export const colours = (at: HTMLElement | { x: number; y: number }, list: readonly (readonly [string, string])[], now: string | undefined, set: (c: string | null) => void, none: string, any = true) => {
+  const other = h('input', { type: 'color', value: /^#[\da-f]{6}$/i.test(now ?? '') ? now : '#2b3fa0', 'aria-label': 'Any colour' }), mine = !!now && !list.some(([, c]) => c === now)
+  // Taken once it has been chosen, not with every move over the picker, so that one undo takes it back.
+  other.addEventListener('change', () => { set(other.value); m.close() })
+  const n = list.length + (any ? 2 : 1), row = h('div', { class: 'dots', style: `--n:${n > 9 ? Math.ceil(n / 2) : n}` }, h('button', { type: 'button', class: 'none', title: none, 'aria-label': none, onclick: () => { set(null); m.close() } }), ...list.map(([n, c]) => h('button', { type: 'button', title: n, 'aria-label': n, 'aria-pressed': now === c, style: `--c:${c}`, onclick: () => { set(c); m.close() } })),
+    any ? h('label', { class: 'any', title: 'Any colour', 'aria-pressed': mine, style: mine ? `--c:${now}` : undefined }, other) : null)
   const m = menu(at, [row])
 }
 const LANGUAGES = [['', 'Guess the language'], ['c', 'C'], ['cpp', 'C++'], ['java', 'Java'], ['python', 'Python'], ['javascript', 'JavaScript'], ['typescript', 'TypeScript'], ['sql', 'SQL'], ['bash', 'Shell'], ['xml', 'HTML'], ['css', 'CSS'], ['json', 'JSON'], ['go', 'Go'], ['rust', 'Rust'], ['plaintext', 'Plain']]
@@ -48,19 +54,22 @@ export class Typing {
   readonly float = h('div', { id: 'float', class: 'float', role: 'toolbar', 'aria-label': 'Format the selection', hidden: true })
   readonly context = h('div', { id: 'context', class: 'float', role: 'toolbar', 'aria-label': 'Table', hidden: true })
   private buttons: { el: HTMLButtonElement; on(e: Editor): boolean }[] = []
+  /** Where the size is shown, one for each row of buttons. */
+  private figures: HTMLButtonElement[] = []
+  private counting = 0
   private dragging = false
 
   constructor(private o: Around) {
     this.insert = this.inserts()
     const b = (i: keyof typeof I, label: string, run: (at: HTMLElement) => void) => { const x = iconButton(i, label, () => run(x)); x.addEventListener('pointerdown', y => y.preventDefault()); return x }
-    this.float.append(b('bold', 'Bold', () => this.do(c => c.toggleBold())), b('italic', 'Italic', () => this.do(c => c.toggleItalic())), b('strike', 'Strike through', () => this.do(c => c.toggleStrike())), b('code', 'Code', () => this.do(c => c.toggleCode())), b('mark', 'Highlight', this.mark), b('pen', 'Ink colour', this.tint), b('font', 'Typeface', this.faces), b('link', 'Link', () => void this.editLink()), b('hide', 'Cover, to test yourself', () => this.do(c => c.toggleHide())))
+    this.float.append(b('bold', 'Bold', () => this.do(c => c.toggleBold())), b('italic', 'Italic', () => this.do(c => c.toggleItalic())), b('strike', 'Strike through', () => this.do(c => c.toggleStrike())), b('code', 'Code', () => this.do(c => c.toggleCode())), b('mark', 'Highlight', this.mark), b('drop', 'Colour of the writing', this.tint), b('size', 'Size', this.sizes), b('font', 'Typeface', this.faces), b('link', 'Link', () => void this.editLink()), b('hide', 'Cover, to test yourself', () => this.do(c => c.toggleHide())))
     document.body.append(this.float, this.context)
     addEventListener('pointerdown', x => { if ((x.target as HTMLElement).closest?.('.tiptap')) this.dragging = true }, true)
     addEventListener('pointerup', () => { if (this.dragging) { this.dragging = false; setTimeout(() => this.around()) } }, true)
   }
 
-  /** Change what is selected, and go on typing. */
-  do(f: (c: ReturnType<Editor['chain']>) => ReturnType<Editor['chain']>) { if (this.e) f(this.e.chain().focus()).run() }
+  /** Change what is selected, and go on typing. The keyboard is given back at once: the editor by itself waits for the next frame, and a key pressed before that would go to the page behind. */
+  do(f: (c: ReturnType<Editor['chain']>) => ReturnType<Editor['chain']>) { if (!this.e) return; this.e.view.focus(); f(this.e.chain().focus()).run() }
 
   /* ---------- pictures, links and formulas ---------- */
 
@@ -120,8 +129,8 @@ export class Typing {
 
   readonly insert: Pick[]
   private inserts(): Pick[] {
-    const put = (f: (c: ReturnType<Editor['chain']>) => ReturnType<Editor['chain']>) => (ed: Editor, r: Range) => void f(ed.chain().focus().deleteRange(r)).run()
-    const ask = (f: () => void) => (ed: Editor, r: Range) => { ed.chain().focus().deleteRange(r).run(); f() }
+    const put = (f: (c: ReturnType<Editor['chain']>) => ReturnType<Editor['chain']>) => (ed: Editor, r: Range) => { ed.view.focus(); f(ed.chain().focus().deleteRange(r)).run() }
+    const ask = (f: () => void) => (ed: Editor, r: Range) => { ed.view.focus(); ed.chain().focus().deleteRange(r).run(); f() }
     return [
       { label: 'Heading', hint: 'Large. Shows in Contents', icon: 'head', words: 'h1 title', run: put(c => c.setHeading({ level: 1 })) },
       { label: 'Smaller heading', icon: 'head', words: 'h2 subheading', run: put(c => c.setHeading({ level: 2 })) },
@@ -170,23 +179,65 @@ export class Typing {
   }
   mark = (at: HTMLElement) => colours(at, PIGMENTS, this.e?.getAttributes('highlight').color, c => this.do(x => (c ? x.setHighlight({ color: c }) : x.unsetHighlight())), 'No highlight')
   tint = (at: HTMLElement) => colours(at, INKS, this.e?.getAttributes('textStyle').color, c => this.do(x => (c ? x.setColor(c) : x.unsetColor())), 'Ordinary ink')
-  styles = (at: HTMLElement) => { const { e } = this; if (e) menu(at, ([['Text', 0], ['Heading', 1], ['Smaller heading', 2], ['Smallest heading', 3]] as const).map(([label, l]): Choice => ({ label, checked: l ? e.isActive('heading', { level: l }) : e.isActive('paragraph'), run: () => this.do(c => (l ? c.toggleHeading({ level: l }) : c.setParagraph())) }))) }
+  styles = (at: HTMLElement) => {
+    const { e } = this
+    if (!e) return
+    menu(at, [...([['Text', 0], ['Heading', 1], ['Smaller heading', 2], ['Smallest heading', 3]] as const).map(([label, l]): Choice => ({ label, checked: l ? e.isActive('heading', { level: l }) : e.isActive('paragraph'), run: () => this.do(c => (l ? c.toggleHeading({ level: l }) : c.setParagraph())) })), '-',
+      { label: 'Quote', icon: 'quote', run: () => this.do(c => c.toggleBlockquote()) }, { label: 'Code', icon: 'code', run: () => this.do(c => c.toggleCodeBlock()) },
+      { label: 'Raised, as in x²', icon: 'plus', run: () => this.do(c => c.toggleSuperscript()) }, { label: 'Lowered, as in Q₀', icon: 'minus', run: () => this.do(c => c.toggleSubscript()) }, '-',
+      { label: 'Plain again', hint: 'Takes off sizes, colours and the rest', icon: 'clear', run: () => this.do(c => c.unsetAllMarks()) }])
+  }
+
+  /** How large the writing is where the cursor stands, whoever has decided that. */
+  private sizeNow(): number {
+    const { e } = this, set = e?.getAttributes('textStyle').fontSize as string | undefined
+    if (!e) return 16
+    if (set && /px$/.test(set)) return Math.round(parseFloat(set))
+    const { node } = e.view.domAtPos(e.state.selection.from), el = node instanceof HTMLElement ? node : node.parentElement
+    return Math.round(parseFloat(getComputedStyle(el ?? e.view.dom).fontSize)) || 16
+  }
+  resize = (v: number) => this.do(c => c.setFontSize(`${Math.max(6, Math.min(200, v))}px`))
+  /** The next size up or down. */
+  private step(d: 1 | -1) { const now = this.sizeNow(), v = d > 0 ? SIZES.find(x => x > now) ?? now + 16 : SIZES.findLast(x => x < now) ?? now - 1; this.resize(v) }
+  sizes = (at: HTMLElement) => { const now = this.sizeNow(), usual: Choice = { label: 'The usual size', checked: !this.e?.getAttributes('textStyle').fontSize, run: () => this.do(c => c.unsetFontSize()) }; menu(at, [usual, '-', ...SIZES.map((v): Choice => ({ label: String(v), checked: v === now, run: () => this.resize(v) }))]) }
+  private sizer(): HTMLElement {
+    const hold = <T extends HTMLElement>(x: T) => { x.addEventListener('pointerdown', y => y.preventDefault()); return x }, figure = hold(h('button', { type: 'button', class: 'figure', title: 'Size of the writing', 'aria-label': 'Size of the writing', 'aria-haspopup': 'menu', onclick: () => this.sizes(figure) }, '16'))
+    this.figures.push(figure)
+    return h('div', { class: 'group sizer' }, hold(iconButton('minus', 'Smaller', () => this.step(-1))), figure, hold(iconButton('plus', 'Larger', () => this.step(1))))
+  }
+
+  private place = (at: HTMLElement) => {
+    const { e } = this
+    if (!e) return
+    const item = e.isActive('taskItem') ? 'taskItem' : e.isActive('listItem') ? 'listItem' : null, side = (v: 'left' | 'center' | 'right', label: string, icon: Icon, key: string): Choice => ({ label, icon, key, checked: v === 'left' ? !e.isActive({ textAlign: 'center' }) && !e.isActive({ textAlign: 'right' }) : e.isActive({ textAlign: v }), run: () => this.do(c => (v === 'left' ? c.unsetTextAlign() : c.setTextAlign(v))) })
+    menu(at, [side('left', 'To the left', 'left', '⇧⌘L'), side('center', 'In the middle', 'centre', '⇧⌘E'), side('right', 'To the right', 'right', '⇧⌘R'),
+      ...(item ? ['-' as const, { label: 'Further in', icon: 'inward', key: '⇥', run: () => this.do(c => c.sinkListItem(item)) } as Choice, { label: 'Further out', icon: 'outward', key: '⇧⇥', run: () => this.do(c => c.liftListItem(item)) } as Choice] : [])])
+  }
   /** Typefaces for the selected words, or for what is typed next. */
   faces = (at: HTMLElement) => {
     faceMenu(at, this.e?.getAttributes('textStyle').fontFamily ?? undefined, css => this.do(c => (css ? c.setFontFamily(css) : c.unsetFontFamily())))
   }
   insertMenu = (at: HTMLElement) => { const { e } = this, s = e?.state.selection; if (e && s) menu(at, this.insert.map(p => ({ label: p.label, hint: p.hint, icon: p.icon, run: () => p.run(e, { from: s.from, to: s.from }, '') }))) }
 
-  /** The usual row of buttons, in groups. */
+  /** The usual row of buttons, in groups. It is the same wherever there is typing, and takes a second line where there isn't room for one. */
   row(): HTMLElement[] {
     const g = (...k: Node[]) => h('div', { class: 'group' }, ...k)
     return [
-      g(this.tool('head', 'Text style', e => e.isActive('heading'), this.styles), this.tool('font', 'Typeface', e => !!e.getAttributes('textStyle').fontFamily, this.faces), this.tool('bold', 'Bold', e => e.isActive('bold'), () => this.do(c => c.toggleBold()), '⌘B'), this.tool('italic', 'Italic', e => e.isActive('italic'), () => this.do(c => c.toggleItalic()), '⌘I'), this.tool('under', 'Underline', e => e.isActive('underline'), () => this.do(c => c.toggleUnderline()), '⌘U'), this.tool('mark', 'Highlight', e => e.isActive('highlight'), this.mark)),
-      g(this.tool('bullet', 'Bullets', e => e.isActive('bulletList'), () => this.do(c => c.toggleBulletList())), this.tool('number', 'Numbered list', e => e.isActive('orderedList'), () => this.do(c => c.toggleOrderedList())), this.tool('check', 'Checklist', e => e.isActive('taskList'), () => this.do(c => c.toggleTaskList()))),
+      g(this.tool('head', 'Text style', e => e.isActive('heading'), this.styles), this.tool('font', 'Typeface', e => !!e.getAttributes('textStyle').fontFamily, this.faces)), this.sizer(),
+      g(this.tool('bold', 'Bold', e => e.isActive('bold'), () => this.do(c => c.toggleBold()), '⌘B'), this.tool('italic', 'Italic', e => e.isActive('italic'), () => this.do(c => c.toggleItalic()), '⌘I'), this.tool('under', 'Underline', e => e.isActive('underline'), () => this.do(c => c.toggleUnderline()), '⌘U'), this.tool('strike', 'Strike through', e => e.isActive('strike'), () => this.do(c => c.toggleStrike()), '⇧⌘S'),
+        this.tool('drop', 'Colour of the writing', e => !!e.getAttributes('textStyle').color, this.tint), this.tool('mark', 'Highlight', e => e.isActive('highlight'), this.mark)),
+      g(this.tool('bullet', 'Bullets', e => e.isActive('bulletList'), () => this.do(c => c.toggleBulletList())), this.tool('number', 'Numbered list', e => e.isActive('orderedList'), () => this.do(c => c.toggleOrderedList())), this.tool('check', 'Checklist', e => e.isActive('taskList'), () => this.do(c => c.toggleTaskList())), this.tool('left', 'To which side, and how far in', e => e.isActive({ textAlign: 'center' }) || e.isActive({ textAlign: 'right' }), this.place)),
       g(this.tool('link', 'Link', e => e.isActive('link'), () => void this.editLink(), '⌘K'), this.tool('picture', 'Picture', () => false, () => void this.pickPicture()), this.tool('sum', 'Formula', () => false, () => this.addMath(true)), this.tool('table', 'Table', e => e.isActive('table'), () => this.do(c => c.insertTable({ rows: 3, cols: 3, withHeaderRow: true }))), this.tool('hide', 'Cover these words, to test yourself', e => e.isActive('hide'), () => { if (this.e?.state.selection.empty) toast('Select the words to cover first.'); else this.do(c => c.toggleHide()) }, '⇧⌘H'), this.tool('plus', 'Insert anything', () => false, this.insertMenu, '/')),
+      g(this.tool('undo', 'Undo', () => false, () => this.do(c => c.undo()), '⌘Z'), this.tool('redo', 'Redo', () => false, () => this.do(c => c.redo()), '⇧⌘Z')),
     ]
   }
-  bar() { for (const b of this.buttons) b.el.setAttribute('aria-pressed', String(!!this.e && b.on(this.e))) }
+  /** A row that is gone for good, so nothing need be kept up in it. */
+  forget(row: HTMLElement) { this.buttons = this.buttons.filter(b => !row.contains(b.el)); this.figures = this.figures.filter(f => !row.contains(f)) }
+  bar() {
+    for (const b of this.buttons) b.el.setAttribute('aria-pressed', String(!!this.e && b.on(this.e)))
+    // Asking how large the writing is makes the page lay itself out, so once a frame is enough.
+    if (this.figures.length && !this.counting) this.counting = requestAnimationFrame(() => { this.counting = 0; if (!this.e || this.e.isDestroyed) return; const v = String(this.sizeNow()); for (const f of this.figures) if (f.textContent !== v) f.textContent = v })
+  }
 
   /* ---------- beside the selection, and in tables ---------- */
 

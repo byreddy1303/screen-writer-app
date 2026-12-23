@@ -1,6 +1,6 @@
 import { loadPictures } from '../core/paint'
 import { blobOf, drawInk, fitScale, html, judge, picturePdf, stitch, type Shot } from '../export/compose'
-import { asInTab, bring, Doc, isPdf, keepPdf } from '../pages/document'
+import { asInTab, bring, Doc, isNotes, isPdf, keepPdf } from '../pages/document'
 import { fileName, loadInk, saveInk } from '../platform/library'
 import { roughPdf } from '../rough/pdf'
 import type { CaptureSpec, Reply, ToComposer } from './messages'
@@ -41,7 +41,7 @@ async function deck(m: Extract<ToComposer, { type: 'deck' }>) {
     // The library's own copy keeps up as well, but keeps anything done to these marks there.
     const have = (await loadInk(doc.meta.id))?.items ?? [], { add, gone } = await bring(doc, have, m.from), was = new Set(gone), kept = [...have.filter(i => !was.has(i)), ...add]
     await saveInk(doc.meta, kept)
-    const { items, keys: all } = await asInTab(doc, kept, m.from), wrote = new Set(doc.written(items)), keys = m.only ? all.filter(k => wrote.has(k)) : all
+    const { items, keys: all } = await asInTab(doc, kept, m.from), wrote = new Set(doc.written(items)), keys = all.filter(k => wrote.has(k) || (!m.only && !isNotes(k)))
     if (!keys.length) throw new Error(m.only ? 'You haven’t written on any slide yet.' : 'Every slide is marked to be left out. Press X on one to put it back.')
     const pdf = await doc.toPdf(items, keys)
     return { url: URL.createObjectURL(new Blob([pdf as BlobPart], { type: 'application/pdf' })), file: fileName(m.only ? `${m.title} my notes` : m.title, 'pdf'), pages: keys.length }

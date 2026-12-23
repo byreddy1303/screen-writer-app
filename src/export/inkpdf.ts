@@ -123,6 +123,15 @@ export function roomOnPage(page: PDFPage, view: Matrix, own: { w: number; h: num
   }
 }
 
+/** Paper for what was written past the edges of a page. The page keeps its place, and what lies round it is covered in `tone`. */
+export function skirtOnPage(page: PDFPage, view: Matrix, size: { w: number; h: number }, s: { l: number; t: number; r: number; b: number; tone: string }) {
+  const back = invert(view), at = (x: number, y: number) => ({ x: back[0] * x + back[2] * y + back[4], y: back[1] * x + back[3] * y + back[5] })
+  const box = (x0: number, y0: number, x1: number, y1: number) => { const p = at(x0, y0), q = at(x1, y1); return { x: Math.min(p.x, q.x), y: Math.min(p.y, q.y), width: Math.abs(p.x - q.x), height: Math.abs(p.y - q.y) } }
+  const all = box(-s.l, -s.t, size.w + s.r, size.h + s.b), color = hex(s.tone)
+  page.setMediaBox(all.x, all.y, all.width, all.height); page.setCropBox(all.x, all.y, all.width, all.height)
+  for (const [x0, y0, x1, y1] of [[-s.l, -s.t, size.w + s.r, 0], [-s.l, size.h, size.w + s.r, size.h + s.b], [-s.l, 0, 0, size.h], [size.w, 0, size.w + s.r, size.h]]) if (x1 - x0 > 0.01 && y1 - y0 > 0.01) page.drawRectangle({ ...box(x0, y0, x1, y1), color })
+}
+
 /** A fresh PDF page with notebook paper on it, and the view transform for it. `tall` is how long the page was before it grew. */
 export function paperPage(pdf: PDFDocument, paper: Paper, size = PAGE, k = 0.75, tall = size.h): { page: PDFPage; view: Matrix } {
   const h = size.h * k, page = pdf.addPage([size.w * k, h])

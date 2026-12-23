@@ -1,4 +1,5 @@
 import type { JSONContent } from '@tiptap/core'
+import type { Item } from '../core/types'
 
 /**
  * What is on one note slide: cards, and the lines that join them to each other
@@ -44,11 +45,13 @@ export interface Card {
   fit?: boolean
   /** How wide that came to when last seen. */
   wide?: number
-  /** On a page, where plain words have no frame: a box round it. */
+  /** On a page, where plain words have no frame: a box round it. On a white slide, where a note is a card: false for words by themselves. */
   box?: boolean
   /** The colour of its writing, and how large it is beside the usual size, where it was typed with the text tool. */
   ink?: string
   size?: number
+  /** Handwriting that lay on it, put away while it is shrunk or folded away, and where the card was then. */
+  kept?: { x: number; y: number; ink: Item[] }
   at: number
 }
 export type Look = 'line' | 'arrow' | 'both' | 'dash'
@@ -68,6 +71,23 @@ export const freshSize = (slide: Size): Size => ({ w: ACROSS, h: Math.round((ACR
 
 /** The colours branches take in turn, from natural dyes. */
 export const HUES = ['#2b3fa0', '#b0135a', '#2f7d43', '#c96a12', '#0b7482', '#6b3590', '#c0282d', '#a07400']
+
+/**
+ * The change from one board to another, made to a third. Undo goes back to how
+ * things were, but only for what that step had changed: anything that has been
+ * done there since stays.
+ */
+export function redone(now: Board, from: Board, to: Board): Board {
+  if (now === from) return to
+  const swap = <T extends { id: string }>(mine: T[], a: T[], b: T[]): T[] => {
+    const was = new Map(a.map(x => [x.id, x])), is = new Map(b.map(x => [x.id, x])), out: T[] = []
+    for (const x of mine) { const p = was.get(x.id), n = is.get(x.id); if (p && !n) continue; if (!p || !n || p === n) { out.push(x); continue } const next = { ...x }; for (const k of new Set([...Object.keys(p), ...Object.keys(n)]) as Set<keyof T>) if (p[k] !== n[k]) { if (n[k] === undefined) delete next[k]; else next[k] = n[k] } out.push(next) }
+    const have = new Set(out.map(x => x.id)); for (const [i, x] of b.entries()) if (!have.has(x.id) && !was.has(x.id)) out.splice(Math.min(i, out.length), 0, x)
+    return out
+  }
+  const cards = swap(now.cards, from.cards, to.cards), ids = new Set(cards.map(c => c.id))
+  return { ...now, cards, links: swap(now.links, from.links, to.links).filter(l => (l.a === SLIDE || ids.has(l.a)) && ids.has(l.b)), more: from.more === to.more ? now.more : to.more }
+}
 
 /* ---------- shape ---------- */
 

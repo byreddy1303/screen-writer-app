@@ -1,8 +1,9 @@
 import { Editor, type JSONContent } from '@tiptap/core'
 import { h } from '../app/ui'
+import { HOUSE } from '../core/frames'
 import { ACROSS, APART, around, boxOf, branch, cardOf, EDGE, folded, HUES, lineOf, makeWay, markOf, meets, sizeIn, SLIDE, treeOf, wideOf, type Board, type Box, type Card, type Pin, type Size, type Tree } from './graph'
 import { titleOf } from './keep'
-import { boxed, CHALK, dress, seat, shows, typeOf, type Setting } from './onpage'
+import { boxed, CHALK, dress, seat, shows, TYPE, typeOf, type Setting } from './onpage'
 
 /** What a note slide asks of whoever runs it. */
 export interface Hand {
@@ -38,7 +39,7 @@ export class NoteSlide {
   readonly cards = new Map<string, CardView>()
   private lines = svg('svg', { class: 'lines', width: '1', height: '1' }) as SVGSVGElement
   private words = h('div', { class: 'linewords' })
-  private hint = h('p', { class: 'hint' }, 'Double-click to write a note. Paste text, pictures or links with ⌘V. Or pick up your pen.')
+  private hint = h('p', { class: 'hint' }, 'Press anywhere and type. Double-click for a note. Paste text, pictures or links with ⌘V. Or pick up your pen.')
   private guides = h('div', { class: 'guides' })
   private ro = new ResizeObserver(() => this.settleSoon())
   private queued = 0
@@ -47,7 +48,7 @@ export class NoteSlide {
 
   constructor(readonly key: string, readonly el: HTMLElement, private hand: Hand) {
     // Ink is measured from a white slide's own beginning; on a page it is measured from the page.
-    if (!this.on) this.origin.dataset.sheet = key
+    if (!this.on) { this.origin.dataset.sheet = key; this.origin.toggleAttribute(HOUSE, true) }
     this.board.append(this.lines, this.words, this.guides); this.origin.append(this.board)
     el.append(this.origin); if (!this.on) el.append(this.hint)
     el.addEventListener('pointerdown', this.down)
@@ -98,15 +99,15 @@ export class NoteSlide {
       const { el } = v, s = el.style, mark = markOf(c.mark), kids = t.kids.get(c.id)?.length ?? 0, n = pins.get(c.id)
       v.card = c
       el.hidden = gone.has(c.id)
-      const frame = !page || boxed(t, c)
+      const frame = boxed(t, c, !page)
       // Words by themselves are as wide as they are, and wrap before the side of the page.
       s.left = `${c.x}px`; s.top = `${c.y}px`; s.width = c.fit ? '' : `${c.w}px`; s.maxWidth = c.fit ? `${page ? Math.max(60, Math.min(c.w, page.w - c.x - 12)) : c.w}px` : ''; s.fontFamily = c.font ?? ''
       // On a page, words are all in one colour until a mark or a branch gives them another.
       s.setProperty('--c', !page ? hueOf(t, c.id) : c.hue !== undefined ? HUES[c.hue % HUES.length] : mark && !mapped(t, c.id) ? mark.c : mapped(t, c.id) ? hueOf(t, c.id) : page.dark ? CHALK : HUES[0])
-      el.classList.toggle('fit', !!c.fit); el.classList.toggle('boxed', !!page && frame); const ink = c.ink && (!page || shows(page, c.ink)) ? c.ink : ''; el.classList.toggle('inked', !!ink); s.color = ink
+      el.classList.toggle('fit', !!c.fit); el.classList.toggle('boxed', !!page && frame); el.classList.toggle('plain', !frame); const ink = c.ink && shows(page, c.ink) ? c.ink : ''; el.classList.toggle('inked', !!ink); s.color = ink
       // Nothing follows how it begins, so in recall all of it is covered.
       if (page) el.classList.toggle('brief', (c.doc?.content ?? []).filter(n => n.type !== 'paragraph' || n.content?.length).length < 2)
-      if (page && c.size) { const { type, lead } = typeOf(page, c); s.setProperty('--type', `${type.toFixed(2)}px`); s.setProperty('--lead', `${lead.toFixed(3)}px`) } else { s.removeProperty('--type'); s.removeProperty('--lead') }
+      if (page && c.size) { const { type, lead } = typeOf(page, c); s.setProperty('--type', `${type.toFixed(2)}px`); s.setProperty('--lead', `${lead.toFixed(3)}px`) } else if (c.size) { s.setProperty('--type', `${(TYPE * c.size).toFixed(2)}px`); s.removeProperty('--lead') } else { s.removeProperty('--type'); s.removeProperty('--lead') }
       const { i, deep } = place.get(c.id) ?? { i: 0, deep: 0 }
       s.order = String(i); s.setProperty('--deep', String(deep))
       el.classList.toggle('on', on.has(c.id)); el.classList.toggle('lone', on.size === 1 && on.has(c.id)); el.classList.toggle('min', !!c.min); el.classList.toggle('done', !!c.done); el.classList.toggle('first', deep === 0)

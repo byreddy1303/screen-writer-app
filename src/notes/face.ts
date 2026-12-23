@@ -10,6 +10,12 @@ import { dress, settingOf, type Setting } from './onpage'
 import { NoteSlide, type Hand } from './slide'
 
 const pause = (ms: number) => new Promise<void>(r => setTimeout(r, ms))
+/** Drawings take a moment, the first of them longest, and there may be many at once. A picture that a website won't hand over isn't waited for so long. */
+async function arrived(el: HTMLElement) { for (let i = 0; i < 900 && (el.querySelector('.diagram.coming') || (i < 160 && el.querySelector('.coming'))); i++) await pause(50) }
+/** The woven edges are pictures the live page has made for itself, so a copy of a note has to be given them. */
+const edges = () => { const live = getComputedStyle(document.documentElement); return `:root,.faced{${['--edge-m', '--edge-m-size', '--edge-v', '--edge-v-size', '--bead'].map(v => `${v}:${live.getPropertyValue(v)}`).join(';')}}` }
+/** So much is printed at a time: a hundred slides of notes with their pictures in one piece could be more than a page can hold, and if one part fails the rest are still there. */
+const AT_ONCE = 12, AS_LONG = 16e6
 
 /** What is needed to show a note slide somewhere else: its own page, with nothing on it that is only there to be pressed. */
 interface Copy { html: string; w: number; h: number }
@@ -60,8 +66,7 @@ export class Press implements Artist {
     s.fit(p.own, p.shift ?? { x: 0, y: 0 }, 1)
     try {
       await Promise.all(waits); await document.fonts.ready
-      // Drawings take a moment, the first of them longest.
-      for (let i = 0; i < 160 && el.querySelector('.coming'); i++) await pause(50)
+      await arrived(el)
       await Promise.all([...el.querySelectorAll('img')].map(i => (i.src && !i.complete ? new Promise(ok => { i.onload = i.onerror = ok; setTimeout(ok, 5000) }) : null)))
       s.draw()
       const out = el.cloneNode(true) as HTMLElement, was = [...el.querySelectorAll<HTMLImageElement>('img')], ticks = [...el.querySelectorAll<HTMLInputElement>('input[type=checkbox]')], words = [...el.querySelectorAll<HTMLInputElement>('input.caption')]
@@ -82,7 +87,7 @@ export class Press implements Artist {
   /* ---------- as a picture ---------- */
 
   /** The styles, with only the typefaces that this slide uses, all written out inside. */
-  private async css(html: string): Promise<string> { const { faces, rest } = await this.styles(); return (await worn(faces, html)) + rest }
+  private async css(html: string): Promise<string> { const { faces, rest } = await this.styles(); return (await worn(faces, html)) + rest + edges() }
   async face(key: string, scale: number) { const c = await this.copy(key); return this.picture_(c.html, c.w, c.h, scale) }
   /** Any page written as HTML, drawn as a picture. */
   async picture_(html: string, wide: number, tall: number, scale: number): Promise<OffscreenCanvas | null> {
@@ -100,13 +105,13 @@ export class Press implements Artist {
   /** Find out how tall everything really is on a note slide that has been changed, such as one with all its notes opened, and make room for it. */
   async settle(key: string, b: Board): Promise<Board> {
     let now = b
-    const { doc } = this, p = doc.page(key), apart = h('div', { style: 'position:fixed;left:-30000px;top:0', 'aria-hidden': 'true' }), root = apart.attachShadow({ mode: 'open' }), css = new CSSStyleSheet(), el = h('section', { class: 'sheet noted', style: `width:${p.w}px;height:${p.h}px` })
+    const { doc } = this, p = doc.page(key), set = this.setting(key), apart = h('div', { style: 'position:fixed;left:-30000px;top:0', 'aria-hidden': 'true' }), root = apart.attachShadow({ mode: 'open' }), css = new CSSStyleSheet(), el = h('section', { class: 'sheet noted', style: `width:${p.w}px;height:${p.h}px` })
     css.replaceSync((await this.styles()).rest); root.adoptedStyleSheets = [css]; root.append(el); document.body.append(apart)
     const host: Host = { white: true, openDoc() {}, editMath() {}, takePen() {}, borderMenu() {}, picture: this.picture }
-    const s: NoteSlide = new NoteSlide(key, el, { boardOf: () => now, scaleOf: () => 1, picked: () => ({ cards: new Set(), line: null }), pins: () => [], setting: () => null, list: false, quiet: (_k, x) => { now = x }, press() {}, editor: () => ({ extensions: blocks(host, () => '') }) as Partial<ConstructorParameters<typeof Editor>[0]> })
+    const s: NoteSlide = new NoteSlide(key, el, { boardOf: () => now, scaleOf: () => 1, picked: () => ({ cards: new Set(), line: null }), pins: () => [], setting: () => set, list: false, quiet: (_k, x) => { now = x }, press() {}, editor: () => ({ extensions: blocks(host, () => '') }) as Partial<ConstructorParameters<typeof Editor>[0]> })
     s.fit({ w: ACROSS, h: ACROSS }, { x: 0, y: 0 }, 1)
     try {
-      await document.fonts.ready; for (let i = 0; i < 160 && el.querySelector('.coming'); i++) await pause(50)
+      await document.fonts.ready; await arrived(el)
       await Promise.all([...el.querySelectorAll('img')].map(i => (i.src && !i.complete ? new Promise(ok => { i.onload = i.onerror = ok; setTimeout(ok, 5000) }) : null)))
       for (let i = 0; i < 6; i++) { const was = now; s.settle(); s.draw(); if (now === was) break }
       return now
@@ -115,12 +120,22 @@ export class Press implements Artist {
 
   /* ---------- as real words ---------- */
 
-  /** Print note slides as they are, one to a page, or what is typed on pages of paper with nothing behind it. Null where nothing here can print. */
-  async print(keys: string[], scale = 1): Promise<Uint8Array | null> {
-    if (!native.canPrint) return null
-    const list = await Promise.all(keys.map(k => this.copy(k))), k = scale * (96 / 72), clear = !!this.setting(keys[0])
+  /** Print note slides as they are, one to a page, or what is typed on pages of paper with nothing behind it. Given back a few at a time, without any that couldn't be printed. */
+  async *print(keys: string[], scale = 1): AsyncGenerator<{ keys: string[]; bytes: Uint8Array }> {
+    if (!native.canPrint) return
+    let some: string[] = [], list: Copy[] = [], long = 0
+    const out = async () => { const mine = some, l = list; some = []; list = []; long = 0; const bytes = mine.length ? await this.press_(l, scale, !!this.setting(mine[0])).catch(() => null) : null; return bytes && { keys: mine, bytes } }
+    for (const k of keys) {
+      const c = await this.copy(k)
+      if (some.length && (some.length >= AT_ONCE || long + c.html.length > AS_LONG)) { const b = await out(); if (b) yield b }
+      some.push(k); list.push(c); long += c.html.length
+    }
+    const b = await out(); if (b) yield b
+  }
+  private async press_(list: Copy[], scale: number, clear: boolean): Promise<Uint8Array> {
+    const k = scale * (96 / 72)
     const page = `<!doctype html><html lang="en" class="plainly"><meta charset="utf-8"><base href="${new URL('.', location.href).href}"><link rel="stylesheet" href="faces.css"><link rel="stylesheet" href="sheet.css"><style>${list.map((c, i) => `@page n${i}{size:${(c.w * scale).toFixed(2)}pt ${(c.h * scale).toFixed(2)}pt;margin:0}`).join('')}
-      html,body{background:${clear ? 'none' : '#fff'}!important;margin:0;padding:0;min-height:0} .leafed{break-after:page;break-inside:avoid;overflow:hidden;position:relative} .leafed:last-child{break-after:auto} .leafed>.sheet{box-shadow:none!important;display:block!important;zoom:${k}} .card{box-shadow:none!important;outline:1px solid color-mix(in srgb,var(--c) 30%,#fff)} .typed .card:not(.boxed){outline:0}</style>
+      html,body{background:${clear ? 'none' : '#fff'}!important;margin:0;padding:0;min-height:0} .leafed{break-after:page;break-inside:avoid;overflow:hidden;position:relative} .leafed:last-child{break-after:auto} .leafed>.sheet{box-shadow:none!important;display:block!important;zoom:${k}} .card{box-shadow:none!important;outline:1px solid color-mix(in srgb,var(--c) 30%,#fff)} .card.plain{outline:0}${edges()}</style>
       <body>${list.map((c, i) => `<div class="leafed" style="page:n${i};width:${(c.w * k).toFixed(2)}px;height:${(c.h * k - 0.5).toFixed(2)}px">${c.html}</div>`).join('')}</body></html>`
     // The bytes belong to the window around this one, and pdf-lib only takes its own.
     return new Uint8Array(await native.printPdf(page))

@@ -195,13 +195,21 @@ async function screenshot(): Promise<Uint8Array> {
   return src.thumbnail.toPNG()
 }
 
-/** Lay a page out on A4 in a window nobody sees. Scripts are off, so it can only be looked at. */
+/** Lay a page out in a window nobody sees. What it is served with keeps any script of its own from running, so it can only be looked at. */
 async function printPdf(html: string): Promise<Uint8Array> {
-  const id = crypto.randomUUID(), w = new BrowserWindow({ show: false, width: 820, height: 1100, webPreferences: { sandbox: true, contextIsolation: true, javascript: false } })
+  const id = crypto.randomUUID(), w = new BrowserWindow({ show: false, width: 820, height: 1100, webPreferences: { sandbox: true, contextIsolation: true, backgroundThrottling: false } })
   prints.set(id, html)
   try {
     await w.loadURL(`${HOME}__print/${id}`)
-    await new Promise(r => setTimeout(r, 350)) // fonts and pictures settle
+    // Typefaces are only fetched once there is something to write in them, and until one is there its words come out blank. So this waits for every one of them, and for the pictures, however long the Mac takes.
+    const ready = w.webContents.executeJavaScriptInIsolatedWorld(7, [{ code: `(async () => {
+      const lay = () => document.body.getBoundingClientRect().height
+      lay(); await document.fonts.ready
+      await Promise.all([...document.images].map(i => i.decode().catch(() => {})))
+      lay(); await document.fonts.ready
+    })()` }])
+    await Promise.race([ready.catch(() => {}), new Promise(r => setTimeout(r, 30_000))])
+    await new Promise(r => setTimeout(r, 120))
     return await w.webContents.printToPDF({ pageSize: 'A4', printBackground: true, preferCSSPageSize: true })
   } finally { prints.delete(id); w.destroy() }
 }

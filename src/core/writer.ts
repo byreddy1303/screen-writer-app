@@ -5,7 +5,7 @@ import { bounds, dist, inPolygon, layText, overlaps, piece, rub, samples, segDis
 import { Bars, BLEND, elementFor, Layer, makeHost, STILL, TOP, type Sight, type Tf } from './layers'
 import { Steady } from './steady'
 import { shape, type Sample } from './hand'
-import { mostly } from './dark'
+import { darkSpot, mostly, type Tones } from './dark'
 import { atNight, isMarker, isWriting, loadFace, loadPictures, luminance, paint, paintStroke, strokeShape, washOf } from './paint'
 import { boxOf, dotsOf, endsOf, isFormed, lookUnder, refit, restyled, type Dot } from './fit'
 import { arrow, isScribble, meant, perfect, region, wavy, type Mark } from './recognise'
@@ -66,6 +66,8 @@ export interface Env {
   suits?(): boolean
   /** For a typed note: its paper is dark now, so ink meant for white paper is shown pale. */
   night?(): boolean
+  /** What a page of our own looks like from far off, dark and light. Null while that isn't known yet, and nothing at all for one that has no picture, as a white slide hasn't. */
+  tones?(page: Element): Tones | null | undefined
   /** This place has typing of its own, with more to it than a plain box among the ink. True if it has taken it over. `wide` is how far the pen was dragged. */
   type?(at: Pt, wide: number): boolean
   /** Something typed lies at this point, which isn't ink and can't be picked with it. True if it has been taken up. */
@@ -129,6 +131,8 @@ export class Writer {
   private washed = false
   readonly bar: Toolbar
   private gesture: Gesture | null = null
+  /** The pen is down. What it is writing on must not be taken away from under it. */
+  get busy() { return !!this.gesture }
   private pointer: Pt | null = null
   private laser: { x: number; y: number; t: number }[] = []
   private fading: { layer: Layer; item: Stroke; t: number }[] = []
@@ -426,9 +430,13 @@ export class Writer {
   setHidden(hidden: boolean) {
     this.hidden = hidden
     for (const h of [this.glow, this.hl, this.ink]) h.host.style.display = hidden ? 'none' : ''
+    this.showPages(!hidden)
     if (!hidden) this.relayoutSoon()
     this.emit()
   }
+
+  /** The ink that lies in pages of our own is shown or put out of sight all at once. */
+  private showPages(on: boolean) { if (this.env.kind !== 'sheet') return; if (on) document.documentElement.style.removeProperty('--ink-shown'); else document.documentElement.style.setProperty('--ink-shown', 'none') }
 
   showBar(show: boolean) { this.bar.show(show); if (!show) this.setMode('browse'); this.stage() }
   toast(msg: string, action?: { label: string; run(): void }, stay?: number) { this.bar.toast(msg, action, stay); this.stage() }
@@ -448,11 +456,11 @@ export class Writer {
     this.editor?.done()
     const hide = inkToo ? this.hosts : [this.ui, this.liveHost]
     const was = hide.map(h => h.host.style.display)
-    hide.forEach(h => (h.host.style.display = 'none'))
+    hide.forEach(h => (h.host.style.display = 'none')); if (inkToo) this.showPages(false)
     try {
       await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))
       return await f()
-    } finally { hide.forEach((h, i) => (h.host.style.display = was[i])) }
+    } finally { hide.forEach((h, i) => (h.host.style.display = was[i])); if (inkToo) this.showPages(!this.hidden) }
   }
 
   /* ---------- saving ---------- */
@@ -762,6 +770,25 @@ export class Writer {
     lit: i => this.lit.get(i.id) ?? (!isMarker(i) || ((!!i.glow || this.night) && this.sure)),
     night: () => this.night,
     glass: () => this.glassOnly,
+    housed: i => this.env.kind === 'sheet' && !!i.anchor?.path.startsWith('[data-sheet="'),
+  }
+  /**
+   * A page of our own has just been drawn, or has been put away: its ink comes
+   * and goes with it, in the same moment.
+   */
+  tend(el?: Element) {
+    for (const l of this.layers.values()) {
+      // What the highlighter lies on can be told from the page's own picture, before any of it is in view.
+      if (el) for (const i of l.items) if (isMarker(i) && l.pageOf(i) === el) { const is = this.onPage(i, el); if (is !== null) this.lit.set(i.id, is) }
+      l.tend()
+    }
+  }
+  /** Whether a highlighter stroke lies on something dark in the picture of its page. Null if the page has none. */
+  private onPage(i: Item, el: Element): boolean | null {
+    const t = this.env.tones?.(el), a = i.anchor!, k = a.w ? 1 / a.w : 0, r = el.getBoundingClientRect()
+    if (t === undefined || !k || !r.width) return null
+    const all = { x: 0, y: 0, w: 1, h: r.height / r.width }
+    return !!t && !!mostly(lookUnder(i as Stroke), (x, y) => { const px = (x - a.x) * k, py = (y - a.y) * k; return px < 0 || py < 0 || px > 1 || py > all.h ? null : darkSpot(t, all, px, py) })
   }
   /** Writing over other apps, with no board behind the ink. */
   private get glassOnly() { return this.env.kind === 'mac' && !document.body.className }
@@ -769,6 +796,8 @@ export class Writer {
   relight() { this.lit.clear(); this.sure = false; this.refresh() }
 
   private onDark(l: Layer, i: Item | number[], t: Tf = STILL): boolean | null {
+    const page = Array.isArray(i) || !isMarker(i) ? null : l.pageOf(i), known = page && this.onPage(i as Item, page)
+    if (known !== null) return known
     const o = l.origin(), b = Array.isArray(i) || isMarker(i) ? null : bounds(i), pts = Array.isArray(i) ? i : isMarker(i) ? lookUnder(i) : [b!.x + b!.w / 2, b!.y + b!.h / 2, 0]
     return this.under(() => mostly(pts, (px, py) => {
       const x = px * t.s + t.dx + o.x, y = py * t.s + t.dy + o.y

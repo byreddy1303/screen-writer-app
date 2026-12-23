@@ -8,6 +8,12 @@ import type { Rect } from './types'
  */
 /** Marks what we add to a page, so that we never mistake it for part of the page. */
 export const OURS = 'data-screen-writer'
+/**
+ * A page of our own, such as a slide in the reader, carries its ink itself. It
+ * has this mark for as long as it is drawn: a page that is only a blank keeping
+ * its place has no ink either.
+ */
+export const HOUSE = 'data-house'
 
 export interface Report { art: Rect | null; tones: Tones | null; scroll: { x: number; y: number } }
 const reports = new WeakMap<Element, Report>()
