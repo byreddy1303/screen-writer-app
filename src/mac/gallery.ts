@@ -16,10 +16,11 @@ const dir = () => join(app.getPath('userData'), 'pictures'), nameOf = (s: string
 const get = (url: string, ms = 30000) => net.fetch(url, { signal: AbortSignal.timeout(ms), credentials: 'omit', headers: { 'user-agent': `Kalam/${app.getVersion()} (${SOURCE})` } })
 const keep = async (path: string, b: Uint8Array | string) => { const part = `${path}.${process.pid}.${Date.now()}.part`; await writeFile(part, b); await rename(part, path) }
 
-/** A few at a time, as Commons asks. */
-let busy = 0
+/** Three at a time, and a rest for everybody when Commons says that it is too much. */
+let busy = 0, rest = 0
+const pause = (ms: number) => new Promise<void>(r => setTimeout(r, ms))
 const line: (() => void)[] = []
-async function turn<T>(run: () => Promise<T>): Promise<T> { if (busy >= 4) await new Promise<void>(r => line.push(r)); busy++; try { return await run() } finally { busy--; line.shift()?.() } }
+async function turn<T>(run: () => Promise<T>): Promise<T> { if (busy >= 3) await new Promise<void>(r => line.push(r)); busy++; try { return await run() } finally { busy--; line.shift()?.() } }
 
 const kind = (b: Uint8Array) => (b[0] === 0xff && b[1] === 0xd8 ? 'image/jpeg' : b[0] === 0x89 && b[1] === 0x50 ? 'image/png' : b[0] === 0x47 && b[1] === 0x49 ? 'image/gif' : b[8] === 0x57 && b[9] === 0x45 ? 'image/webp' : null)
 const coming = new Map<string, Promise<Uint8Array | null>>()
@@ -28,7 +29,13 @@ async function picture(key: string, urls: string[], hosts: RegExp): Promise<Uint
   let job = coming.get(key)
   if (!job) coming.set(key, (job = turn(async () => {
     for (const url of urls) {
-      const res = await get(url).catch(() => null); if (!res?.ok || !hosts.test(new URL(res.url || url).hostname)) continue
+      let res: Response | null = null
+      for (let go = 0; go < 4; go++) {
+        if (rest > Date.now()) await pause(rest - Date.now())
+        res = await get(url).catch(() => null); if (res?.status !== 429 && res?.status !== 503) break
+        rest = Date.now() + Math.min(60, Math.max(+(res.headers.get('retry-after') ?? 0) || 0, 5 * 2 ** go)) * 1000
+      }
+      if (!res?.ok || !hosts.test(new URL(res.url || url).hostname)) continue
       const b = new Uint8Array(await res.arrayBuffer()); if (!kind(b)) continue
       await mkdir(dir(), { recursive: true }); await keep(path, b); return b
     }
