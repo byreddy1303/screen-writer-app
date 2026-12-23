@@ -73,13 +73,13 @@ The carvings at Ramappa gave him poses, dozens of them. The book gave him names,
 For the drumming he went to the far north of the coast, to Srikakulam, where two old players still used a deep, slow style on the big drum, the *maddela*, that had gone out of fashion everywhere else. For the drum syllables he used a manuscript from the court of Bobbili. For the rest he trusted his own teachers and his own body. [1]
 
 @3 1974 | Choices, and he told us what they were
-![arms]
+![ramappa, arms]
 He turned the costume into something that could be worn on a stage. He gave the whole evening to Siva, because he believed that this was what the Kakatiyas’ world was about. He looked at what the old books had and kept, on purpose, mostly the men’s side of it. [1][2]
 
 ~argued Is it the same dance, then? One scholar who has studied it closely calls today’s Perini a recent form, reinvented by Nataraja Ramakrishna, and adds that without him it would have stayed a subject for study and nothing more. [5] Both halves of that sentence are fair.
 
-!clip dCneydv2pXk | 0:00 | 9:59 | Perini, by the man who revived it | From Nataraja Ramakrishna’s own work | An old recording
-!clip B3Ib4Xl_dE8 | 0:00 | 9:59 | A full troupe | As he composed it | On a modern stage
+!clip dCneydv2pXk | 0:00 | end | Perini Sivatandavam, by Nataraja Ramakrishna | VB | The work of the man who revived it, danced on the platform of the Ramappa temple itself. An old recording.
+!clip B3Ib4Xl_dE8 | 0:00 | end | Perini Sivatandavam, as composed by Nataraja Ramakrishna | MyIndMedia | On a modern stage.
 
 ? What is unusual about the way a passage ends in Perini?
 - It ends in silence | It ends on the loudest stroke of all.
@@ -220,6 +220,7 @@ tirmanam | తీర్మానం | The closing pattern of a passage, repeated
 7 | Perini dance, with a photograph of the performance at Gajwel, 2019 | https://www.wikiwand.com/en/articles/Perini_Dance
 
 ## pictures
+ramappa = film:dCneydv2pXk/2 | 480x360 | 50 60 | Two dancers on the platform of the Ramappa temple, among the carvings that the poses come from.
 arms = Perini Sivatandavam Dance Of Telangana - Wikiconference India 2023 - Hyderabad 2023-04-28 8016.jpg | 5504x8256 | 50 35 | Dancers one behind the other make a Siva of many arms. Hyderabad, 2023.
 line = Perini Sivatandavam Dance Of Telangana - Wikiconference India 2023 - Hyderabad 2023-04-28 8076.jpg | 8256x5504 | 50 50 | Ankles, bells and dhotis tied high, so that every step can be seen.
 pose = Perini Sivatandavam Dance Of Telangana - Wikiconference India 2023 - Hyderabad 2023-04-28 8006.jpg | 8256x5504 | 50 50 | A pose held while the drum goes on.

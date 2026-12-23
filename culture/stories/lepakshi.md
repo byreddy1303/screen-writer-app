@@ -222,6 +222,10 @@ kalyana | కల్యాణ మండపం | The hall where the yearly wedding
 3 | Achyuta Deva Raya, Wikipedia | https://en.wikipedia.org/wiki/Achyuta_Deva_Raya
 4 | Built stones, big stories, Deccan Herald | https://www.deccanherald.com/archives/built-stones-big-stories-2023506
 
+## watch
+!clip YA3_zsKDNmg | 0:00 | 5:01 | Do You Know: Lepakshi Temple | Doordarshan National | The temple and its legends, with drawings. Compare what it says with what you have read here.
+!clip J50u6UIAIss | 0:00 | end | Mural Paintings at Lepakshi Temple | Pranam Bhat | The painted ceilings, looked at slowly.
+
 ## pictures
 hall = Lepakshi Kalyana Mantapa 9115.jpg | 5568x3712 | 50 45 | The wedding hall. The brackets are ready, and the beams never came.
 above = Aerial view of the main temple complex.jpg | 4044x2275 | 50 50 | From above: the walls follow the hill, not a ruler.

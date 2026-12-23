@@ -32,7 +32,7 @@ export interface Era { name: string; years: string; say: string }
 export interface Word { id: string; te: string; say: string }
 export interface Source { n: number; title: string; url: string }
 export interface Story {
-  id: string; title: string; hook: string; cover: string; shade: string; ink: string
+  id: string; title: string; hook: string; cover: string; /** A picture for the wall of entries, if the cover isn't the best one there. */ wall: string; shade: string; ink: string
   eras: [Era, Era, Era] | null; open?: Quiz; threads: Thread[]; watch: Clip[]
   retell: string[]; words: Word[]; sources: Source[]; pics: Record<string, Pic>; order: string[]
 }
@@ -42,7 +42,7 @@ export const seconds = (s: string) => s.split(':').reduce((n, x) => n * 60 + +x,
 export const clock = (n: number) => { const h = Math.floor(n / 3600), m = Math.floor(n / 60) % 60, s = String(Math.floor(n % 60)).padStart(2, '0'); return h ? `${h}:${String(m).padStart(2, '0')}:${s}` : `${m}:${s}` }
 
 export function parse(id: string, raw: string): Story {
-  const s: Story = { id, title: '', hook: '', cover: '', shade: '#1b2142', ink: '#b0135a', eras: null, threads: [], watch: [], retell: [], words: [], sources: [], pics: {}, order: [] }
+  const s: Story = { id, title: '', hook: '', cover: '', wall: '', shade: '#1b2142', ink: '#b0135a', eras: null, threads: [], watch: [], retell: [], words: [], sources: [], pics: {}, order: [] }
   const lines = raw.replace(/\r/g, '').split('\n'), eras: Era[] = []
   let i = 0, part = '', thread: Thread | null = null, scene: Scene | null = null, beat: Beat | null = null, text: string[] = [], sure: Sure | undefined
   const put = (p: Part) => { if (!scene) return; if (!beat) scene.beats.push((beat = { pics: [], parts: [] })); beat.parts.push(p) }
@@ -69,7 +69,7 @@ export function parse(id: string, raw: string): Story {
     if (!part) {
       if ((m = l.match(/^\?open\s+(.+)/))) { s.open = quiz(m[1]); continue }
       if ((m = l.match(/^age([123])\s*=\s*(.+)/))) { const [name, years, say = ''] = cells(m[2]); eras[+m[1] - 1] = { name, years, say }; continue }
-      if ((m = l.match(/^(hook|cover|shade|ink)\s*=\s*(.+)/))) s[m[1] as 'hook'] = m[2].trim()
+      if ((m = l.match(/^(hook|cover|wall|shade|ink)\s*=\s*(.+)/))) s[m[1] as 'hook'] = m[2].trim()
       continue
     }
     if (part === 'retell') { s.retell.push(l.trim()); continue }
@@ -130,7 +130,7 @@ export function faults(s: Story): string[] {
   const pic = (k: string, where: string) => { if (!s.pics[k]) bad(`picture "${k}" in ${where} is not listed`) }
   const ask = (q: Quiz, where: string) => { if (q.options.length < 3) bad(`the question in ${where} has too few answers`); if (q.options.filter(o => o.ok).length !== 1) bad(`the question in ${where} needs one right answer`); if (!q.after) bad(`the question in ${where} is not explained`); if (q.options.some(o => !o.ok && !o.why)) bad(`a wrong answer in ${where} doesn’t say why`) }
   for (const p of Object.values(s.pics)) if (p.file.startsWith('film:') && (!/^film:[\w-]{11}(\/[123])?$/.test(p.file) || !p.by)) bad(`the still "${p.key}" is not from a film shown here`)
-  if (!s.title) bad('it has no title'); if (!s.order.length) bad('it has no pictures'); if (s.cover) pic(s.cover, 'the cover'); else bad('it has no cover')
+  if (!s.title) bad('it has no title'); if (!s.order.length) bad('it has no pictures'); if (s.cover) pic(s.cover, 'the cover'); else bad('it has no cover'); if (s.wall) pic(s.wall, 'the wall')
   if (s.open) ask(s.open, 'the opening')
   for (const c of clipsOf(s)) { if (!/^[\w-]{11}$/.test(c.id)) bad(`"${c.id}" is not a YouTube film`); if (c.to && c.to <= c.from) bad(`the film "${c.title}" ends before it begins`); if (!c.title || !c.by) bad(`a film has no name or maker`); for (const l of c.look) if (l.at < c.from || (c.to && l.at > c.to)) bad(`${clock(l.at)} is outside the film "${c.title}"`) }
   if (s.threads.length) {

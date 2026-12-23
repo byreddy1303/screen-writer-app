@@ -617,6 +617,7 @@ async function main() {
   setInterval(() => { if (vault.open && Date.now() - stirred > away * 60e3) void lock() }, 5000)
   native.on(async (what, arg) => {
     if (what === 'sleep') void lock()
+    else if (what === 'tales' || what === 'pictures') void import('../guide/page').then(g => g.news(what, arg))
     // The Mac asks before closing the window on something unsaved.
     else if (what === 'closing') { await flushAll(); native.settled() }
     else if (what === 'file') { const f = arg as { name: string; bytes: Uint8Array }; void bringIn([new File([f.bytes as BlobPart], f.name)]) }

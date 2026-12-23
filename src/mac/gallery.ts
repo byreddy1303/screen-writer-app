@@ -43,17 +43,27 @@ async function picture(key: string, urls: string[], hosts: RegExp): Promise<Uint
   }).catch(() => null).finally(() => coming.delete(key))))
   return job
 }
-const WIDTHS = new Set([0, 250, 330, 500, 960, 1280, 1920, 3840]), WIKI = /(^|\.)wikimedia\.org$/
-const fromCommons = (width: number, file: string) => picture(`${width}/${file}`, [`https://commons.wikimedia.org/wiki/Special:FilePath/${encodeURIComponent(file)}${width ? `?width=${width}` : ''}`], WIKI)
+/** The sizes that Commons keeps, and 0 for the picture as it was sent in. */
+const WIDTHS = [250, 330, 500, 960, 1280, 1920, 3840, 0], WIKI = /(^|\.)wikimedia\.org$/
+const here = (width: number, file: string) => readFile(join(dir(), nameOf(`${width}/${file}`))).catch(() => null)
+const fetched = (width: number, file: string) => picture(`${width}/${file}`, [`https://commons.wikimedia.org/wiki/Special:FilePath/${encodeURIComponent(file)}${width ? `?width=${width}` : ''}`], WIKI)
+/** A larger one that is here already does as well. Away from the internet a smaller one does for now, but isn't to be remembered. */
+async function fromCommons(width: number, file: string): Promise<{ b: Uint8Array | null; brief?: boolean }> {
+  const at = WIDTHS.indexOf(width)
+  for (const w of WIDTHS.slice(at)) { const b = await here(w, file); if (b) return { b } }
+  const b = await fetched(width, file); if (b) return { b }
+  for (const w of WIDTHS.slice(0, at).reverse()) { const b = await here(w, file); if (b) return { b, brief: true } }
+  return { b: null }
+}
 /** A film's own picture, or one of the three stills that YouTube takes along its length. */
 const fromFilm = (id: string, n = '') => picture(`film/${id}${n && `/${n}`}`, (n ? [`maxres${n}`, `hq${n}`] : ['maxresdefault', 'hqdefault']).map(x => `https://i.ytimg.com/vi/${id}/${x}.jpg`), /(^|\.)ytimg\.com$/)
 /** Answers the pages' requests for /__pic/<width>/<file> and /__poster/<film>/<still>. Null if it is something else. */
 export async function hang(path: string): Promise<Response | null> {
   const pic = path.match(/^\/__pic\/(\d+)\/([^/]+)$/), still = path.match(/^\/__poster\/([\w-]{11})(?:\/([123]))?$/)
   if (!pic && !still) return null
-  let b: Uint8Array | null = null
-  if (pic) { const file = decodeURIComponent(pic[2]); if (WIDTHS.has(+pic[1]) && file.length < 300 && !/[/\\<>|#]/.test(file)) b = await fromCommons(+pic[1], file) } else b = await fromFilm(still![1], still![2])
-  return b ? new Response(b as BodyInit, { headers: { 'content-type': kind(b)!, 'cache-control': 'max-age=31536000' } }) : new Response('Not here', { status: 404 })
+  let b: Uint8Array | null = null, brief: boolean | undefined
+  if (pic) { const file = decodeURIComponent(pic[2]); if (WIDTHS.includes(+pic[1]) && file.length < 300 && !/[/\\<>|#]/.test(file)) ({ b, brief } = await fromCommons(+pic[1], file)) } else b = await fromFilm(still![1], still![2])
+  return b ? new Response(b as BodyInit, { headers: { 'content-type': kind(b)!, 'cache-control': brief ? 'no-store' : 'max-age=31536000' } }) : new Response('Not here', { status: 404 })
 }
 
 interface Credit { by: string; lic: string; url?: string; when?: string }
@@ -77,7 +87,7 @@ export async function credits(files: string[]): Promise<Record<string, Credit>> 
 export async function allPictures(files: [string, number][], tell: (left: number) => void): Promise<number> {
   const film = (f: string) => (f.startsWith('film:') ? f.slice(5) : null)
   const want = files.filter(([f, w]) => !existsSync(join(dir(), nameOf(film(f) ? `film/${film(f)}` : `${w}/${f}`)))); let left = want.length, lost = 0; tell(left)
-  await Promise.all(want.map(async ([f, w]) => { if (!(await (film(f) ? fromFilm(...(film(f)!.split('/') as [string, string?])) : fromCommons(w, f)))) lost++; tell(--left) })); return lost
+  await Promise.all(want.map(async ([f, w]) => { if (!(await (film(f) ? fromFilm(...(film(f)!.split('/') as [string, string?])) : fetched(w, f)))) lost++; tell(--left) })); return lost
 }
 
 /* ---------- stories written since the app was built ---------- */

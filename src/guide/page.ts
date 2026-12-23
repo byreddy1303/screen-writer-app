@@ -8,7 +8,7 @@ import { art } from './art'
 import { ENTRIES, WALKS, type Entry } from './entries'
 import { film, hush } from './film'
 import { ANDHRA, spot, TELANGANA, VIEW } from './map'
-import { photo } from './pictures'
+import { isStill, photo } from './pictures'
 import { progress, read, type Mind } from './read'
 import { clipsOf, parse, type Pic, type Story } from './story'
 
@@ -23,19 +23,38 @@ const te = (s: string, tag: 'span' | 'b' = 'span') => h(tag, { lang: 'te' }, s)
 /* ---------- the stories ---------- */
 
 /** What is known of a story without opening it: its cover, and how much there is. */
-export interface Brief { h: string; c?: Omit<Pic, 'key'>; hook?: string; n: number; r: number; f: number; k: number }
+export interface Brief { h: string; c?: Omit<Pic, 'key'>; /** Another picture, for the wall. */ w?: Omit<Pic, 'key'>; hook?: string; n: number; r: number; f: number; k: number }
 let briefs: Record<string, Brief> = {}
 const stories = new Map<string, Story>()
 /** A newer version of a story may have come since the app was built. */
 const text = async (name: string) => (await native.tale(name).catch(() => null)) ?? (await fetch(`culture/${name}`).then(r => (r.ok ? r.text() : '')).catch(() => ''))
 async function story(id: string): Promise<Story> { let s = stories.get(id); if (!s) stories.set(id, (s = parse(id, briefs[id] ? await text(`stories/${id}.md`) : ''))); return s }
-const cover = (id: string, css: number) => { const c = briefs[id]?.c; return c ? photo({ ...c, key: 'cover' }, { css, under: art(id) }) : h('span', { class: 'pic', html: art(id) }) }
+const cover = (id: string, css: number) => { const b = briefs[id], c = (css < 600 && b?.w) || b?.c; return c ? photo({ ...c, key: 'cover' }, { css, under: art(id) }) : h('span', { class: 'pic', html: art(id) }) }
 
 export async function guide(o: Host, open?: string) {
   host = o; mem = { box: {}, ...(await kv.get<Mind>('learn:guide')) }
   briefs = (JSON.parse((await text('index.json')) || '{}') as { stories?: Record<string, Brief> }).stories ?? {}; stories.clear(); native.refreshTales()
   if (open) here = open
   await draw()
+}
+/** What the Mac says while this is open: how many pictures are still to come, and that newer stories have arrived. */
+export async function news(what: string, arg?: unknown) {
+  if (what === 'pictures') left?.(arg as number)
+  if (what === 'tales' && host?.view.querySelector('.walks')) { const y = host.view.scrollTop; await guide(host); host.view.scrollTop = y }
+}
+let left: ((n: number) => void) | null = null
+/** Bring in every picture at once, for reading where there is no internet. */
+function keeper(): HTMLElement | null {
+  if (!native.home) return null
+  const say = h('span', { 'aria-live': 'polite' }, 'What you have looked at once stays on this Mac. All of it together is about 100 MB.'), b = h('button', { type: 'button', class: 'plain', onclick: () => void all() }, 'Keep every picture')
+  const all = async () => {
+    b.disabled = true; say.textContent = 'Seeing what is missing…'; const want = new Map<string, number>()
+    for (const e of ENTRIES) { const s = await story(e.id); for (const p of Object.values(s.pics)) want.set(p.file, isStill(p.file) || p.w > 1280 ? 1280 : 0); for (const c of clipsOf(s)) want.set(`film:${c.id}`, 0) }
+    left = n => { say.textContent = n ? `${n} still to come. You can go on reading.` : 'All of them are here.' }
+    const lost = await native.allPictures([...want]).catch(() => want.size); left = null; b.disabled = false; b.hidden = !lost
+    say.textContent = lost ? `${lost} couldn’t be fetched. Try again when the internet is back.` : 'Every picture is on this Mac now. Only the films need the internet.'
+  }
+  return h('p', { class: 'keeper' }, b, say)
 }
 /** One a day, the same all day. */
 const today = () => ENTRIES[Math.floor((Date.now() + 5.5 * 36e5) / 864e5) % ENTRIES.length]
@@ -65,7 +84,7 @@ function walks() {
   return h('div', { class: 'walks' }, h('button', { type: 'button', class: 'feature', onclick: () => go(t.id) }, cover(t.id, 1100), h('span', { class: 'say' }, h('small', {}, 'For today'), h('b', { lang: 'te' }, t.te), h('strong', {}, t.en), h('span', {}, briefs[t.id]?.hook || t.what), h('em', {}, 'Read on'))),
     under.length ? h('section', { class: 'walk' }, h('h2', {}, 'On the loom'), h('p', {}, 'Stories you have begun.'), h('div', { class: 'crafts' }, ...under.map(tile))) : null,
     ...WALKS.map(w => { const list = ENTRIES.filter(e => e.walk === w.id), k = list.filter(e => saw(e.id)).length; return h('section', { class: 'walk' }, h('h2', {}, w.en, ' ', h('span', { lang: 'te' }, w.te), k ? h('small', {}, `${k} of ${list.length} read`) : null), h('p', {}, w.about), h('div', { class: 'crafts' }, ...list.map(tile))) }),
-    h('p', { class: 'aside' }, `${n ? `You have read ${n} of ${ENTRIES.length}. ` : ''}The photographs are from Wikimedia Commons and from museums that share their pictures there. Each one names whoever took it, and links to its page. Every story lists where it comes from. The drawings were made for this app, and the map outline is from svg-maps, CC BY 4.0.`))
+    h('p', { class: 'aside' }, `${n ? `You have read ${n} of ${ENTRIES.length}. ` : ''}The photographs are from Wikimedia Commons and from museums that share their pictures there. Each one names whoever took it, and links to its page. Where nobody has shared one, a still from a film stands in, and leads to the film. Every story lists where it comes from. The drawings were made for this app, and the map outline is from svg-maps, CC BY 4.0.`), keeper())
 }
 
 function page(e: Entry, s: Story) {

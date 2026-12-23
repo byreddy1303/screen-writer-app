@@ -31,7 +31,7 @@ export async function app(o: { width?: number; height?: number; dpr?: number; da
     })
     // Written as text, because the test runner renames functions passed any other way.
     await ctx.addInitScript(`{ const no = () => {}, never = async () => false
-      if (parent === window) window.kalam = { touchReady: never, keepKey: never, takeKey: async () => null, dropKey: async () => {}, shield: no, pageTitle: async () => null, peek: async () => null, grab: async () => null, overlay: no, keepCopy: async () => {}, showCopies: no, pick: async () => null, unsaved: no, settled: no, on: no,
+      if (parent === window) window.kalam = { touchReady: never, keepKey: never, takeKey: async () => null, dropKey: async () => {}, shield: no, pageTitle: async () => null, peek: async () => null, grab: async () => null, credits: async () => ({}), tale: async () => null, allPictures: async () => 0, refreshTales: no, readWords: async () => [], overlay: no, keepCopy: async () => {}, showCopies: no, pick: async () => null, unsaved: no, settled: no, on: no,
         canPrint: true, printPdf: async html => Uint8Array.from(atob(await window.printIt(html)), c => c.charCodeAt(0)) } }`)
   }
   const page = await ctx.newPage(), errors: string[] = []

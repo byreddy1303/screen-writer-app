@@ -1,9 +1,9 @@
 {
  "format": 1,
- "rev": 29966976,
+ "rev": 29966980,
  "stories": {
   "amaravati": {
-   "h": "66e3fc3e16b9",
+   "h": "9020f3a36466",
    "c": {
     "file": "British Museum Asia 14.jpg",
     "w": 1712,
@@ -15,12 +15,20 @@
    "hook": "The most richly carved stupa ever built stands in pieces, in a dozen museums. The people who paid for it signed their names.",
    "n": 22,
    "r": 11,
-   "f": 0,
+   "f": 2,
    "k": 0
   },
   "annamayya": {
-   "h": "34b16d51f2b8",
+   "h": "b3510356a288",
    "c": {
+    "file": "Tirumala Temple 989.jpg",
+    "w": 6000,
+    "h": 3376,
+    "x": 50,
+    "y": 45,
+    "say": "The temple at Tirumala, where he sang every day."
+   },
+   "w": {
     "file": "Statue of Annamayya in Telugu Museum.jpg",
     "w": 6000,
     "h": 4000,
@@ -31,7 +39,7 @@
    "hook": "Thirty-two thousand songs to one god, and a locked room full of copper.",
    "n": 0,
    "r": 1,
-   "f": 0,
+   "f": 2,
    "k": 0
   },
   "avakaya": {
@@ -179,7 +187,7 @@
    "k": 19
   },
   "golconda": {
-   "h": "3d953a5f93d3",
+   "h": "11e1b649ecd0",
    "c": {
     "file": "Charminar Hyderabad 1.jpg",
     "w": 2174,
@@ -191,7 +199,7 @@
    "hook": "A shepherd’s hill whose name came to mean riches in a dozen languages, and the city its sultan laid out around four towers.",
    "n": 22,
    "r": 12,
-   "f": 0,
+   "f": 2,
    "k": 0
   },
   "gollabhama": {
@@ -243,7 +251,7 @@
    "k": 16
   },
   "kavitrayam": {
-   "h": "c0a7cd7a61c9",
+   "h": "ee210a2b3066",
    "c": {
     "file": "Ganesa writing the Mahabharat.jpeg",
     "w": 1600,
@@ -255,7 +263,7 @@
    "hook": "One poem, three poets, about two hundred years.",
    "n": 0,
    "r": 1,
-   "f": 0,
+   "f": 1,
    "k": 0
   },
   "kondapalli": {
@@ -291,7 +299,7 @@
    "k": 0
   },
   "lepakshi": {
-   "h": "89e3726bb0b3",
+   "h": "53d1807e6db9",
    "c": {
     "file": "Lepakshi Kalyana Mantapa 9115.jpg",
     "w": 5568,
@@ -303,12 +311,20 @@
    "hook": "The paint on the ceiling is five hundred years old. So is the gossip about who paid for it.",
    "n": 23,
    "r": 11,
-   "f": 0,
-   "k": 0
+   "f": 2,
+   "k": 5
   },
   "mangalagiri": {
-   "h": "8c280e3d0adb",
+   "h": "6783157d6889",
    "c": {
+    "file": "Mangalagiri Gali Gopuram.JPG",
+    "w": 4000,
+    "h": 6000,
+    "x": 50,
+    "y": 40,
+    "say": "The gateway tower of the Narasimha temple, eleven storeys high."
+   },
+   "w": {
     "file": "film:1bfhnKjxSm8/2",
     "w": 1280,
     "h": 720,
@@ -387,7 +403,7 @@
    "k": 0
   },
   "pachadi": {
-   "h": "1c870f75cd19",
+   "h": "fdc13b38b545",
    "c": {
     "file": "UgadiPachadi.JPG",
     "w": 3072,
@@ -399,7 +415,7 @@
    "hook": "Six tastes in one spoon, for the year that is about to happen.",
    "n": 0,
    "r": 1,
-   "f": 0,
+   "f": 1,
    "k": 0
   },
   "pedana": {
@@ -435,7 +451,7 @@
    "k": 0
   },
   "perini": {
-   "h": "bafd30c8d82d",
+   "h": "7bb8047c51ff",
    "c": {
     "file": "Perini Sivatandavam Dance Of Telangana - Wikiconference India 2023 - Hyderabad 2023-04-28 8016.jpg",
     "w": 5504,
@@ -448,7 +464,7 @@
    "n": 22,
    "r": 9,
    "f": 2,
-   "k": 20
+   "k": 0
   },
   "pochampally": {
    "h": "62195dc24589",
@@ -515,23 +531,23 @@
    "k": 0
   },
   "ramadasu": {
-   "h": "326aa9b71b68",
+   "h": "acbd6cadb44c",
    "c": {
     "file": "Ramadasu prison temple in Golconda.jpg",
     "w": 1280,
     "h": 960,
     "x": 50,
     "y": 50,
-    "say": "In the prison at Golconda where he is said to have been kept."
+    "say": "In the prison at Golconda. He is said to have painted and carved these figures himself."
    },
    "hook": "He built a temple with the king’s taxes, and sang about it in prison.",
    "n": 0,
    "r": 1,
-   "f": 0,
+   "f": 2,
    "k": 0
   },
   "ramappa": {
-   "h": "61b950bf880c",
+   "h": "f5d5bedd6270",
    "c": {
     "file": "13th century Ramappa temple, Rudresvara, Palampet Telangana India - 05.jpg",
     "w": 3976,
@@ -543,7 +559,7 @@
    "hook": "It stands on a bed of sand, under a tower of bricks that float, and it is named after a sculptor nobody can prove existed.",
    "n": 21,
    "r": 12,
-   "f": 0,
+   "f": 2,
    "k": 0
   },
   "sakinalu": {

@@ -234,6 +234,10 @@ nayaka | నాయక | Leader. In Kakatiya times, a title that a fighting man c
 6 | Kakatiya Rudreshwara (Ramappa) Temple, Indian Culture portal, Ministry of Culture | https://indianculture.gov.in/unesco/heritage-sites/kakatiya-rudreshwara-ramappa-temple-telangana
 7 | ASI tests Ramappa temple foundation, Deccan Chronicle | https://www.deccanchronicle.com/amp/southern-states/telangana/asi-tests-ramappa-temple-foundation-1994722
 
+## watch
+!clip jHK7ECEUzsg | 0:00 | end | Floating Bricks in Ramappa | Sakshi TV Subhamasthu | Inside the temple, close to the polished pillars. In Telugu.
+!clip 3qZ9X4w2EBo | 0:00 | end | Floating Brick, Kakatiya Warangal | Sam Music Official | Somebody has put such a brick into a tub of water, and filmed it.
+
 ## pictures
 front = 13th century Ramappa temple, Rudresvara, Palampet Telangana India - 05.jpg | 3976x2982 | 50 45 | The temple from the front. Each bay of the hall has its own deep eaves, held up by leaning brackets.
 side = 13th century Ramappa temple, Rudresvara, Palampet Telangana India - 02.jpg | 3998x2998 | 60 45 | Hall and tower together. The hall is stone. The tower behind it is brick under plaster.

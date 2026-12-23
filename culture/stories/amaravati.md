@@ -225,6 +225,10 @@ In 2006 more than a hundred thousand Buddhists came here again.
 8 | Epigraphs from Amaravati: householders | https://de.wisdomlib.org/history/essay/amaravati-art-study/d/doc1147521.html
 9 | Epigraphs from Amaravati: monks and nuns | https://www.wisdomlib.org/history/essay/amaravati-art-study/d/doc1147529.html
 
+## watch
+!clip N73ikVb2c4U | 0:00 | end | The Buddhist Relics of Amaravati: Egmore Museum, Chennai | Storytrails | Three minutes in front of the slabs that went to Chennai. He shows you how to read one.
+!clip dAKCsr2Krys | 0:00 | end | Amaravati Stupa Tour at the British Museum, with Richard Blurton | British MahaBodhi Society | And those that went to London, shown to a group by a curator who has written about them.
+
 ## pictures
 drum = British Museum Asia 14.jpg | 1712x2282 | 50 50 | A slab from the drum, carved in the third century with a picture of the stupa. Its back had been carved three hundred years earlier, and was turned to the wall.
 lotus = British Museum - Room 33 (19020876554).jpg | 1920x1280 | 50 50 | A lotus from the fence. British Museum.

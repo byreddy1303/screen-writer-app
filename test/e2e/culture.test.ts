@@ -127,10 +127,69 @@ test('a day in the journal has its Telugu date, its festival, and the colour of 
 test('the guide opens an art, remembers it was read, and makes a notebook in its cloth', async () => {
   await go(/^Culture/); assert.equal(await p.locator('.craft').count(), 44)
   await p.locator('.craft', { hasText: 'Gadwal sari' }).click(); await pause(600)
-  assert.match((await p.locator('.entry1').textContent())!, /గద్వాల్ చీర.*Gadwal, Telangana/); assert.equal(await p.locator('.mini .pin').count(), 1)
+  assert.match((await p.locator('.tale-hero').textContent())!, /గద్వాల్ చీర.*Gadwal sari/); assert.equal(await p.locator('.mini .pin').count(), 1)
   await p.getByRole('button', { name: 'Back to all' }).click(); await pause(300); assert.equal(await p.locator('.craft.seen').count(), 1)
   await p.locator('.craft', { hasText: 'Gadwal sari' }).click(); await p.getByRole('button', { name: 'Make a notebook in this cloth' }).click(); await pause(1200)
   assert.match((await p.locator('.tab.on').textContent())!, /Gadwal sari/); await go(/^Library/); assert.equal(await p.locator('.card', { hasText: 'Gadwal sari' }).count(), 1)
+})
+
+test('a story is woven as it is read, and carries on where it was left', async () => {
+  await go(/^Culture/); await p.locator('.craft', { hasText: 'Srikalahasti kalamkari' }).first().click(); await pause(700)
+  const woven = () => p.evaluate(async () => (await new Promise<any>(r => { const q = indexedDB.databases().then(async l => { for (const d of l) { const db: IDBDatabase = await new Promise(k => { const o = indexedDB.open(d.name!); o.onsuccess = () => k(o.result) }); for (const n of db.objectStoreNames) { const v: any = await new Promise(k => { const g = db.transaction(n).objectStore(n).get('learn:guide'); g.onsuccess = () => k(g.result); g.onerror = () => k(null) }); if (v) return r(v) } } r(null) }); void q }))?.tales?.kalamkari?.read ?? [])
+  assert.equal(await p.locator('.tale-hero .act').textContent(), 'Begin'); const scenes = await p.locator('.scene').count(); assert.ok(scenes >= 14, `${scenes} scenes`)
+  // Read the first two parts to their ends.
+  for (const i of [0, 1]) { await p.locator('.scene .end').nth(i).evaluate(x => x.scrollIntoView({ block: 'center' })); await pause(1100) }
+  const read = await woven(); assert.ok(read.length >= 2, `${read}`)
+  await p.getByRole('button', { name: 'Back to all' }).click(); await pause(400)
+  assert.ok(await p.locator('.walk', { hasText: 'On the loom' }).locator('.craft', { hasText: 'kalamkari' }).count(), 'it waits on the loom')
+  assert.ok(+(await p.locator('.craft', { hasText: 'Srikalahasti kalamkari' }).last().locator('.strip').evaluate(x => x.style.getPropertyValue('--p'))) > 0)
+  await p.locator('.craft', { hasText: 'Srikalahasti kalamkari' }).first().click(); await pause(700); assert.equal(await p.locator('.tale-hero .act').textContent(), 'Carry on')
+})
+
+test('a wrong answer in a story is explained, and a right one is remembered for practice', async () => {
+  const q = p.locator('.thread .asked').first(); await q.scrollIntoViewIfNeeded(); await pause(300)
+  const n = await q.locator('.opt').count(); assert.ok(n >= 3)
+  for (let i = 0; i < n; i++) { await q.locator('.opt').nth(i).click(); await pause(150); const wrong = await q.locator('.opt.wrong').count(); assert.match((await q.locator('.tell').textContent())!, wrong ? /^Not quite\. \S/ : /^Yes\. \S/); if (!wrong) break; await p.evaluate(() => (document.querySelector('.tale-bar .kinds button:nth-child(2)') as HTMLElement).click()); await pause(500); await p.evaluate(() => (document.querySelector('.tale-bar .kinds button:nth-child(1)') as HTMLElement).click()); await pause(500) }
+  assert.equal(await q.locator('.opt.right').count(), 1)
+})
+
+test('the same story can be read one age at a time, and small numbers lead to where it comes from', async () => {
+  await p.locator('.tale-bar').getByRole('button', { name: 'By age' }).click(); await pause(500)
+  assert.equal(await p.locator('.tale-body .era').count(), 3); assert.equal(await p.locator('.tale-tabs button').count(), 3)
+  const c = p.locator('.tale-body .cite').first(); await c.scrollIntoViewIfNeeded(); await c.click(); await pause(200)
+  assert.match((await p.locator('.tale-tip a').getAttribute('href'))!, /^https:\/\//); await p.locator('.tale-body .idea').first().click(); await pause(100); assert.equal(await p.locator('.tale-tip').count(), 0)
+  await p.locator('.tale-bar').getByRole('button', { name: 'By subject' }).click(); await pause(500); assert.ok(await p.locator('.tale-tabs button').count() >= 6)
+})
+
+test('a picture opens large, with who took it, and the arrow keys go on to the next', async () => {
+  const f = p.locator('.easel .stand.on .photo').first(); await f.scrollIntoViewIfNeeded(); await pause(300); await f.click(); await pause(400)
+  const g = p.locator('#gallery'), src = () => g.locator('.hall img').getAttribute('src'); assert.equal(await g.count(), 1); assert.match((await g.locator('.credit').getAttribute('href'))!, /commons\.wikimedia\.org/)
+  const one = await src(); await p.keyboard.press('ArrowRight'); await pause(300); assert.notEqual(await src(), one); await p.keyboard.press('ArrowLeft'); await pause(300); assert.equal(await src(), one)
+  await p.keyboard.press('Escape'); await pause(400); assert.equal(await g.count(), 0); assert.equal(await p.locator('.tale').count(), 1, 'the story is still open behind it')
+})
+
+test('a film plays inside the page from the moment that matters, and only once it is asked for', async () => {
+  assert.equal(await p.locator('.tale iframe').count(), 0); const f = p.locator('.tale .film').first(); await f.scrollIntoViewIfNeeded(); await f.locator('.poster').click(); await pause(300)
+  const src = new URL((await f.locator('iframe').getAttribute('src'))!); assert.equal(src.host, 'www.youtube-nocookie.com'); assert.match(src.searchParams.get('start')!, /^\d+$/)
+  // Another one started, and the first goes back to its still.
+  const two = p.locator('.tale .film').nth(1); await two.scrollIntoViewIfNeeded(); await two.locator('.poster').click(); await pause(300); assert.equal(await p.locator('.tale iframe').count(), 1); assert.equal(await f.locator('.poster').count(), 1)
+  await p.getByRole('button', { name: 'Back to all' }).click(); await pause(400); assert.equal(await p.locator('iframe[src*=youtube]').count(), 0)
+})
+
+test('where nobody has shared a photograph, a still from a film stands in and leads to the film', async () => {
+  await p.locator('.craft', { hasText: 'Siddipet gollabhama' }).first().click(); await pause(600)
+  assert.match((await p.locator('.tale-hero .photo img').getAttribute('src'))!, /^\/__poster\/[\w-]{11}\/[123]$/)
+  const c = p.locator('.tale-hero .credit'); assert.match((await c.textContent())!, /^Still from “.+”, .+/); assert.match((await c.getAttribute('href'))!, /youtube\.com\/watch\?v=[\w-]{11}$/)
+  await p.getByRole('button', { name: 'Back to all' }).click(); await pause(300)
+})
+
+test('every picture can be brought in for reading away from the internet', async () => {
+  assert.equal(await p.locator('.keeper').count(), 0, 'only where the Mac can keep them')
+  await p.evaluate(() => { const k = (window as any).kalam; k.home = 'x'; k.allPictures = async (l: [string, number][]) => { k.asked = l; return 0 } })
+  await go(/^Library/); await go(/^Culture/); await p.locator('.keeper button').click(); await pause(1500)
+  assert.match((await p.locator('.keeper').textContent())!, /Every picture is on this Mac now/)
+  const asked = await p.evaluate(() => (window as any).kalam.asked as [string, number][]); assert.ok(asked.length > 250, `${asked.length}`); assert.equal(new Set(asked.map(x => x[0])).size, asked.length); assert.ok(asked.every(([f, w]) => f && [0, 1280].includes(w))); assert.ok(asked.some(([f]) => /^film:[\w-]{11}$/.test(f)))
+  await p.evaluate(() => { const k = (window as any).kalam; delete k.home })
 })
 
 test('on the map, towns that crowd together can each be reached', async () => {

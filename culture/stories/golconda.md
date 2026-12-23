@@ -237,6 +237,10 @@ gach | గచ్చు | Lime plaster, mixed with sand, powdered marble and some
 14 | Bhagmati, Wikipedia | https://en.wikipedia.org/wiki/Bhagmati
 15 | Tavernier’s *Travels in India*, translated by Valentine Ball, volume II | https://ocrdigitalfile.nvli.in/cslrepository/4765/AS-002256_Vol_II_Part2-ocr.pdf
 
+## watch
+!clip 0UByv2OwZVY | 0:00 | end | Acoustic Effects in Golconda Fort | Happily Globalized | A guide claps at the foot of the hill. Listen for what comes back.
+!clip 8izxec_CQ_o | 0:00 | end | Unlocking Golconda’s Architectural Marvels | Discovery Channel India | A walk round the fort with somebody who has studied it.
+
 ## pictures
 charminar = Charminar Hyderabad 1.jpg | 2174x3071 | 50 45 | Charminar: four arches, four towers, and four roads.
 fort = Golconda Fort 018.jpg | 4780x2638 | 45 55 | Looking down from the top of Golconda over the palaces to the city.
