@@ -1,6 +1,6 @@
 {
  "format": 1,
- "rev": 29966980,
+ "rev": 29967533,
  "stories": {
   "amaravati": {
    "h": "9020f3a36466",
@@ -203,7 +203,7 @@
    "k": 0
   },
   "gollabhama": {
-   "h": "f518fab0dcfb",
+   "h": "ae35d5dc846c",
    "c": {
     "file": "film:0_gaOdyTyiQ/1",
     "w": 1280,
@@ -212,9 +212,9 @@
     "y": 50,
     "say": "The milkmaid on three saris from Siddipet."
    },
-   "hook": "A milkmaid with a pot on her head, woven in thread by thread.",
-   "n": 0,
-   "r": 1,
+   "hook": "A milkmaid with a pot on her head, woven in thread by thread. How old is she really?",
+   "n": 22,
+   "r": 8,
    "f": 2,
    "k": 0
   },
@@ -707,7 +707,7 @@
    "k": 0
   },
   "venkatagiri": {
-   "h": "e8b18295ad8d",
+   "h": "eae5013c34eb",
    "c": {
     "file": "film:dzChFYgf9iw",
     "w": 1280,
@@ -716,10 +716,18 @@
     "y": 50,
     "say": "Weavers of Venkatagiri, on the title of the film about them."
    },
+   "w": {
+    "file": "Traditional Jamdani Weaving.jpg",
+    "w": 3000,
+    "h": 2000,
+    "x": 45,
+    "y": 50,
+    "say": "A figure being laid in by hand. These hands are in Bangladesh, and the craft is the same."
+   },
    "hook": "Thread so fine that the raja kept it for himself.",
-   "n": 0,
-   "r": 1,
-   "f": 1,
+   "n": 21,
+   "r": 8,
+   "f": 2,
    "k": 0
   }
  }
