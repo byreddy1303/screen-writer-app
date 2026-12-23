@@ -1,6 +1,6 @@
 {
  "format": 1,
- "rev": 29966914,
+ "rev": 29966916,
  "stories": {
   "kalamkari": {
    "h": "39b06034702a",
@@ -17,6 +17,22 @@
    "r": 14,
    "f": 3,
    "k": 16
+  },
+  "perini": {
+   "h": "bafd30c8d82d",
+   "c": {
+    "file": "Perini Sivatandavam Dance Of Telangana - Wikiconference India 2023 - Hyderabad 2023-04-28 8016.jpg",
+    "w": 5504,
+    "h": 8256,
+    "x": 50,
+    "y": 35,
+    "say": "Dancers one behind the other make a Siva of many arms. Hyderabad, 2023."
+   },
+   "hook": "A dance for men about to fight. It was silent for six hundred years, and began again on Republic Day in 1974.",
+   "n": 22,
+   "r": 9,
+   "f": 2,
+   "k": 20
   },
   "ramappa": {
    "h": "61b950bf880c",
