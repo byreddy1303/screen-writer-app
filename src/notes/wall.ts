@@ -22,7 +22,8 @@ export function wall(d: Desk, bar: DeskBar) {
   const box = h('div', { id: 'wall', role: 'dialog', 'aria-label': 'All notes' }, h('header', {}, h('h2', {}, 'All notes'), chips, h('span', { class: 'gap' }), find, does, iconButton('close', 'Close', shut, 'Esc')), grid)
   document.body.append(box); addEventListener('keydown', esc, true)
 
-  const keys = () => doc.slides().flatMap(s => doc.notesOf(s).map(key => ({ key, slide: s }))), word = d.word
+  // What is typed on a page itself counts too, with the page in the place of its white slide.
+  const keys = () => doc.slides().flatMap(s => doc.boardsOf(s).map(key => ({ key, slide: s }))), word = d.word
   const all = (): One[] => keys().flatMap(({ key, slide }) => treeOf(doc.boardOf(key)).order.map(o => ({ key, slide, card: cardOf(doc.boardOf(key), o.id)! })))
   const seen = new IntersectionObserver(es => { for (const e of es) if (e.isIntersecting) { seen.unobserve(e.target); void draw(e.target as HTMLCanvasElement) } }, { root: grid, rootMargin: '400px' })
   const draw = async (c: HTMLCanvasElement) => { const key = c.dataset.of!, p = doc.page(key), k = Math.min(c.width / p.w, c.height / p.h), pic = await doc.picture(r.items(), key, k, true); const x = c.getContext('2d')!; x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(pic, (c.width - pic.width) / 2, 0) }
@@ -31,14 +32,14 @@ export function wall(d: Desk, bar: DeskBar) {
 
   async function show() {
     const list = all(), n = countMarks(keys().map(k => doc.boardOf(k.key))), tab = (id: MarkKind | '', label: string, count: number, c?: string) => h('button', { type: 'button', role: 'tab', 'aria-selected': mark === id, style: c ? `--m:${c}` : undefined, onclick: () => { mark = id; void show() } }, label, h('span', {}, String(count)))
-    chips.replaceChildren(tab('', 'White slides', keys().length), ...MARKS.filter(m => list.some(o => o.card.mark === m.id)).map(m => tab(m.id, m.many, m.id === 'doubt' ? n.get('doubt') ?? 0 : list.filter(o => o.card.mark === m.id).length, m.c)))
+    chips.replaceChildren(tab('', keys().every(k => k.key === k.slide) ? 'Pages' : keys().some(k => k.key === k.slide) ? 'Pages and slides' : 'White slides', keys().length), ...MARKS.filter(m => list.some(o => o.card.mark === m.id)).map(m => tab(m.id, m.many, m.id === 'doubt' ? n.get('doubt') ?? 0 : list.filter(o => o.card.mark === m.id).length, m.c)))
     const mine = list.filter(o => (!mark || o.card.mark === mark) && hits(o.card)), m = MARKS.find(x => x.id === mark)
     does.replaceChildren(...(mark && mine.length ? [h('button', { type: 'button', class: 'plain', onclick: () => void copyThem(mine) }, 'Copy as text'), ...(native.canPrint ? [h('button', { type: 'button', class: 'plain', onclick: (e: Event) => void print(mine, m!.many, e.currentTarget as HTMLButtonElement) }, `Save the ${m!.many.toLowerCase()} as a PDF`)] : [])] : []))
     seen.disconnect()
     if (!list.length) return grid.replaceChildren(h('p', { class: 'none' }, 'Nothing here yet. Notes you write beside your slides are gathered here.'))
     if (!mark && !query.trim()) {
       grid.className = 'grid slides'
-      return grid.replaceChildren(...keys().map(({ key, slide }) => { const p = doc.page(slide), n2 = doc.boardOf(key).cards.length, w = 236, t = Math.round((w * p.h) / p.w); return h('button', { type: 'button', class: 'tile', onclick: () => { shut(); void go(key) } }, h('span', { class: 'duo' }, canvas(slide, w, t), canvas(key, w, t)), h('span', { class: 'cap' }, `${word} ${doc.nameOf(key).replace(' notes', '')}`, h('small', {}, `${n2} note${n2 === 1 ? '' : 's'}`))) }))
+      return grid.replaceChildren(...keys().map(({ key, slide }) => { const p = doc.page(slide), n2 = doc.boardOf(key).cards.length, w = 236, t = Math.round((w * p.h) / p.w); return h('button', { type: 'button', class: 'tile', onclick: () => { shut(); void go(key) } }, h('span', { class: 'duo' }, ...(key === slide ? [] : [canvas(slide, w, t)]), canvas(key, w, t)), h('span', { class: 'cap' }, `${word} ${doc.nameOf(key).replace(' notes', '')}`, h('small', {}, `${n2} note${n2 === 1 ? '' : 's'}`))) }))
     }
     grid.className = 'grid ones'
     grid.replaceChildren(...(mine.length ? [] : [h('p', { class: 'none' }, 'No note says that.')]))
@@ -54,7 +55,7 @@ export function wall(d: Desk, bar: DeskBar) {
       grid.append(h('div', { class: 'one noted' }, shown, h('div', { class: 'cap' }, h('button', { type: 'button', onclick: () => { shut(); void d.show(o.key, o.card.id) } }, `${word} ${doc.numberOf(o.slide)}`), doubt)))
     }
   }
-  const go = async (key: string) => { await r.go(doc.slideOf(key)); if (!r.paired()) r.pair(true) }
+  const go = async (key: string) => { await r.go(doc.slideOf(key)); if (!r.paired() && doc.slideOf(key) !== key) r.pair(true) }
   const copyThem = async (l: One[]) => { await navigator.clipboard.writeText(l.map(o => `${d.markdown(o.card.doc!).trim()}\n(${word} ${doc.numberOf(o.slide)})`).join('\n\n')); toast('Copied as text.') }
   /** A sheet of only these, such as every formula in the lecture, to print or revise from. */
   async function print(l: One[], what: string, b: HTMLButtonElement) {

@@ -12,13 +12,22 @@ export const isDark = (p?: Paper) => p === 'black' || p === 'slate'
 export interface Mark { x1: number; y1: number; x2: number; y2: number; color: string; w: number }
 export const backdrop = (p: Paper) => ({ black: '#24332f', slate: '#1b2142', khadi: '#f6f0e2' } as Partial<Record<Paper, string>>)[p] ?? '#fdfdfb'
 
-/** Rules and dots as plain marks, so the screen, pictures and PDFs all draw the same page. */
-export function marks(p: Paper, { w, h } = PAGE): Mark[] {
+/** Papers whose pattern only has to go on when a page is made longer. The others have parts that belong at its foot. */
+const plain = (p: Paper) => p !== 'cornell' && p !== 'planner' && p !== 'todo'
+/** Where the first line runs. Small pages, such as slides, get rules scaled to suit rather than a few huge ones. */
+export const topOf = (tall: number) => (tall > 800 ? 112 : 64)
+
+/**
+ * Rules and dots as plain marks, so the screen, pictures and PDFs all draw the
+ * same page. `tall` is how long the page was to begin with: a longer one goes
+ * on as it began.
+ */
+export function marks(p: Paper, { w, h } = PAGE, tall = h): Mark[] {
+  if (h > tall && !plain(p)) return [...marks(p, { w, h: tall }), ...marks('ruled', { w, h }, tall).filter(m => m.y1 === m.y2 && m.y1 > tall + 6)]
   const out: Mark[] = [], blue = '#b9cfe9', pink = '#ee8f9d'
   const line = (x1: number, y1: number, x2: number, y2: number, color: string, t: number) => out.push({ x1, y1, x2, y2, color, w: t }), dot = (x: number, y: number, color: string, t: number) => line(x, y, x, y, color, t)
   const box = (x: number, y: number, s: number, color: string) => { line(x, y, x + s, y, color, 1.2); line(x + s, y, x + s, y + s, color, 1.2); line(x + s, y + s, x, y + s, color, 1.2); line(x, y + s, x, y, color, 1.2) }
-  // Small pages, such as slides, get rules scaled to suit rather than a few huge ones.
-  const top = h > 800 ? 112 : 64
+  const top = topOf(tall)
   switch (p) {
     case 'ruled': case 'khadi':
       for (let y = top; y < h - 24; y += 32) line(0, y, w, y, p === 'khadi' ? '#dccfb2' : blue, 1)
@@ -66,8 +75,8 @@ export function marks(p: Paper, { w, h } = PAGE): Mark[] {
 }
 
 /** Only the marks that fall in the room added beside or beneath a page. */
-export function roomMarks(p: Paper, size: { w: number; h: number }, own: { x: number; y: number; right: number }): Mark[] {
-  return marks(p === 'cornell' || p === 'planner' || p === 'todo' ? 'ruled' : p, size).flatMap(m => {
+export function roomMarks(p: Paper, size: { w: number; h: number }, own: { x: number; y: number; right: number }, tall = size.h): Mark[] {
+  return marks(plain(p) ? p : 'ruled', size, tall).flatMap(m => {
     const out: Mark[] = [], flat = m.y1 === m.y2, up = m.x1 === m.x2
     if (!flat && !up) return []
     if (flat && up) return m.x1 > own.x + 4 || m.y1 > own.y + 4 ? [m] : []
@@ -77,13 +86,13 @@ export function roomMarks(p: Paper, size: { w: number; h: number }, own: { x: nu
   })
 }
 
-export function drawPaper(c: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D, p: Paper, scale: number, size = PAGE, own?: { x: number; y: number; right: number }) {
+export function drawPaper(c: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D, p: Paper, scale: number, size = PAGE, own?: { x: number; y: number; right: number }, tall = size.h) {
   c.save()
   c.setTransform(scale, 0, 0, scale, 0, 0)
   c.fillStyle = backdrop(p); c.fillRect(0, 0, size.w, size.h)
-  if (p === 'khadi') fibres(c, size)
+  if (p === 'khadi') { fibres(c, { w: size.w, h: tall }); if (size.h > tall) { c.save(); c.translate(0, tall); fibres(c, { w: size.w, h: size.h - tall }); c.restore() } }
   c.lineCap = 'round'
-  for (const m of own ? roomMarks(p, size, own) : marks(p, size)) {
+  for (const m of own ? roomMarks(p, size, own, tall) : marks(p, size, tall)) {
     c.strokeStyle = m.color; c.lineWidth = m.w
     c.beginPath(); c.moveTo(m.x1, m.y1); c.lineTo(m.x2, m.y2 + (m.x1 === m.x2 && m.y1 === m.y2 ? 0.01 : 0)); c.stroke()
   }

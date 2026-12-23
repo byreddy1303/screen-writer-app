@@ -1,9 +1,10 @@
 import { I, type Icon } from '../app/icons'
-import { colours, faceMenu } from '../app/typing'
+import { colours, faceMenu, INKS } from '../app/typing'
 import { h, iconButton, menu, type Choice } from '../app/ui'
 import { blobOf } from '../export/compose'
 import type { Desk } from './desk'
 import { addCard, cardOf, EMPTY, folded, HUES, MARKS, SLIDE, treeOf, type Board, type Look, type Spot, type Way } from './graph'
+import { boxed, seat } from './onpage'
 import { sections } from './paste'
 import { hueOf } from './slide'
 import { TEMPLATES, type Seed } from './starts'
@@ -11,6 +12,9 @@ import { TEMPLATES, type Seed } from './starts'
 const HUE_NAMES = ['Indigo', 'Rani', 'Leaf', 'Kesari', 'Teal', 'Jamun', 'Madder', 'Turmeric']
 const LOOKS: [Look, string, Icon][] = [['line', 'Plain line', 'minus'], ['arrow', 'Arrow', 'arrow'], ['both', 'Arrow both ways', 'both'], ['dash', 'Dashed', 'dash']]
 const WAYS: [Way, string, string][] = [['auto', 'However suits it', 'Looks at how the notes are joined'], ['columns', 'In columns', 'Reads from top to bottom'], ['right', 'Branching to the right', 'Like a tree on its side'], ['down', 'Branching down', 'Like a family tree'], ['middle', 'From the middle', 'A mind map']]
+
+/** How large writing on a page can be, beside the usual. */
+const SIZES: [number, string][] = [[0.8, 'Small'], [1, 'Usual'], [1.35, 'Large'], [1.8, 'Larger'], [2.6, 'Largest']]
 
 /** What the reader can open from the bar, once it has it. */
 export interface Rooms { recall(): void; wall(): void; make(): void; alone(on: boolean): void; isAlone(): boolean; zoom(k: number | 'fit' | 'all'): void; zoomed(): string; pager(): string; close(): void }
@@ -25,7 +29,7 @@ export class DeskBar {
   private thread = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
   private usual = h('div', { class: 'row' })
   private writing = h('div', { class: 'row write' })
-  private small!: HTMLButtonElement; private listed!: HTMLButtonElement; private percent = h('button', { type: 'button', class: 'percent', title: 'Fit the width' })
+  private note!: HTMLButtonElement; private snipper!: HTMLButtonElement; private recaller!: HTMLButtonElement; private tidier!: HTMLButtonElement; private small!: HTMLButtonElement; private listed!: HTMLButtonElement; private percent = h('button', { type: 'button', class: 'percent', title: 'Fit the width' })
   /** Whether numbers are shown on the slide. */
   numbers = true
   private lit: string | null = null
@@ -36,7 +40,7 @@ export class DeskBar {
     this.d.ontidy = key => { const p = this.d.r.doc.page(key), pane = document.getElementById('beside')!; if (this.d.r.paired() && p.w * this.d.r.zoomOf(key) > pane.clientWidth) this.rooms.zoom('all') }
     this.build(); this.d.onlook = () => this.look(); this.d.onnotes = () => this.pins()
     this.d.menuFor = (key, id, line, at) => (id ? this.cardMenu(key, id) : line ? this.lineMenu() : this.boardMenu(key, at))
-    this.d.onkey = e => { if (e.key === ' ' && this.d.chosen.length === 1) { this.large(this.d.at!, this.d.chosen[0].id); return true } if (e.key.toLowerCase() === 'l' && !e.metaKey && !e.ctrlKey && !e.altKey) { this.d.tidy(); return true } return false }
+    this.d.onkey = e => { if (e.key === ' ' && this.d.chosen.length === 1) { this.large(this.d.at!, this.d.chosen[0].id); return true } if (e.key.toLowerCase() === 'l' && (!this.d.at || !this.d.setting(this.d.at) || this.d.chosen.length > 0) && !e.metaKey && !e.ctrlKey && !e.altKey) { this.d.tidy(); return true } return false }
     addEventListener('scroll', () => this.place(), { capture: true, passive: true }); addEventListener('resize', () => this.place())
     // While the keys are doing the work, the bar would only cover the note above. The mouse brings it back.
     addEventListener('keydown', e => { if (!/^(Shift|Meta|Control|Alt)$/.test(e.key)) this.card.classList.add('hushed') }, true)
@@ -50,11 +54,12 @@ export class DeskBar {
 
   private build() {
     const b = (i: Icon, label: string, run: (at: HTMLElement) => void, key?: string) => { const x = iconButton(i, label, () => { run(x) }, key); return x }
-    const note = h('button', { type: 'button', class: 'act', title: 'New note  N', html: I.plus, onclick: () => this.d.add('free', this.d.target(), null) }); note.append('Note')
+    const note = (this.note = h('button', { type: 'button', class: 'act', title: 'New note  N', html: I.plus, onclick: () => this.d.add('free', this.d.target(), null) })); note.append('Note')
     this.small = b('small', 'Shrink every note to its title', () => this.shrinkAll())
     this.listed = b('list', 'Read them as a list', () => this.d.setList(!this.d.list))
     this.percent.onclick = () => this.rooms.zoom('fit')
-    this.usual.append(note, b('snip', 'Cut out part of the slide as a note', () => this.snip(), 'S'), b('tidy', 'Arrange the notes', at => this.arrangeMenu(at), 'L'), this.small, this.listed, b('recall', 'Recall: see the slide, say what you know, then check', () => this.rooms.recall()), b('wall', 'All notes in this document', () => this.rooms.wall()),
+    this.snipper = b('snip', 'Cut out part of the slide as a note', () => this.snip(), 'S'); this.tidier = b('tidy', 'Arrange the notes', at => this.arrangeMenu(at), 'L'); this.recaller = b('recall', 'Recall: see the slide, say what you know, then check', () => this.rooms.recall())
+    this.usual.append(note, this.snipper, this.tidier, this.small, this.listed, this.recaller, b('wall', 'All notes in this document', () => this.rooms.wall()),
       h('span', { class: 'gap' }), h('span', { class: 'well' }, b('minus', 'Smaller', () => this.rooms.zoom(1 / 1.2)), this.percent, b('plus', 'Bigger', () => this.rooms.zoom(1.2))), b('fit', 'See the whole note slide', () => this.rooms.zoom('all')), b('more', 'More', at => this.more(at)), b('close', 'Close the notes', () => this.rooms.close(), 'B'))
     const fin = h('button', { type: 'button', class: 'act', onclick: () => { const { at } = this.d; if (this.d.editing) this.d.editing.pen = false; this.d.done(); if (at) this.d.pick(at, this.d.chosen.map(c => c.id)) } }, 'Done')
     this.writing.append(...this.d.typing.row(), h('span', { class: 'gap' }), fin); this.writing.hidden = true
@@ -64,6 +69,11 @@ export class DeskBar {
   private arrangeMenu(at: HTMLElement | { x: number; y: number }) { const key = this.d.target(); menu(at, [{ title: 'Arrange the notes' }, ...WAYS.map(([w, label, hint]): Choice => ({ label, hint, run: () => this.d.tidy(w, key) })), '-', { label: 'Trim the empty space', hint: 'Back to the size the notes need', run: () => this.d.widenSlide(undefined, key) }]) }
   private more(at: HTMLElement) {
     const { d, rooms } = this, key = d.target(), many = d.notesOf(d.r.slide()).length > 1
+    if (d.setting(key)) return menu(at, [
+      { label: 'Start from a layout…', hint: 'Comparison, steps, question and answer', icon: 'graph', run: () => this.startMenu(at, key) }, { label: 'More space below', hint: 'Makes the page longer', icon: 'plus', run: () => d.widenSlide({ b: (d.boardOf(key).more?.b ?? 0) + 240 }, key) }, '-',
+      { label: 'Copy what is typed as text', hint: 'To paste into ChatGPT, tables and formulas too', icon: 'copy', run: () => void this.copyText() }, { label: 'Copy the page as a picture', hint: 'With your handwriting on it', icon: 'picture', run: () => void this.copySlide() }, { label: 'Make a PDF', hint: 'Choose the pages', icon: 'make', run: () => rooms.make() }, '-',
+      { label: 'Notes on a white slide beside it', hint: 'They stay with this page  B', icon: 'beside', run: () => d.r.pair(true) },
+    ])
     menu(at, [
       { label: 'Start from a layout…', hint: 'Comparison, steps, question and answer', icon: 'graph', run: () => this.startMenu(at, key) }, { label: 'Another note slide', hint: 'A second white slide for this one', icon: 'plus', run: () => { const k = d.addSlide(); setTimeout(() => d.r.el(k).scrollIntoView({ block: 'start', behavior: 'smooth' }), 80) } }, '-',
       { label: 'Copy the notes as text', hint: 'To paste into ChatGPT, tables and formulas too', icon: 'copy', run: () => void this.copyText() }, { label: 'Copy the slide as a picture', hint: 'With your ink on it', icon: 'picture', run: () => void this.copySlide() }, { label: 'Make a PDF', hint: 'Choose the slides, and how the notes go with them', icon: 'make', run: () => rooms.make() }, '-',
@@ -73,8 +83,11 @@ export class DeskBar {
   }
   /** Bring the bars in line with what is picked and written in. */
   look() {
-    const { d } = this, key = d.target(), b = d.boardOf(key), all = b.cards.length > 0 && b.cards.every(c => c.min), typing = !!d.editing
+    const { d } = this, key = d.target(), b = d.boardOf(key), all = b.cards.length > 0 && b.cards.every(c => c.min), typing = !!d.editing, page = !!d.setting(key), word = page ? 'Text' : 'Note'
     this.usual.hidden = typing; this.writing.hidden = !typing
+    // On a page of paper there is no slide to cut from, and it is read as it lies.
+    if (this.note.lastChild!.textContent !== word) { this.note.lastChild!.textContent = word; this.note.title = page ? 'Type on this page  N' : 'New note  N'; this.tidier.title = page ? 'Arrange what is typed' : 'Arrange the notes  L'; this.tidier.setAttribute('aria-label', page ? 'Arrange what is typed' : 'Arrange the notes'); this.snipper.hidden = this.listed.hidden = page }
+    this.tidier.disabled = page && !b.cards.length; this.recaller.hidden = page && !d.r.doc.slides().some(k => d.r.doc.boardsOf(k).length)
     const say = (x: HTMLButtonElement, i: Icon, label: string) => { if (x.title !== label) { x.innerHTML = I[i]; x.title = label; x.setAttribute('aria-label', label) } }
     say(this.small, all ? 'big' : 'small', all ? 'Open every note' : 'Shrink every note to its title'); this.small.disabled = !b.cards.length
     say(this.listed, d.list ? 'graph' : 'list', d.list ? 'See them as a map' : 'Read them as a list')
@@ -86,7 +99,7 @@ export class DeskBar {
 
   private shown = ''
   private cardbar() {
-    const { d } = this, picked = d.chosen, line = d.chosenLine, what = d.editing ? '' : line ? `line ${line.look ?? ''}` : picked.length ? `${picked.length === 1 ? 'one' : 'many'} ${picked.every(c => c.min)} ${picked.map(c => c.mark ?? '').join()} ${picked[0].done ?? ''}` : ''
+    const { d } = this, picked = d.chosen, line = d.chosenLine, page = !!d.at && !!d.setting(d.at), tree = page ? treeOf(d.boardOf(d.at!)) : null, plain = !!tree && picked.every(c => !boxed(tree, c)), what = d.editing ? '' : line ? `line ${line.look ?? ''}` : picked.length ? `${picked.length === 1 ? 'one' : 'many'} ${picked.every(c => c.min)} ${picked.map(c => c.mark ?? '').join()} ${picked[0].done ?? ''} ${page} ${plain} ${picked.every(c => c.box)}` : ''
     this.card.hidden = !what
     if (what === this.shown) return
     this.shown = what
@@ -99,7 +112,8 @@ export class DeskBar {
     const id = picked.at(-1)!.id, mark = picked.every(c => c.mark === picked[0].mark) ? picked[0].mark : undefined, doubt = mark === 'doubt'
     this.card.replaceChildren(
       ...(picked.length === 1 ? [b('pen', 'Write in it', () => d.edit(d.at!, id, 'end'), '↵')] : []),
-      b('tag', 'Mark as…', at => this.markMenu(at), '1 to 6', !!mark), b('mark', 'Colour', at => this.hueMenu(at)), b('font', 'Typeface', at => this.faceMenu(at)),
+      b('tag', 'Mark as…', at => this.markMenu(at), '1 to 6', !!mark), b('mark', 'Colour', at => (plain ? this.inkMenu(at) : this.hueMenu(at))), b('font', 'Typeface', at => this.faceMenu(at)),
+      ...(page ? [b('size', 'How large', at => this.sizeMenu(at)), b('box', picked.every(c => c.box) ? 'Take the box away' : 'Put a box round it', () => this.boxUp(), undefined, picked.every(c => c.box))] : []),
       ...(doubt ? [b('check', picked[0].done ? 'Not cleared up after all' : 'This doubt is cleared up', () => d.set({ done: picked[0].done ? undefined : true }), undefined, !!picked[0].done)] : []),
       ...(picked.length === 1 ? [b('child', 'Add a branch', () => d.add('under', d.at!, id), '⇥'), b('join', 'Join to something', () => d.startJoining(id), 'J')] : []),
       b(picked.every(c => c.min) ? 'big' : 'small', picked.every(c => c.min) ? 'Open' : 'Shrink to its title', () => d.shrink(!picked.every(c => c.min), picked.map(c => c.id), d.at!), 'M'),
@@ -108,36 +122,57 @@ export class DeskBar {
   }
   private markMenu(at: HTMLElement | { x: number; y: number }) { const now = this.d.chosen[0]?.mark; menu(at, [...MARKS.map((m, i): Choice => ({ label: m.name, hint: `${m.te}. ${m.hint}`, key: String(i + 1), checked: now === m.id, run: () => this.d.mark(m.id) })), ...(now ? ['-' as const, { label: 'No mark', key: '0', run: () => this.d.set({ mark: undefined, done: undefined }) } as Choice] : [])]) }
   private hueMenu(at: HTMLElement) { colours(at, HUES.map((c, i) => [HUE_NAMES[i], c] as const), this.d.chosen[0]?.hue === undefined ? undefined : HUES[this.d.chosen[0].hue], c => this.d.set({ hue: c ? HUES.indexOf(c) : undefined }), 'The colour of its branch') }
+  /** Words on a page by themselves have no branch to take a colour from. This is the colour of the writing. */
+  private inkMenu(at: HTMLElement) { colours(at, INKS, this.d.chosen[0]?.ink, c => this.d.set({ ink: c ?? undefined }), 'Ordinary ink') }
+  private sizeMenu(at: HTMLElement | { x: number; y: number }) { const now = this.d.chosen[0]?.size ?? 1; menu(at, SIZES.map(([v, label]): Choice => ({ label, checked: Math.abs(now - v) < 0.05, run: () => this.d.resize(v) }))) }
+  private boxUp() { const all = this.d.chosen.every(c => c.box); this.d.set({ box: all ? undefined : true }) }
   private faceMenu(at: HTMLElement | { x: number; y: number }) { faceMenu(at, this.d.chosen[0]?.font, css => this.d.set({ font: css ?? undefined })) }
 
+  /** The card that the large bar went out of the way of. */
+  private shy = ''
+  /**
+   * Over pages the large bar floats, near the top of the window. Where it would
+   * cover what is being written or what is picked, it goes to the foot instead,
+   * and stays there until that is done with.
+   */
+  private dodge() {
+    const { d, el } = this, at = d.editing ?? (d.at && d.chosen.length === 1 ? { key: d.at, id: d.chosen[0].id } : null), r = at && !el.hidden && !d.r.paired() ? d.view(at)?.el.getBoundingClientRect() : null, b = el.getBoundingClientRect(), tray = this.w.bar.place, foot = (tray?.edge === 'bottom' ? tray.deep : 0) + 12
+    // Something that reaches down there as well is better covered where it begins.
+    const fits = !!r && r.bottom < innerHeight - foot - b.height - 6, over = fits && r.top < 106 && r.bottom > 54 && r.left < b.right && r.right > b.left
+    this.shy = at && fits && (over || this.shy === at.id) ? at.id : ''
+    el.style.top = this.shy ? 'auto' : ''; el.style.bottom = this.shy ? `${foot}px` : ''
+  }
   /** Put the small bar over what is picked, and out of the way of the edges. */
   place() {
     const { d, card } = this, s = d.at ? d.slides.get(d.at) : undefined
-    this.drawThread()
+    this.drawThread(); this.dodge()
     if (card.hidden || !s) return
     let r: DOMRect | null = null
     if (d.chosenLine) r = s.board.querySelector(`[data-line="${d.chosenLine.id}"] .ink`)?.getBoundingClientRect() ?? null
     else for (const c of d.chosen) { const x = s.cards.get(c.id)?.el.getBoundingClientRect(); if (x?.width) r = r ? new DOMRect(Math.min(r.x, x.x), Math.min(r.y, x.y), Math.max(r.right, x.right) - Math.min(r.x, x.x), Math.max(r.bottom, x.bottom) - Math.min(r.y, x.y)) : x }
     if (!r) return void (card.style.visibility = 'hidden')
-    const b = card.getBoundingClientRect(), pane = d.r.paired() ? document.getElementById('beside')!.getBoundingClientRect() : new DOMRect(0, 46, innerWidth, innerHeight - 46), above = r.top - b.height - 12
+    const b = card.getBoundingClientRect(), side = d.r.paired() ? document.getElementById('beside')!.getBoundingClientRect() : null, pane = side && !s.on ? side : new DOMRect(0, 46, side ? side.left : innerWidth, innerHeight - 46), above = r.top - b.height - 12
     card.style.visibility = r.bottom < pane.top || r.top > pane.bottom ? 'hidden' : ''
-    card.style.left = `${Math.max(pane.left + 8, Math.min(innerWidth - b.width - 8, r.left + r.width / 2 - b.width / 2))}px`
-    card.style.top = `${above > pane.top + 4 ? above : Math.min(innerHeight - b.height - 8, r.bottom + 12)}px`
+    card.style.left = `${Math.max(pane.left + 8, Math.min(pane.right - b.width - 8, r.left + r.width / 2 - b.width / 2))}px`
+    // Over it, or under it, or, when it fills the window, over the top of it where it can be seen.
+    const under = r.bottom + 12, tray = this.w.bar.place, foot = innerHeight - b.height - 8 - (tray?.edge === 'bottom' ? tray.deep : 0), bar = this.el.getBoundingClientRect(), top = !this.el.hidden && bar.bottom > pane.top && bar.left < pane.right ? bar.bottom : pane.top
+    card.style.top = `${above > top + 4 ? above : under <= foot ? under : top + 8}px`
   }
 
   /* ---------- menus ---------- */
 
   cardMenu(key: string, id: string): (Choice | '-' | { title: string } | Node)[] {
-    const { d } = this, b = d.boardOf(key), c = cardOf(b, id), t = treeOf(b), kids = t.kids.get(id)?.length ?? 0, spot = b.links.find(l => l.a === SLIDE && l.b === id)?.spot, n = d.chosen.length, cut = c?.doc ? sections(c.doc) : null
+    const { d } = this, b = d.boardOf(key), c = cardOf(b, id), t = treeOf(b), kids = t.kids.get(id)?.length ?? 0, spot = b.links.find(l => l.a === SLIDE && l.b === id)?.spot, n = d.chosen.length, cut = c?.doc ? sections(c.doc) : null, page = !!d.setting(key)
     if (!c) return []
     return [
       ...(n === 1 ? [{ label: 'Write in it', icon: 'pen', key: '↵', run: () => d.edit(key, id, 'end') } as Choice, { label: 'Open it large', icon: 'widen', key: 'Space', run: () => this.large(key, id) } as Choice, '-' as const] : []),
-      { label: 'Mark as…', icon: 'tag', run: () => this.markMenu(this.spot(key, id)) }, { label: 'Typeface…', icon: 'font', run: () => this.faceMenu(this.spot(key, id)) }, '-',
+      { label: 'Mark as…', icon: 'tag', run: () => this.markMenu(this.spot(key, id)) }, { label: 'Typeface…', icon: 'font', run: () => this.faceMenu(this.spot(key, id)) },
+      ...(page ? [{ label: 'How large…', icon: 'size', run: () => this.sizeMenu(this.spot(key, id)) } as Choice, { label: c.box ? 'Take the box away' : 'Put a box round it', icon: 'box', run: () => this.boxUp() } as Choice] : []), '-',
       ...(n === 1 ? [{ label: 'Add a branch', icon: 'child', key: '⇥', run: () => d.add('under', key, id) } as Choice, { label: 'Add one after it', icon: 'plus', key: '⇧↵', run: () => d.add('after', key, id) } as Choice, { label: 'Join to something…', icon: 'join', key: 'J', run: () => d.startJoining(id) } as Choice,
-        { label: spot ? 'Move it to another place on the slide…' : 'Attach to a place on the slide…', icon: 'pin', run: () => this.aim(s => { d.pin(key, id, s); d.pick(key, [id]) }) } as Choice, ...(spot ? [{ label: 'Take it off that place', icon: 'close', run: () => d.pin(key, id, undefined) } as Choice] : []), '-' as const] : []),
+        ...(page ? [] : [{ label: spot ? 'Move it to another place on the slide…' : 'Attach to a place on the slide…', icon: 'pin', run: () => this.aim(s => { d.pin(key, id, s); d.pick(key, [id]) }) } as Choice]), ...(spot ? [{ label: 'Take it off that place', icon: 'close', run: () => d.pin(key, id, undefined) } as Choice] : []), '-' as const] : []),
       { label: c.min ? 'Open' : 'Shrink to its title', icon: c.min ? 'big' : 'small', key: 'M', run: () => d.shrink(!c.min, d.chosen.map(x => x.id), key) }, ...(kids ? [{ label: c.fold ? 'Open what is folded away' : 'Fold away what hangs from it', icon: 'fold', key: 'F', run: () => d.foldUp(id, key) } as Choice] : []),
       ...(cut && n === 1 ? [{ label: 'Split it by its headings', hint: 'A note for each part', icon: 'graph', run: () => d.split(key, id) } as Choice] : []), '-',
-      { label: 'Duplicate', icon: 'copy', key: '⌘D', run: () => d.duplicate() }, { label: 'Copy as text', hint: 'For ChatGPT', icon: 'copy', run: () => void this.copyText(d.chosen.map(x => x.id)) }, { label: 'Move to another slide…', icon: 'arrow', run: () => this.sendMenu() }, '-',
+      { label: 'Duplicate', icon: 'copy', key: '⌘D', run: () => d.duplicate() }, { label: 'Copy as text', hint: 'For ChatGPT', icon: 'copy', run: () => void this.copyText(d.chosen.map(x => x.id)) }, { label: `Move to another ${page ? 'page' : 'slide'}…`, icon: 'arrow', run: () => this.sendMenu() }, '-',
       { label: n > 1 ? `Delete ${n} notes` : 'Delete', icon: 'trash', key: '⌫', danger: true, run: () => d.erase() }, ...(kids ? [{ label: 'Delete with everything hanging from it', icon: 'trash', key: '⇧⌫', danger: true, run: () => d.erase(true) } as Choice] : []),
     ]
   }
@@ -145,12 +180,12 @@ export class DeskBar {
   private spot(key: string, id: string) { const r = this.d.view({ key, id })?.el.getBoundingClientRect(); return { x: r ? Math.min(innerWidth - 340, r.left + 12) : innerWidth / 2, y: r ? Math.max(60, r.top + 12) : 120 } }
   private lineMenu(): (Choice | '-')[] { const { d } = this, l = d.chosenLine; if (!l) return []; return [{ label: l.text ? 'Change the words on it' : 'Write on the line', icon: 'pen', key: '↵', run: () => d.wordsOn(d.at!, l.id) }, '-', ...LOOKS.map(([k, label, icon]): Choice => ({ label, icon, checked: (l.look ?? 'line') === k, run: () => d.look(k) })), { label: 'Turn it round', icon: 'redo', run: () => d.setLine({ a: l.b, b: l.a }) }, '-', { label: 'Take the line away', icon: 'trash', key: '⌫', danger: true, run: () => d.cut() }] }
   private boardMenu(key: string, at: { x: number; y: number }): (Choice | '-')[] {
-    const { d } = this, b = d.boardOf(key), any = b.cards.length > 0, p = { x: Math.round(at.x), y: Math.round(at.y) }
+    const { d } = this, b = d.boardOf(key), any = b.cards.length > 0, p = { x: Math.round(at.x), y: Math.round(at.y) }, page = !!d.setting(key)
     return [
-      { label: 'New note here', icon: 'plus', run: () => d.add('free', key, null, p) }, { label: 'Paste here', icon: 'import', key: '⌘V', run: () => void fromClipboard().then(x => d.paste(x, key, p)).then(ok => { if (!ok) this.w.toast('There is nothing on the clipboard to paste.') }, () => this.w.toast('Press ⌘V to paste.')) },
+      { label: page ? 'Type here' : 'New note here', icon: page ? 'text' : 'plus', run: () => d.add('free', key, null, page ? d.startAt(key, at) : p) }, { label: 'Paste here', icon: 'import', key: '⌘V', run: () => void fromClipboard().then(x => d.paste(x, key, p)).then(ok => { if (!ok) this.w.toast('There is nothing on the clipboard to paste.') }, () => this.w.toast('Press ⌘V to paste.')) },
       { label: 'Start from a layout…', icon: 'graph', run: () => this.startMenu({ x: innerWidth / 2, y: 120 }, key) }, '-',
-      ...(any ? [{ label: 'Pick everything', icon: 'check', key: '⌘A', run: () => d.pick(key, b.cards.map(c => c.id)) } as Choice, { label: b.cards.every(c => c.min) ? 'Open every note' : 'Shrink every note to its title', icon: b.cards.every(c => c.min) ? 'big' : 'small', run: () => d.shrink(!b.cards.every(c => c.min), undefined, key) } as Choice, { label: 'Arrange the notes…', icon: 'tidy', run: () => this.arrangeMenu({ x: innerWidth / 2, y: 120 }) } as Choice, '-' as const] : []),
-      ...(([['More space on the right', 'r'], ['More space on the left', 'l'], ['More space below', 'b'], ['More space above', 't']] as const).map(([label, side]): Choice => ({ label, run: () => d.widenSlide({ [side]: (b.more?.[side] ?? 0) + 240 }, key) }))),
+      ...(any ? [{ label: 'Pick everything', icon: 'check', key: '⌘A', run: () => d.pick(key, b.cards.map(c => c.id)) } as Choice, { label: b.cards.every(c => c.min) ? 'Open every note' : 'Shrink every note to its title', icon: b.cards.every(c => c.min) ? 'big' : 'small', run: () => d.shrink(!b.cards.every(c => c.min), undefined, key) } as Choice, { label: page ? 'Arrange what is typed…' : 'Arrange the notes…', icon: 'tidy', run: () => this.arrangeMenu({ x: innerWidth / 2, y: 120 }) } as Choice, '-' as const] : []),
+      ...(([['More space on the right', 'r'], ['More space on the left', 'l'], ['More space below', 'b'], ['More space above', 't']] as const).filter(([, side]) => !page || side === 'b').map(([label, side]): Choice => ({ label, run: () => d.widenSlide({ [side]: (b.more?.[side] ?? 0) + 240 }, key) }))),
     ]
   }
   private startMenu(at: HTMLElement | { x: number; y: number }, key: string) { menu(at, [{ title: 'Start from a layout' }, ...TEMPLATES.map((t): Choice => ({ label: t.name, hint: t.hint, icon: t.icon, run: () => this.plant(key, t.seeds, t.way) }))]) }
@@ -161,13 +196,14 @@ export class DeskBar {
     const grow = (l: Seed[], on: string) => { let was = ''; for (const s of l) { const m = addCard(b, { x: 40, y: 40, w: s.w ?? 220, h: 60, doc: d.parse(s.html), mark: s.mark }, { id: s.next && was ? was : on }); b = m.board; if (s.next && was) b = { ...b, links: b.links.map(x => (x.b === m.card.id ? { ...x, look: 'arrow' as const } : x)) }; first ||= m.card.id; was = m.card.id; if (s.kids) grow(s.kids, m.card.id) } }
     grow(seeds, SLIDE)
     const old = d.boardOf(key); d.change(key, b)
-    requestAnimationFrame(() => requestAnimationFrame(() => { if (!had) d.tidy(way ?? 'auto', key, true); else this.settleBeside(key, old); d.edit(key, first, 'all') }))
+    requestAnimationFrame(() => requestAnimationFrame(() => { if (!had) d.tidy(way ?? 'auto', key, true); else this.settleBeside(key, old); d.edit(key, first, 'all'); d.reveal(key, first) }))
   }
   /** New notes on a slide that has some already go below those. */
   private settleBeside(key: string, old: Board) {
     const { d } = this, b = d.boardOf(key), s = d.slides.get(key)!, was = new Set(old.cards.map(c => c.id)), foot = Math.max(0, ...old.cards.map(c => c.y + s.size(c.id).h)), fresh = b.cards.filter(c => !was.has(c.id))
-    let y = foot + 40
-    d.quiet(key, { ...b, cards: b.cards.map(c => { if (!fresh.includes(c)) return c; const at = { ...c, x: 26, y }; y += s.size(c.id).h + 20; return at }) })
+    const { on } = s
+    let y = Math.max(foot, on ? d.inkFoot(key) : 0) + 40
+    d.quiet(key, { ...b, cards: b.cards.map(c => { if (!fresh.includes(c)) return c; const at = { ...c, x: on ? Math.round(on.left) : 26, y: on ? seat(on, c, y, true) : y }; y = at.y + s.size(c.id).h + 20; return at }) })
   }
 
   /** Choose which slide the picked notes should go to. */
@@ -207,7 +243,7 @@ export class DeskBar {
     return out.join('\n\n')
   }
   async copyText(ids?: string[]) {
-    const { d } = this, { doc } = d.r, slide = d.r.slide(), keys = ids ? [d.at!] : d.notesOf(slide), says = ids ? '' : (await doc.page(slide).text?.())?.trim() ?? ''
+    const { d } = this, { doc } = d.r, slide = d.r.slide(), keys = ids ? [d.at!] : doc.boardsOf(slide), says = ids || doc.typedOn(slide) ? '' : (await doc.page(slide).text?.())?.trim() ?? ''
     const text = [ids ? '' : `# ${d.r.meta.title}, ${d.word.toLowerCase()} ${doc.numberOf(slide)}`, says && `## On the ${d.word.toLowerCase()}\n\n${says}`, ids ? '' : '## My notes', ...keys.map(k => this.textOf(k, ids && new Set(ids)))].filter(Boolean).join('\n\n')
     await navigator.clipboard.writeText(text); this.w.toast('Copied as text.')
   }

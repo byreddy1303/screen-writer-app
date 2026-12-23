@@ -18,7 +18,7 @@ export type Which = 'due' | 'fresh' | 'notes' | 'weak' | 'starred' | 'all'
 export function recall(d: Desk, bar: DeskBar, start?: Which) {
   const { r } = d, { doc, meta } = r
   if (document.getElementById('recall')) return
-  const noted = doc.slides().filter(s => doc.notesOf(s).some(k => d.boardOf(k).cards.length || r.items().some(i => i.anchor?.path === `[data-sheet="${k}"]`)))
+  const beside = (s: string) => doc.notesOf(s).some(k => d.boardOf(k).cards.length || r.items().some(i => i.anchor?.path === `[data-sheet="${k}"]`)), noted = doc.slides().filter(s => doc.typedOn(s) || beside(s))
   const weak = doc.slides().filter(s => /missed|shaky/.test(meta.knows?.[s]?.how ?? '')), load = loadOf(meta, doc.slides(), s => noted.includes(s)), sets: Record<Which, string[]> = { due: load.due, fresh: load.fresh, notes: noted, weak, starred: doc.slides().filter(s => meta.stars?.includes(s)), all: doc.slides() }
   const word = d.word.toLowerCase(), many = (n: number) => `${n} ${word}${n === 1 ? '' : 's'}`
   if (!noted.length) return r.w.toast('Write a note or two first. Then you can test yourself on them here.')
@@ -37,7 +37,8 @@ export function recall(d: Desk, bar: DeskBar, start?: Which) {
     const was = { mode: r.w.mode, paired: r.paired() }, how = new Map<string, Knows>()
     let i = 0, open = false
     d.done(); d.pick(null); if (r.w.mode === 'draw') r.w.setMode('browse'); r.w.showBar(false)
-    if (!r.paired()) r.pair(true)
+    // What is typed on a page is covered where it stands, all but how it begins, so nothing has to be opened beside it.
+    if (!r.paired() && all.some(beside)) r.pair(true)
     const c = coverOf(meta), t = clothTile(c.cloth), way = WAYS[c.way % WAYS.length].c, svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${t.w * 0.7}" height="${t.h * 0.7}" viewBox="0 0 ${t.w} ${t.h}"><rect width="${t.w}" height="${t.h}" fill="${way[0]}"/>${tileSvg(t, way)}</svg>`
     document.body.style.setProperty('--cloth', `url("data:image/svg+xml,${encodeURIComponent(svg)}")`); document.body.classList.add('recalling')
     const beads = h('div', { class: 'beads' }), count = h('span', { class: 'count' }), lift = h('button', { type: 'button', class: 'act', onclick: () => show(true) }, 'Lift the cloth')

@@ -19,6 +19,7 @@ export const I = {
   pen: i('M4.5 19.5l1-4.2L16.3 4.5l3.2 3.2L8.7 18.5zM14 6.8 17.2 10'), pin: i('M9 4h6l-1 6 3 3v1.5H7V13l3-3zM12 14.5V20'), star: i('M12 4.5l2.2 4.9 5.3.6-4 3.6 1.1 5.3-4.6-2.7-4.6 2.7 1.1-5.3-4-3.6 5.3-.6z'),
   trash: i('M5 7h14M10 7V4.5h4V7M7 7l1 12.5h8L17 7'), copy: i('M8.5 8.5h10v10h-10zM5.5 15.5v-10h10'), save: i('M12 4v11M7.5 11 12 15.5 16.5 11M5 19.5h14'), clock: i('M12 8v4.5l3 1.8', '<circle cx="12" cy="12" r="7.5"/>'),
   focus: i('M4.5 9V4.5H9M15 4.5h4.5V9M19.5 15v4.5H15M9 19.5H4.5V15'), eye: i('M3.5 12c4-6.5 13-6.5 17 0-4 6.5-13 6.5-17 0z', '<circle cx="12" cy="12" r="2.5"/>'), hide: i('M5 8h14v8H5z', '<path d="M8 8l-3 4M13 8l-6 8M18 8l-6 8M19 12l-3 4" stroke-width="1.3"/>'),
+  text: i('M5.500 7.500V5h13v2.500M12 5v14M9.500 19h5'), box: i('M4.500 5.500h15v13h-15zM8 10h8M8 14h5'), size: i('M3.500 18 7 9l3.500 9M4.700 15h4.600M12 18l4.300-12 4.200 12M13.400 14h5.700'),
   bold: t('B', 'font-weight:750'), italic: t('I', 'font-style:italic'), under: t('U', 'text-decoration:underline'), strike: t('S', 'text-decoration:line-through'),
   head: t('H', 'font-weight:650'), mark: i('M5 19.5h14M8 15.5l-1.5-1.5 8-9 4 3.5-8 9zM8 15.5h2.5'), link: i('M10 14.5 14.5 10M9.5 8.5l2-2a3.6 3.6 0 0 1 5.5 5.5l-2 2M14.5 15.5l-2 2A3.6 3.6 0 0 1 7 12l2-2'),
   bullet: i('M10 7h9M10 12h9M10 17h9', '<g fill="currentColor" stroke="none"><circle cx="5.7" cy="7" r="1.4"/><circle cx="5.7" cy="12" r="1.4"/><circle cx="5.7" cy="17" r="1.4"/></g>'), number: i('M10 7h9M10 12h9M10 17h9M5 5.5l1.2-.7v4.4M4.8 14.8c1.8-1 2.4.8.2 3.4h2.2'),

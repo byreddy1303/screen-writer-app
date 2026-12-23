@@ -13,6 +13,7 @@ import { getMeta, inkKey, metaKey, putMeta, type Added, type Meta, type Paper, t
 import { drawPaper, PAGE } from './paper'
 import { ACROSS, copyOut, EMPTY, freshSize, sheetFor, sizeIn, type Board } from '../notes/graph'
 import { boardKey, loadBoards, wordsOf } from '../notes/keep'
+import { longer } from '../notes/onpage'
 import { said, type Seen } from '../platform/seen'
 import { layLines } from './lines'
 
@@ -37,7 +38,8 @@ export interface Page {
   /** PDF points to page units. Pages we made have none. */
   view?: Matrix
   paper?: Paper
-  paint(c: Ctx, scale: number): Promise<void>
+  /** `bare` leaves out what is typed on it, for a place where that is laid over it as it can be changed. */
+  paint(c: Ctx, scale: number, bare?: boolean): Promise<void>
   words?(box: HTMLElement): Promise<void>
   /** What it says, printed or read off the picture it is. */
   text?(): Promise<string>
@@ -154,6 +156,10 @@ export class Doc {
       if (!quick) meta.view ??= one.w > one.h ? 'slides' : 'scroll'
     }
     for (const k of meta.order ?? []) if (k.startsWith('+')) await d.extraPage(k)
+    // What is typed on the pages themselves. A glance only needs that of the first.
+    const typed = (meta.typed ?? []).filter(k => d.typable(k) && (!quick || k === (meta.order?.find(x => !isNotes(x)) ?? '1')))
+    // Something begun and never written in, with the window closed on it, isn't there any more.
+    for (const [k, b] of await loadBoards(meta.id, typed)) d.boards.set(k, b.cards.every(c => c.doc) ? b : { ...b, cards: b.cards.filter(c => c.doc), links: b.links.filter(l => b.cards.some(c => c.id === l.b && c.doc)) })
     if (!quick && meta.notes) {
       const all = Object.values(meta.notes).flat()
       for (const [k, b] of await loadBoards(meta.id, all)) d.boards.set(k, b)
@@ -211,16 +217,24 @@ export class Doc {
   /** "12", or "12 notes" for what belongs to it. */
   nameOf(key: string) { const n = this.numberOf(key), mine = isNotes(key) ? this.notesOf(this.slideOf(key)) : []; return isNotes(key) ? `${n} notes${mine.length > 1 ? ` ${mine.indexOf(key) + 1}` : ''}` : String(n) }
   boardOf(key: string): Board { return this.boards.get(key) ?? EMPTY }
+  /** Pages of paper can be typed on themselves, in among the handwriting. */
+  typable(key: string) { const p = this.pages.get(key); return !!p?.paper && !p.about }
+  /** Whether anything is typed on the page itself. */
+  typedOn(key: string) { return !isNotes(key) && this.boardOf(key).cards.length > 0 }
+  /** Every board that belongs to a page: its own, if something is typed on it, and those of its note slides. */
+  boardsOf(slide: string): string[] { return [...(this.typedOn(slide) ? [slide] : []), ...this.notesOf(slide)] }
   /** Give a page a white slide of its own, the same shape. */
   addNotes(slide: string, board: Board = EMPTY): string { const key = this.blankNotes(slide); this.boards.set(key, board); this.keepNotes(key); return key }
   /** A white slide ready to be written on. It isn't part of the document until something is on it. */
   blankNotes(slide: string): string { const { w, h } = this.page(slide).own, key = `+notes-${Math.round(w)}x${Math.round(h)}-${newId().slice(0, 8)}`; this.notePage(key, slide); return key }
   /** A note slide that was moved to another page. */
   belong(key: string, slide: string) { const p = this.page(key); if (p) p.about = slide }
-  hasNotes(key: string) { return !!this.meta.notes?.[this.slideOf(key)]?.includes(key) }
+  /** Whether a board belongs to the document yet, as one that something was put on does. */
+  hasNotes(key: string) { return isNotes(key) ? !!this.meta.notes?.[this.slideOf(key)]?.includes(key) : !!this.meta.typed?.includes(key) }
   keepNotes(key: string) {
     const slide = this.slideOf(key)
     if (this.hasNotes(key)) return
+    if (!isNotes(key)) { this.meta.typed = [...(this.meta.typed ?? []), key]; return }
     this.meta.notes = { ...this.meta.notes, [slide]: [...(this.meta.notes?.[slide] ?? []), key] }; this.arrange(this.order)
   }
   /** Take a note slide away. Its cards are kept until the document is closed, so it can be brought back. */
@@ -237,16 +251,23 @@ export class Doc {
     this.meta.notes = Object.keys(all).length ? all : undefined
     this.arrange(this.order)
   }
-  /** Note slides copied for another page, with their ink. */
+  /** Note slides copied for another page, with their ink, and what is typed on the page itself. */
   copyNotes(from: Doc, slide: string, to: string, items: readonly Item[]): Item[] {
     const ink: Item[] = []
+    if (from.typedOn(slide) && this.typable(to)) { const b = from.boardOf(slide); this.boards.set(to, { ...copyOut(b, b.cards.map(c => c.id), true), ...(b.more && { more: b.more }) }); this.keepNotes(to) }
     for (const k of from.notesOf(slide)) {
       const b = from.boardOf(k), key = this.addNotes(to, copyOut(b, b.cards.map(c => c.id), true))
       for (const i of items) if (i.anchor?.path === pathOf(k)) ink.push({ ...structuredClone(i), id: crypto.randomUUID(), anchor: { ...i.anchor, path: pathOf(key) } } as Item)
     }
     return ink
   }
-  saveBoards(keys: Iterable<string>) { const o: Record<string, Board> = {}; for (const k of keys) o[boardKey(this.meta.id, k)] = this.boardOf(k); return kv.set(o) }
+  async saveBoards(keys: Iterable<string>) {
+    const o: Record<string, Board> = {}, bare: string[] = []
+    for (const k of keys) { o[boardKey(this.meta.id, k)] = this.boardOf(k); if (!isNotes(k) && !this.boardOf(k).cards.length) bare.push(k) }
+    await kv.set(o)
+    // A page with nothing typed on it any more is a page like any other.
+    if (bare.length) { const left = this.meta.typed?.filter(k => !bare.includes(k)); this.meta.typed = left?.length ? left : undefined }
+  }
   private notePage(key: string, about: string) {
     const m = key.match(/^\+notes-(\d+)x(\d+)-/)
     if (!m) return
@@ -287,8 +308,9 @@ export class Doc {
   }
   bookPage(i: number) {
     const { meta } = this, key = String(i)
-    this.pages.set(key, this.roomy(key, () => PAGE, { get paper() { return meta.paper ?? 'ruled' }, async paint(c, scale) { drawPaper(c, meta.paper ?? 'ruled', scale) } }))
+    this.pages.set(key, this.roomy(key, () => PAGE, { get paper() { return meta.paper ?? 'ruled' }, async paint(c, scale) { drawPaper(c, meta.paper ?? 'ruled', scale) }, text: async () => this.saidOn(key) }))
   }
+  private saidOn(key: string) { return this.boardOf(key).cards.map(c => wordsOf(c.doc)).join(' ') }
   /** A page added by hand. For plain paper everything about it is in its key; the rest is looked up. */
   async extraPage(key: string) {
     if (this.pages.has(key)) return
@@ -296,7 +318,7 @@ export class Doc {
     const m = key.match(/^\+([a-z]+)-(\d+)x(\d+)-/), a = this.meta.added?.[key]
     if (m) {
       const paper = m[1] as Paper, size = { w: +m[2], h: +m[3] }
-      this.pages.set(key, this.roomy(key, () => size, { paper, async paint(c, scale) { drawPaper(c, paper, scale, size) } }))
+      this.pages.set(key, this.roomy(key, () => size, { paper, async paint(c, scale) { drawPaper(c, paper, scale, size) }, text: async () => this.saidOn(key) }))
     } else if (a && 'file' in a) await this.pdfPage(key, a.file, a.page).catch(() => {})
     else if (a) {
       const pic = await files.get(a.src).then(b => (b ? createImageBitmap(b) : null)).catch(() => null)
@@ -308,17 +330,30 @@ export class Doc {
     }
   }
 
-  /** A page together with any room made beside or beneath it. Its size follows the room, so it can change while open. */
+  /**
+   * A page together with any room made beside or beneath it, and as long as what
+   * is typed on it needs it to be. Its size follows those, so it can change
+   * while open.
+   */
   private roomy(key: string, size: () => { w: number; h: number }, p: Pick<Page, 'paint'> & Partial<Page>): Page {
-    const { meta } = this, room = () => meta.room?.[key], base = p.paint, made = p as Page
+    const { meta } = this, doc = this, room = () => meta.room?.[key], base = p.paint, made = p as Page
+    // How much longer is worked out again only when something typed on it has changed.
+    let of: Board | undefined, more = 0
+    const below = () => { const b = doc.boards.get(key); if (b !== of) { of = b; more = longer(b, size()) } return Math.max(room()?.below ?? 0, more) }
     made.key = key
     Object.defineProperties(made, {
-      own: { get: size, enumerable: true }, w: { get: () => size().w + (room()?.right ?? 0), enumerable: true }, h: { get: () => size().h + (room()?.below ?? 0), enumerable: true },
+      own: { get: size, enumerable: true }, w: { get: () => size().w + (room()?.right ?? 0), enumerable: true }, h: { get: () => size().h + below(), enumerable: true },
     })
-    made.paint = async (c, scale) => {
-      const r = room(), s = size()
-      if (!r?.right && !r?.below) return base(c, scale)
-      drawPaper(c, r.paper, scale, { w: s.w + (r.right ?? 0), h: s.h + (r.below ?? 0) }, { x: s.w, y: s.h, right: r.right ?? 0 })
+    made.paint = async (c, scale, bare) => {
+      await ground(c, scale)
+      if (bare || !doc.typedOn(key)) return
+      const pic = await (await doc.press()).face(key, scale).catch(() => null)
+      if (pic) { c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.drawImage(pic, 0, 0, made.w * scale, made.h * scale); c.restore() }
+    }
+    const ground: Page['paint'] = async (c, scale) => {
+      const r = room(), s = size(), on = below()
+      if (!r?.right && !r?.below) return on && made.paper ? drawPaper(c, made.paper, scale, { w: s.w, h: s.h + on }, undefined, s.h) : base(c, scale)
+      drawPaper(c, r.paper, scale, { w: s.w + (r.right ?? 0), h: s.h + on }, { x: s.w, y: s.h, right: r.right ?? 0 }, s.h + (r.below ?? 0))
       // Drawn apart first, because a PDF page clears whatever is behind it.
       const own = new OffscreenCanvas(Math.max(1, Math.round(s.w * scale)), Math.max(1, Math.round(s.h * scale))), g = own.getContext('2d')!
       g.fillStyle = '#fff'; g.fillRect(0, 0, own.width, own.height)
@@ -377,9 +412,9 @@ export class Doc {
       return { item, tf: { s: k, dx: -a.x * k + (p.shift?.x ?? 0), dy: -a.y * k + (p.shift?.y ?? 0) } }
     })
   }
-  /** Pages with something of yours: ink, or a note slide with anything on it. */
+  /** Pages with something of yours: ink, typing, or a note slide with anything on it. */
   written(items: readonly Item[]) {
-    const inked = new Set(items.map(keyOf)), has = (k: string) => inked.has(k) || (isNotes(k) && this.boardOf(k).cards.length > 0)
+    const inked = new Set(items.map(keyOf)), has = (k: string) => inked.has(k) || this.boardOf(k).cards.length > 0
     return this.order.filter(k => has(k) || (!isNotes(k) && this.notesOf(k).some(has)))
   }
 
@@ -434,6 +469,9 @@ export class Doc {
     // Note slides are laid out as real words where that is possible, and as pictures where it isn't.
     const own = this.original ? 1 : 0.75, printed = noted.length ? await (await this.press()).print(noted, own).catch(() => null) : null
     if (printed) { const pdf = await PDFDocument.load(printed); if (pdf.getPageCount() === noted.length) (await out.copyPages(pdf, noted.map((_, i) => i))).forEach((p, i) => copies.set(noted[i], p)) }
+    // What is typed on a page of paper lies over it, between the paper and the ink.
+    const typed = keys.filter(k => this.typedOn(k)), over = typed.length ? await (await this.press()).print(typed, own).catch(() => null) : null
+    const laid = new Map((over ? await out.embedPdf(over, typed.map((_, i) => i)).catch(() => []) : []).map((f, i) => [typed[i], f] as const))
     for (const [file, pdf] of from) { const mine = keys.filter(k => this.page(k).from?.file === file); (await out.copyPages(pdf, mine.map(k => this.page(k).from!.page - 1))).forEach((p, i) => copies.set(mine[i], p)) }
     for (const k of keys) {
       const p = this.page(k), copy = copies.get(k), a = this.meta.added?.[k]
@@ -444,10 +482,15 @@ export class Doc {
         if (!copy && noted.includes(k)) { const png = await out.embedPng(await (await blobOf(await this.picture([], k, Math.min(4, 2600 / p.w), false))).arrayBuffer()); page.drawImage(png, { x: 0, y: 0, width: p.w * own, height: p.h * own }) }
         await inkOnPage(out, page, view, await this.settled(items, k)); continue
       }
-      const scale = this.original ? 1 : 0.75, { page, view } = paperPage(out, p.paper ?? 'plain', p.own, scale)
+      // A page grown longer by its typing goes on as it began. With room made beside or beneath it, the room does.
+      const scale = own, r = this.meta.room?.[k], tall = r ? p.own.h : p.h, { page, view } = paperPage(out, p.paper ?? 'plain', { w: p.own.w, h: tall }, scale, p.own.h)
       if (a && 'src' in a) { const b = await files.get(a.src); if (b) { const bytes = await b.arrayBuffer(), img = b.type === 'image/jpeg' ? await out.embedJpg(bytes) : await out.embedPng(await (await blobOf(await this.picture([], k, Math.min(4, 2600 / p.w), false))).arrayBuffer()); page.drawImage(img, { x: 0, y: 0, width: p.own.w * scale, height: p.own.h * scale }) } }
-      const r = this.meta.room?.[k]
-      if (r) roomOnPage(page, view, p.own, r)
+      if (r) roomOnPage(page, view, p.own, { ...r, below: p.h - p.own.h }, p.own.h + (r.below ?? 0))
+      if (this.typedOn(k)) {
+        const f = laid.get(k)
+        if (f) page.drawPage(f, { x: 0, y: tall * scale - f.height, width: f.width, height: f.height })
+        else { const z = Math.min(4, 2600 / p.w), c = await (await this.press()).face(k, z); if (c) page.drawImage(await out.embedPng(await (await blobOf(c as OffscreenCanvas)).arrayBuffer()), { x: 0, y: (tall - p.h) * scale, width: p.w * scale, height: p.h * scale }) }
+      }
       await inkOnPage(out, page, view, await this.settled(items, k))
     }
     return out.save()

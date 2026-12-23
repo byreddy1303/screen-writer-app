@@ -12,14 +12,16 @@ interface Noted { meta: Meta; slides: string[]; boards: Map<string, Board>; load
 interface One { of: Noted; slide: string; key: string; card: Card }
 const wordFor = (m: Meta) => (m.view === 'slides' ? 'slide' : 'page')
 const many = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`
+/** The boards of a page: what is typed on it, and its white slides. */
+const boardsOf = (m: Meta, slide: string) => [...(m.typed?.includes(slide) ? [slide] : []), ...(m.notes?.[slide] ?? [])]
 
 /** Every document with notes on its slides, and what there is to go over in each. */
 async function gather(): Promise<Noted[]> {
-  const metas = (await list()).filter(m => m.notes && m.kind !== 'web'), boards = await kv.getMany<Board>((await Promise.all(metas.map(m => kv.keys(`board:${m.id}|`)))).flat())
+  const metas = (await list()).filter(m => (m.notes || m.typed) && m.kind !== 'web'), boards = await kv.getMany<Board>((await Promise.all(metas.map(m => kv.keys(`board:${m.id}|`)))).flat())
   return metas.map(meta => {
     const mine = new Map(Object.entries(boards).filter(([k]) => k.startsWith(`board:${meta.id}|`)).map(([k, b]) => [k.slice(`board:${meta.id}|`.length), b]))
     const slides = (meta.order ?? Array.from({ length: meta.pages ?? 1 }, (_, i) => String(i + 1))).filter(k => !k.startsWith('+notes-'))
-    return { meta, slides, boards: mine, load: loadOf(meta, slides, s => (meta.notes![s] ?? []).some(k => mine.get(k)?.cards.length)) }
+    return { meta, slides, boards: mine, load: loadOf(meta, slides, s => boardsOf(meta, s).some(k => mine.get(k)?.cards.length)) }
   }).filter(n => [...n.boards.values()].some(b => b.cards.length) || n.load.due.length)
 }
 
@@ -54,7 +56,7 @@ export async function revise(o: { view: HTMLElement; open(href: string): void; s
 
   /* ---------- everything marked ---------- */
 
-  const ones = (): One[] => all.filter(near).flatMap(of => of.slides.flatMap(slide => (of.meta.notes![slide] ?? []).flatMap(key => { const b = of.boards.get(key); return b ? treeOf(b).order.map(x => ({ of, slide, key, card: cardOf(b, x.id)! })) : [] })))
+  const ones = (): One[] => all.filter(near).flatMap(of => of.slides.flatMap(slide => boardsOf(of.meta, slide).flatMap(key => { const b = of.boards.get(key); return b ? treeOf(b).order.map(x => ({ of, slide, key, card: cardOf(b, x.id)! })) : [] })))
   const chips = h('div', { class: 'kinds marks', role: 'tablist', 'aria-label': 'Marked as' }), find = h('input', { type: 'search', placeholder: 'Find in all your notes', 'aria-label': 'Find in all your notes' }), does = h('div', { class: 'does3' }), grid = h('div', { class: 'slips' })
   const where = o.shelves.length ? h('select', { 'aria-label': 'Shelf', onchange: (e: Event) => { shelf = (e.target as HTMLSelectElement).value; drawTurns(); void show() } }, h('option', { value: '' }, 'Every shelf'), ...o.shelves.map(s => h('option', { value: s }, s))) : null
   const left = (c: Card) => c.mark !== 'doubt' || !c.done

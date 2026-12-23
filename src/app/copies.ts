@@ -1,7 +1,7 @@
 import { strFromU8, strToU8, unzip, zip, type AsyncZippable, type Unzipped } from 'fflate'
 import type { SavedInk } from '../core/types'
 import { files, kv } from '../platform/kv'
-import { joinNotes, type Meta } from '../platform/library'
+import { joinNotes, joinTyped, type Meta } from '../platform/library'
 
 /**
  * One file with everything in it: `kalam.json` holds what was written, and
@@ -48,7 +48,7 @@ export async function takeIn(bytes: Uint8Array): Promise<{ docs: number; locked:
     if (k === 'look' || k === 'away' || k === 'calendar' || k.startsWith('learn:')) { if (!have.has(k)) next[k] = v; continue }
     if (k.startsWith('meta:') && !have.has(k)) docs++
     if (!have.has(k)) next[k] = v
-    else if (k.startsWith('meta:') && (v as Meta).notes) { const mine = (await kv.get<Meta>(k))!; next[k] = { ...mine, notes: joinNotes(mine.notes, (v as Meta).notes) } }
+    else if (k.startsWith('meta:') && ((v as Meta).notes || (v as Meta).typed)) { const mine = (await kv.get<Meta>(k))!, theirs = v as Meta; next[k] = { ...mine, notes: joinNotes(mine.notes, theirs.notes), typed: joinTyped(mine.typed, theirs.typed) } }
     else if (k.startsWith('ink:')) {
       const mine = (await kv.get<SavedInk>(k))!, ids = new Set(mine.items.map(i => i.id)), extra = (v as SavedInk).items.filter(i => i?.id && !ids.has(i.id))
       if (extra.length) next[k] = { ...mine, items: [...mine.items, ...extra], updated: Date.now(), stamp: crypto.randomUUID() }

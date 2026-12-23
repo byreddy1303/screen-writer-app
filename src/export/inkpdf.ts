@@ -109,7 +109,7 @@ export async function inkOnPage(pdf: PDFDocument, page: PDFPage, view: Matrix, p
 }
 
 /** Widen or lengthen a page and rule the new part. `view` maps PDF points to the page as it is read, whichever way round it was scanned. */
-export function roomOnPage(page: PDFPage, view: Matrix, own: { w: number; h: number }, r: Room) {
+export function roomOnPage(page: PDFPage, view: Matrix, own: { w: number; h: number }, r: Room, tall = own.h + (r.below ?? 0)) {
   const back = invert(view), at = (x: number, y: number) => ({ x: back[0] * x + back[2] * y + back[4], y: back[1] * x + back[3] * y + back[5] })
   const w = own.w + (r.right ?? 0), h = own.h + (r.below ?? 0), c = [at(0, 0), at(w, h)], x = Math.min(c[0].x, c[1].x), y = Math.min(c[0].y, c[1].y), W = Math.abs(c[0].x - c[1].x), H = Math.abs(c[0].y - c[1].y)
   page.setMediaBox(x, y, W, H); page.setCropBox(x, y, W, H)
@@ -117,17 +117,17 @@ export function roomOnPage(page: PDFPage, view: Matrix, own: { w: number; h: num
   if (r.right) fill(own.w, 0, w, h, backdrop(r.paper))
   if (r.below) fill(0, own.h, own.w, h, backdrop(r.paper))
   const k = Math.hypot(back[0], back[1])
-  for (const m of roomMarks(r.paper, { w, h }, { x: own.w, y: own.h, right: r.right ?? 0 })) {
+  for (const m of roomMarks(r.paper, { w, h }, { x: own.w, y: own.h, right: r.right ?? 0 }, tall)) {
     if (m.x1 === m.x2 && m.y1 === m.y2) page.drawCircle({ ...at(m.x1, m.y1), size: (m.w / 2) * k, color: hex(m.color) })
     else page.drawLine({ start: at(m.x1, m.y1), end: at(m.x2, m.y2), thickness: m.w * k, color: hex(m.color) })
   }
 }
 
-/** A fresh PDF page with notebook paper on it, and the view transform for it. */
-export function paperPage(pdf: PDFDocument, paper: Paper, size = PAGE, k = 0.75): { page: PDFPage; view: Matrix } {
+/** A fresh PDF page with notebook paper on it, and the view transform for it. `tall` is how long the page was before it grew. */
+export function paperPage(pdf: PDFDocument, paper: Paper, size = PAGE, k = 0.75, tall = size.h): { page: PDFPage; view: Matrix } {
   const h = size.h * k, page = pdf.addPage([size.w * k, h])
   page.drawRectangle({ x: 0, y: 0, width: size.w * k, height: h, color: hex(backdrop(paper)) })
-  for (const m of marks(paper, size)) {
+  for (const m of marks(paper, size, tall)) {
     if (m.x1 === m.x2 && m.y1 === m.y2) page.drawCircle({ x: m.x1 * k, y: h - m.y1 * k, size: (m.w / 2) * k, color: hex(m.color) })
     else page.drawLine({ start: { x: m.x1 * k, y: h - m.y1 * k }, end: { x: m.x2 * k, y: h - m.y2 * k }, thickness: m.w * k, color: hex(m.color) })
   }

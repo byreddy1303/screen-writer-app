@@ -1,7 +1,8 @@
 import { Editor, type JSONContent } from '@tiptap/core'
 import { h } from '../app/ui'
-import { ACROSS, APART, around, boxOf, branch, CARD, cardOf, EDGE, folded, HUES, lineOf, makeWay, markOf, meets, SLIDE, treeOf, type Board, type Box, type Card, type Pin, type Size, type Tree } from './graph'
+import { ACROSS, APART, around, boxOf, branch, cardOf, EDGE, folded, HUES, lineOf, makeWay, markOf, meets, sizeIn, SLIDE, treeOf, wideOf, type Board, type Box, type Card, type Pin, type Size, type Tree } from './graph'
 import { titleOf } from './keep'
+import { boxed, CHALK, dress, seat, shows, typeOf, type Setting } from './onpage'
 
 /** What a note slide asks of whoever runs it. */
 export interface Hand {
@@ -10,6 +11,8 @@ export interface Hand {
   scaleOf(key: string): number
   picked(key: string): { cards: Set<string>; line: string | null }
   pins(key: string): Pin[]
+  /** How typing sits on a page of paper; null for a white slide, which has nothing to keep to. */
+  setting(key: string): Setting | null
   /** Shown as a plain list from top to bottom, rather than as a map. */
   list: boolean
   editor(card: Card): Partial<ConstructorParameters<typeof Editor>[0]>
@@ -24,7 +27,10 @@ const svg = (tag: string, a: Record<string, string>) => { const e = document.cre
 /** Text on a coloured card has to stay readable, so a branch's colour is only ever a tint behind it. */
 export const hueOf = (t: Tree, id: string) => HUES[(t.hue.get(id) ?? 0) % HUES.length]
 
-/** One white slide with its cards and lines, while it is on show. */
+/** Whether other cards are joined to it, or it to them. */
+const mapped = (t: Tree, id: string) => !!t.kids.get(id)?.length || (t.parent.get(id) ?? SLIDE) !== SLIDE
+
+/** One white slide with its cards and lines, or what is typed on a page of paper, while it is on show. */
 export class NoteSlide {
   /** Lies where the slide was when it began. Ink is measured from it, and so is everything on the board. */
   readonly origin = h('div', { class: 'origin' })
@@ -40,9 +46,10 @@ export class NoteSlide {
   busy = false
 
   constructor(readonly key: string, readonly el: HTMLElement, private hand: Hand) {
-    this.origin.dataset.sheet = key
+    // Ink is measured from a white slide's own beginning; on a page it is measured from the page.
+    if (!this.on) this.origin.dataset.sheet = key
     this.board.append(this.lines, this.words, this.guides); this.origin.append(this.board)
-    el.append(this.origin, this.hint)
+    el.append(this.origin); if (!this.on) el.append(this.hint)
     el.addEventListener('pointerdown', this.down)
     this.draw()
   }
@@ -53,12 +60,16 @@ export class NoteSlide {
   }
   private down = (e: PointerEvent) => this.hand.press(this, e)
 
+  /** The page of paper this is on, if it isn't a white slide. */
+  get on() { return this.hand.setting(this.key) }
+  /** Read from top to bottom. A page stays as it is laid out. */
+  private get listed() { return this.hand.list && !this.on }
   get b() { return this.hand.boardOf(this.key) }
   get scale() { return this.hand.scaleOf(this.key) }
   /** How big each card really is, or was when last seen. */
   size = (id: string): Size => {
-    const v = this.cards.get(id), c = cardOf(this.b, id)
-    return { w: c?.w ?? CARD, h: (!this.hand.list && v && !v.el.hidden && v.el.offsetHeight) || c?.h || 44 }
+    const v = this.cards.get(id), c = cardOf(this.b, id), el = !this.listed && v && !v.el.hidden ? v.el : null
+    return { w: (c?.fit && el?.offsetWidth) || wideOf(c), h: el?.offsetHeight || c?.h || 44 }
   }
   /** Where a point of the window is on the board. */
   at(p: { clientX: number; clientY: number }) { const r = this.origin.getBoundingClientRect(), k = this.scale; return { x: (p.clientX - r.left) / k, y: (p.clientY - r.top) / k } }
@@ -76,9 +87,10 @@ export class NoteSlide {
 
   /** Bring what is shown in line with what is on the board. */
   draw() {
-    const { b, hand } = this, t = treeOf(b), gone = folded(b, t), { cards: on, line } = hand.picked(this.key), pins = new Map(hand.pins(this.key).flatMap(p => p.cards.map(c => [c, p.n] as const))), have = new Set(b.cards.map(c => c.id))
+    const { b, hand, on: page } = this, t = treeOf(b), gone = folded(b, t), { cards: on, line } = hand.picked(this.key), pins = new Map(hand.pins(this.key).flatMap(p => p.cards.map(c => [c, p.n] as const))), have = new Set(b.cards.map(c => c.id))
     for (const [id, v] of this.cards) if (!have.has(id)) { this.ro.unobserve(v.el); v.editor?.destroy(); v.el.remove(); this.cards.delete(id) }
-    this.board.classList.toggle('list', hand.list); this.hint.hidden = b.cards.length > 0
+    if (page) dress(this.el, page)
+    this.board.classList.toggle('list', this.listed); this.hint.hidden = b.cards.length > 0
     const place = new Map(t.order.map((o, i) => [o.id, { i, deep: o.deep }]))
     for (const c of b.cards) {
       let v = this.cards.get(c.id)
@@ -86,7 +98,15 @@ export class NoteSlide {
       const { el } = v, s = el.style, mark = markOf(c.mark), kids = t.kids.get(c.id)?.length ?? 0, n = pins.get(c.id)
       v.card = c
       el.hidden = gone.has(c.id)
-      s.left = `${c.x}px`; s.top = `${c.y}px`; s.width = `${c.w}px`; s.setProperty('--c', hueOf(t, c.id)); s.fontFamily = c.font ?? ''
+      const frame = !page || boxed(t, c)
+      // Words by themselves are as wide as they are, and wrap before the side of the page.
+      s.left = `${c.x}px`; s.top = `${c.y}px`; s.width = c.fit ? '' : `${c.w}px`; s.maxWidth = c.fit ? `${page ? Math.max(60, Math.min(c.w, page.w - c.x - 12)) : c.w}px` : ''; s.fontFamily = c.font ?? ''
+      // On a page, words are all in one colour until a mark or a branch gives them another.
+      s.setProperty('--c', !page ? hueOf(t, c.id) : c.hue !== undefined ? HUES[c.hue % HUES.length] : mark && !mapped(t, c.id) ? mark.c : mapped(t, c.id) ? hueOf(t, c.id) : page.dark ? CHALK : HUES[0])
+      el.classList.toggle('fit', !!c.fit); el.classList.toggle('boxed', !!page && frame); const ink = c.ink && (!page || shows(page, c.ink)) ? c.ink : ''; el.classList.toggle('inked', !!ink); s.color = ink
+      // Nothing follows how it begins, so in recall all of it is covered.
+      if (page) el.classList.toggle('brief', (c.doc?.content ?? []).filter(n => n.type !== 'paragraph' || n.content?.length).length < 2)
+      if (page && c.size) { const { type, lead } = typeOf(page, c); s.setProperty('--type', `${type.toFixed(2)}px`); s.setProperty('--lead', `${lead.toFixed(3)}px`) } else { s.removeProperty('--type'); s.removeProperty('--lead') }
       const { i, deep } = place.get(c.id) ?? { i: 0, deep: 0 }
       s.order = String(i); s.setProperty('--deep', String(deep))
       el.classList.toggle('on', on.has(c.id)); el.classList.toggle('lone', on.size === 1 && on.has(c.id)); el.classList.toggle('min', !!c.min); el.classList.toggle('done', !!c.done); el.classList.toggle('first', deep === 0)
@@ -132,7 +152,7 @@ export class NoteSlide {
   /** The lines between cards. `moved` says how far some of them are being dragged just now. */
   drawLines(moved?: { ids: Set<string>; x: number; y: number }, t = treeOf(this.b), gone = folded(this.b, t), line = this.hand.picked(this.key).line) {
     const { b } = this, shown = new Set<string>()
-    if (!this.hand.list) for (const l of b.links) {
+    if (!this.listed) for (const l of b.links) {
       const a = cardOf(b, l.a), z = cardOf(b, l.b)
       if (!a || !z || gone.has(a.id) || gone.has(z.id)) continue
       const box = (c: Card): Box => { const o = boxOf(c, this.size); return moved?.ids.has(c.id) ? { ...o, x: o.x + moved.x, y: o.y + moved.y } : o }
@@ -165,18 +185,19 @@ export class NoteSlide {
   private settleSoon() { if (!this.queued) this.queued = requestAnimationFrame(() => { this.queued = 0; this.settle() }) }
   /** Note how tall each card has turned out, and move whatever a taller one now covers. */
   settle() {
-    if (this.hand.list || this.busy || !this.el.isConnected) return
+    if (this.listed || this.busy || !this.el.isConnected) return
     let b = this.b
-    const tall = new Map<string, number>(), grew: string[] = []
+    const tall = new Map<string, { h: number; wide?: number }>(), grew: string[] = []
     for (const [id, v] of this.cards) {
-      const now = v.el.hidden ? 0 : v.el.offsetHeight, was = cardOf(b, id)?.h ?? 0
-      if (!now || Math.abs(now - was) < 1) continue
-      tall.set(id, now); if (now > was) grew.push(id)
+      const c = cardOf(b, id), now = v.el.hidden ? 0 : v.el.offsetHeight, was = c?.h ?? 0, wide = c?.fit ? v.el.offsetWidth : undefined
+      if (!now || (Math.abs(now - was) < 1 && (wide === undefined || Math.abs(wide - (c?.wide ?? 0)) < 1))) continue
+      tall.set(id, { h: now, ...(wide !== undefined && { wide }) }); if (now > was || (wide ?? 0) > (c?.wide ?? 0)) grew.push(id)
     }
     if (!tall.size) return
-    b = { ...b, cards: b.cards.map(c => (tall.has(c.id) ? { ...c, h: tall.get(c.id) } : c)) }
-    const size = (id: string): Size => ({ w: cardOf(b, id)?.w ?? CARD, h: cardOf(b, id)?.h ?? 44 })
-    for (const id of grew) b = makeWay(b, size, id)
+    b = { ...b, cards: b.cards.map(c => (tall.has(c.id) ? { ...c, ...tall.get(c.id) } : c)) }
+    // On ruled paper, what is moved down goes on to the next line.
+    const { on } = this
+    for (const id of grew) b = makeWay(b, sizeIn(b), id, on ? (k, y) => seat(on, cardOf(b, k)!, y - APART / 2, true) : undefined)
     this.hand.quiet(this.key, b)
   }
 

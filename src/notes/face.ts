@@ -6,6 +6,7 @@ import { asUrl, partsOf, worn } from '../app/wear'
 import type { Artist, Doc } from '../pages/document'
 import { files } from '../platform/kv'
 import { ACROSS, pinsOf, type Board, type Pin } from './graph'
+import { dress, settingOf, type Setting } from './onpage'
 import { NoteSlide, type Hand } from './slide'
 
 const pause = (ms: number) => new Promise<void>(r => setTimeout(r, ms))
@@ -16,7 +17,9 @@ interface Copy { html: string; w: number; h: number }
 /**
  * Lays note slides out where nobody sees them, exactly as they are on the desk,
  * for small pictures at the side, for PDFs and for files. Real words go into a
- * PDF wherever the Mac can print them; elsewhere it is a picture.
+ * PDF wherever the Mac can print them; elsewhere it is a picture. What is typed
+ * on a page of paper comes out by itself, with nothing behind it, to be laid
+ * over the paper.
  */
 export class Press implements Artist {
   private sheets: Promise<{ faces: string[]; rest: string }> | null = null
@@ -33,22 +36,24 @@ export class Press implements Artist {
     }))
   }
 
+  /** How typing sits on a page of paper. A white slide has nothing to keep to. */
+  private setting(key: string): Setting | null { const p = this.doc.page(key); return p.about || !p.paper ? null : settingOf(p.paper, p.own, p.w) }
   /** A note slide as plain HTML with its pictures inside it, at its own size in page units. */
   private copy(key: string): Promise<Copy> {
-    const { doc } = this, b = doc.boardOf(key), pins = pinsOf(doc.notesOf(doc.slideOf(key)).map(k => doc.boardOf(k))), had = this.done.get(key), mark = JSON.stringify(pins)
+    const { doc } = this, b = doc.boardOf(key), set = this.setting(key), pins = set ? [] : pinsOf(doc.notesOf(doc.slideOf(key)).map(k => doc.boardOf(k))), had = this.done.get(key), mark = JSON.stringify([pins, set, doc.page(key).h])
     if (had && had.of === b && had.pins === mark) return had.copy
     const copy = this.lay(key, pins)
     this.done.set(key, { of: b, pins: mark, copy })
     return copy
   }
   private async lay(key: string, pins: Pin[]): Promise<Copy> {
-    const { doc } = this, p = doc.page(key), u = p.own.w / ACROSS, size = { w: p.w, h: p.h }, waits: Promise<unknown>[] = []
+    const { doc } = this, p = doc.page(key), u = p.own.w / ACROSS, size = { w: p.w, h: p.h }, waits: Promise<unknown>[] = [], set = this.setting(key)
     // Set apart from the page's own styles, so that it comes out the same whichever page asks for it.
     const apart = h('div', { style: 'position:fixed;left:-30000px;top:0', 'aria-hidden': 'true' }), root = apart.attachShadow({ mode: 'open' }), css = new CSSStyleSheet(), el = h('section', { class: 'sheet noted', style: `width:${p.w}px;height:${p.h}px` })
     css.replaceSync((await this.styles()).rest); root.adoptedStyleSheets = [css]; root.append(el); document.body.append(apart)
     const host: Host = { white: true, openDoc() {}, editMath() {}, takePen() {}, borderMenu() {}, picture: src => { const url = this.picture(src); waits.push(url); return url } }
     const hand: Hand = {
-      boardOf: k => doc.boardOf(k), scaleOf: () => u, picked: () => ({ cards: new Set(), line: null }), pins: () => pins, list: false, quiet() {}, press() {},
+      boardOf: k => doc.boardOf(k), scaleOf: () => u, picked: () => ({ cards: new Set(), line: null }), pins: () => pins, setting: () => set, list: false, quiet() {}, press() {},
       editor: () => ({ extensions: blocks(host, () => '') }) as Partial<ConstructorParameters<typeof Editor>[0]>,
     }
     const s = new NoteSlide(key, el, hand)
@@ -66,7 +71,7 @@ export class Press implements Artist {
       out.querySelectorAll('input.caption').forEach((x, i) => { const v = words[i].value.trim(); if (v) { const c = h('figcaption'); c.textContent = v; x.replaceWith(c) } else x.remove() })
       out.querySelectorAll('[contenteditable], [tabindex]').forEach(x => { x.removeAttribute('contenteditable'); x.removeAttribute('tabindex') })
       out.querySelectorAll('.card[hidden]').forEach(x => x.remove()); out.querySelectorAll('[data-type=details]').forEach(x => x.classList.add('is-open')); out.querySelectorAll('[data-type=detailsContent]').forEach(x => x.removeAttribute('hidden'))
-      out.style.cssText = `width:${size.w}px;height:${size.h}px`
+      out.style.cssText = `width:${size.w}px;height:${size.h}px`; if (set) dress(out, set)
       return { html: new XMLSerializer().serializeToString(out), ...size }
     } finally { s.destroy(); apart.remove() }
   }
@@ -98,7 +103,7 @@ export class Press implements Artist {
     const { doc } = this, p = doc.page(key), apart = h('div', { style: 'position:fixed;left:-30000px;top:0', 'aria-hidden': 'true' }), root = apart.attachShadow({ mode: 'open' }), css = new CSSStyleSheet(), el = h('section', { class: 'sheet noted', style: `width:${p.w}px;height:${p.h}px` })
     css.replaceSync((await this.styles()).rest); root.adoptedStyleSheets = [css]; root.append(el); document.body.append(apart)
     const host: Host = { white: true, openDoc() {}, editMath() {}, takePen() {}, borderMenu() {}, picture: this.picture }
-    const s: NoteSlide = new NoteSlide(key, el, { boardOf: () => now, scaleOf: () => 1, picked: () => ({ cards: new Set(), line: null }), pins: () => [], list: false, quiet: (_k, x) => { now = x }, press() {}, editor: () => ({ extensions: blocks(host, () => '') }) as Partial<ConstructorParameters<typeof Editor>[0]> })
+    const s: NoteSlide = new NoteSlide(key, el, { boardOf: () => now, scaleOf: () => 1, picked: () => ({ cards: new Set(), line: null }), pins: () => [], setting: () => null, list: false, quiet: (_k, x) => { now = x }, press() {}, editor: () => ({ extensions: blocks(host, () => '') }) as Partial<ConstructorParameters<typeof Editor>[0]> })
     s.fit({ w: ACROSS, h: ACROSS }, { x: 0, y: 0 }, 1)
     try {
       await document.fonts.ready; for (let i = 0; i < 160 && el.querySelector('.coming'); i++) await pause(50)
@@ -110,12 +115,12 @@ export class Press implements Artist {
 
   /* ---------- as real words ---------- */
 
-  /** Print note slides as they are, one to a page. Null where nothing here can print. */
+  /** Print note slides as they are, one to a page, or what is typed on pages of paper with nothing behind it. Null where nothing here can print. */
   async print(keys: string[], scale = 1): Promise<Uint8Array | null> {
     if (!native.canPrint) return null
-    const list = await Promise.all(keys.map(k => this.copy(k))), k = scale * (96 / 72)
+    const list = await Promise.all(keys.map(k => this.copy(k))), k = scale * (96 / 72), clear = !!this.setting(keys[0])
     const page = `<!doctype html><html lang="en" class="plainly"><meta charset="utf-8"><base href="${new URL('.', location.href).href}"><link rel="stylesheet" href="faces.css"><link rel="stylesheet" href="sheet.css"><style>${list.map((c, i) => `@page n${i}{size:${(c.w * scale).toFixed(2)}pt ${(c.h * scale).toFixed(2)}pt;margin:0}`).join('')}
-      html,body{background:#fff!important;margin:0;padding:0;min-height:0} .leafed{break-after:page;break-inside:avoid;overflow:hidden;position:relative} .leafed:last-child{break-after:auto} .leafed>.sheet{box-shadow:none!important;display:block!important;zoom:${k}} .card{box-shadow:none!important;outline:1px solid color-mix(in srgb,var(--c) 30%,#fff)}</style>
+      html,body{background:${clear ? 'none' : '#fff'}!important;margin:0;padding:0;min-height:0} .leafed{break-after:page;break-inside:avoid;overflow:hidden;position:relative} .leafed:last-child{break-after:auto} .leafed>.sheet{box-shadow:none!important;display:block!important;zoom:${k}} .card{box-shadow:none!important;outline:1px solid color-mix(in srgb,var(--c) 30%,#fff)} .typed .card:not(.boxed){outline:0}</style>
       <body>${list.map((c, i) => `<div class="leafed" style="page:n${i};width:${(c.w * k).toFixed(2)}px;height:${(c.h * k - 0.5).toFixed(2)}px">${c.html}</div>`).join('')}</body></html>`
     // The bytes belong to the window around this one, and pdf-lib only takes its own.
     return new Uint8Array(await native.printPdf(page))

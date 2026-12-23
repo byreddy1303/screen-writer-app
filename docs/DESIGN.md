@@ -97,6 +97,15 @@ What is on it is a **board** (`src/notes/graph.ts`): cards with a place and a wi
 - **An editor only where it is needed.** Cards are drawn by the editor that would edit them, but only the one being written in can be typed in. It costs a few milliseconds a card, and only the slide in sight has any.
 - **The same look everywhere.** Thumbnails, PDFs, the wall of notes and the maker's preview all come from one place (`src/notes/face.ts`), which lays the slide out off-screen in a shadow root. In the Mac app a PDF gets the page as printed by Chromium, so words stay words. The extension can't print, so it uses the picture.
 
+**Typing on a page of paper** (`src/notes/onpage.ts`) is the same board under the page's own key, so notebooks got everything notes have at once. `Meta.typed` lists the pages that have one. A few things differ, and all of them hang on `Desk.setting(key)`, which is null for a white slide:
+
+- **The page stays a page.** It can't grow sideways, so cards are kept inside it (`within`) and new ones go under everything that is there, handwriting too (`placeOn`). It grows downwards in steps of 96, which fits every ruling, and its paper goes on as it began.
+- **It lies between the paper and the ink.** On screen that is a layer of its own (`.typed`) over the page's canvas. In a PDF it is printed with nothing behind it and laid over the paper.
+- **Words sit on the lines.** The height of a line is the distance between two rules, and `seat` moves a card so that the letters of its first line stand on one, whatever its typeface and size.
+- **No frame until there is a reason.** Plain words are only as wide as they are (`Card.fit`), so there is room to press beside them. A mark, a branch or a box makes a card of them (`boxed`).
+
+The text tool of the pens asks `Env.type` first, so the same key opens this kind of typing wherever there is a board, and a plain box in the ink everywhere else.
+
 **Pasting** (`src/notes/paste.ts`) reads the HTML a chat site puts on the clipboard. Formulas are taken from the TeX that KaTeX and MathJax leave inside them, code keeps its language, buttons and line numbers go, and code that is really a diagram is drawn. When only plain text was copied it is read as Markdown.
 
 **When a slide comes back** (`src/notes/due.ts`): missed, the next day; shaky, in two; known, after 3, 7, 16, 35, 75 and 150 days, moving one step along each time it is known again. A slip starts it over.

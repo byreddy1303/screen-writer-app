@@ -55,7 +55,7 @@ function render() {
     }
     a.href = link(m); a.textContent = m.title; a.title = m.title; small.textContent = place(m)
     const n = document.createElement('span'), d = document.createElement('span'), del = document.createElement('button')
-    n.textContent = m.count ? count(m.count, 'mark') : 'Blank'
+    n.textContent = m.count ? count(m.count, 'mark') : m.typed || m.notes ? 'Typed' : 'Blank'
     d.textContent = when(m.updated)
     del.textContent = 'Delete'; del.setAttribute('aria-label', `Delete ${m.title}`)
     del.onclick = () => void drop([m])

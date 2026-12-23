@@ -5,8 +5,8 @@ import { said, seenKey, type Seen } from '../platform/seen'
 /** Words on every page of everything, read once and kept in memory while the app is open. */
 const read = new Map<string, { at: number; pages: Said[] }>()
 /** What one page says, or the notes about it. */
-interface Said { page: string; text: string; notes?: true }
-export interface Found { meta: Meta; /** The page's key, which for a page the PDF came with is its number. */ page: string; notes?: true; before: string; hit: string; after: string; more: number }
+interface Said { page: string; text: string; notes?: boolean }
+export interface Found { meta: Meta; /** The page's key, which for a page the PDF came with is its number. */ page: string; notes?: boolean; before: string; hit: string; after: string; more: number }
 
 /** Work out what a PDF says, page by page, the first time it is needed. */
 export async function index(meta: Meta) {
@@ -25,7 +25,7 @@ async function wordsOf(metas: Meta[]) {
   for (const m of need) {
     const seen = { ...eyes[seenKey(m.id)] }
     const printed = (got[wordsKey(m.id)] ?? []).map((text, i): Said => { const page = String(i + 1), l = seen[page]; delete seen[page]; return { page, text: l?.length && said(l).length > text.length ? said(l).replace(/\n/g, ' ') : text } })
-    read.set(m.id, { at: m.updated, pages: [...Object.entries(own[`${wordsKey(m.id)}|notes`] ?? {}).map(([page, text]): Said => ({ page, text, notes: true })), ...printed, ...Object.entries(seen).map(([page, l]): Said => ({ page, text: said(l).replace(/\n/g, ' ') }))] })
+    read.set(m.id, { at: m.updated, pages: [...Object.entries(own[`${wordsKey(m.id)}|notes`] ?? {}).map(([page, text]): Said => ({ page, text, notes: !m.typed?.includes(page) || !!m.notes?.[page] || undefined })), ...printed, ...Object.entries(seen).map(([page, l]): Said => ({ page, text: said(l).replace(/\n/g, ' ') }))] })
   }
   return read
 }

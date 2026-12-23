@@ -26,7 +26,7 @@ const WHERE: [Where, string, string][] = [['after', 'After each slide', 'M3 4h7v
 export function maker(m: Making) {
   const { doc, meta } = m, word = m.slides ? 'slide' : 'page', all = doc.slides()
   if (document.getElementById('maker')) return
-  const inked = new Set(m.items().map(keyOf)), noted = (s: string) => doc.notesOf(s).some(k => doc.boardOf(k).cards.length || inked.has(k)), marked = (s: string, k: MarkKind) => doc.notesOf(s).some(n => doc.boardOf(n).cards.some(c => c.mark === k && !(k === 'doubt' && c.done)))
+  const inked = new Set(m.items().map(keyOf)), noted = (s: string) => doc.notesOf(s).some(k => doc.boardOf(k).cards.length || inked.has(k)), marked = (s: string, k: MarkKind) => doc.boardsOf(s).some(n => doc.boardOf(n).cards.some(c => c.mark === k && !(k === 'doubt' && c.done)))
   const first = m.picked().filter(k => !isNotes(k)), on = new Set(first.length > 1 ? first : all)
   let wish: Wish = { ...USUAL }, shut = false, name = meta.title, mine: Doc | null = null, leaves: Leaf[] = [], turn = 0, last = ''
 
@@ -44,7 +44,7 @@ export function maker(m: Making) {
   list.append(...cells.values())
   const see = new IntersectionObserver(es => { for (const e of es) if (e.isIntersecting) { see.unobserve(e.target); const k = (e.target as HTMLElement).dataset.k!, c = e.target.querySelector('canvas')!; void doc.picture(m.items(), k, c.width / doc.page(k).w, true).then(x => c.getContext('2d')!.drawImage(x, 0, 0)) } }, { root: list, rootMargin: '300px' })
   for (const b of cells.values()) see.observe(b)
-  const rules: [string, (k: string) => boolean][] = [['All', () => true], ['With notes', noted], ['Written on', k => inked.has(k) || noted(k)], ['Starred', k => !!meta.stars?.includes(k)], ['Didn’t stick', k => /missed|shaky/.test(meta.knows?.[k]?.how ?? '')], ['With a doubt', k => marked(k, 'doubt')], ['With a formula', k => marked(k, 'formula')], ['With a PYQ', k => marked(k, 'pyq')]]
+  const rules: [string, (k: string) => boolean][] = [['All', () => true], ['With notes', noted], ['Written on', k => inked.has(k) || doc.typedOn(k) || noted(k)], ['Starred', k => !!meta.stars?.includes(k)], ['Didn’t stick', k => /missed|shaky/.test(meta.knows?.[k]?.how ?? '')], ['With a doubt', k => marked(k, 'doubt')], ['With a formula', k => marked(k, 'formula')], ['With a PYQ', k => marked(k, 'pyq')]]
   const chips = h('div', { class: 'chips' }, ...rules.filter(([, f]) => all.some(f)).map(([label, f]) => h('button', { type: 'button', class: 'chip', onclick: (e: MouseEvent) => { if (!(e.metaKey || e.ctrlKey || e.shiftKey)) on.clear(); for (const k of all) if (f(k)) on.add(k); picked() }, title: 'Hold ⇧ to add to what is chosen' }, label)), h('button', { type: 'button', class: 'chip', onclick: () => { on.clear(); picked() } }, 'None'))
   box.addEventListener('change', () => { const r = range(box.value, all.length); if (r) { on.clear(); for (const n of r) on.add(all[n - 1]); picked() } else box.classList.add('wrong') }); box.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter') box.blur() })
   const picked = () => { for (const [k, b] of cells) b.setAttribute('aria-pressed', String(on.has(k))); box.classList.remove('wrong'); box.value = brief(all.map((k, i) => (on.has(k) ? i + 1 : 0)).filter(Boolean)); again() }
@@ -86,6 +86,8 @@ export function maker(m: Making) {
     if (!mine) return []
     const want = all.filter(k => on.has(k)), keys = wish.where === 'none' ? [] : want.flatMap(s => doc.notesOf(s)), ink = new Set(items().map(keyOf))
     for (const k of keys) mine.boards.set(k, await boardFor(k))
+    // What is typed on the pages themselves is part of them, as it is now rather than when it was last saved.
+    for (const k of want) if (mine.typable(k)) mine.boards.set(k, doc.boardOf(k))
     const parts = want.map(slide => { const p = mine!.page(slide); return { slide, w: p.w, h: p.h, notes: wish.where === 'none' ? [] : doc.notesOf(slide).filter(k => mine!.boardOf(k).cards.length || ink.has(k)).map(key => { const n = mine!.page(key); return { key, w: n.w, h: n.h } }) } })
     return plan(parts, wish)
   }
@@ -139,7 +141,7 @@ export function maker(m: Making) {
   const frontSize = () => (wish.paper === 'a4' || !leaves.length ? { w: 595, h: 842 } : { w: Math.round(leaves[0].w), h: Math.round(leaves[0].h) })
   function frontHtml() {
     const { w, h: tall } = frontSize(), c = coverOf(meta), t = clothTile(c.cloth), way = WAYS[c.way % WAYS.length].c, k = w / 842, esc = (s: string) => s.replace(/[&<>"]/g, x => `&#${x.charCodeAt(0)};`)
-    const lines = all.filter(s => leaves.some(l => l.slides.includes(s))).map(s => { const at = leaves.findIndex(l => l.slides.includes(s)) + 2, said = doc.notesOf(s).flatMap(n => treeOf(doc.boardOf(n)).order.filter(o => !o.deep).map(o => titleOf(doc.boardOf(n).cards.find(x => x.id === o.id)!))).filter(x => !/^(Picture|Note|Diagram|Table)$/.test(x)).slice(0, 2).join('. '); return { n: doc.numberOf(s), said, at } }), fits = Math.floor((tall - 250 * k) / (21 * k)), cols = w > tall ? 3 : 2, shownLines = lines.slice(0, fits * cols)
+    const lines = all.filter(s => leaves.some(l => l.slides.includes(s))).map(s => { const at = leaves.findIndex(l => l.slides.includes(s)) + 2, said = doc.boardsOf(s).flatMap(n => treeOf(doc.boardOf(n)).order.filter(o => !o.deep).map(o => titleOf(doc.boardOf(n).cards.find(x => x.id === o.id)!))).filter(x => !/^(Picture|Note|Diagram|Table)$/.test(x)).slice(0, 2).join('. '); return { n: doc.numberOf(s), said, at } }), fits = Math.floor((tall - 250 * k) / (21 * k)), cols = w > tall ? 3 : 2, shownLines = lines.slice(0, fits * cols)
     return `<div class="frontis" style="width:${w}px;height:${tall}px;zoom:1;--k:${k}"><svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${54 * k}"><defs><pattern id="fc" width="${t.w}" height="${t.h}" patternUnits="userSpaceOnUse" patternTransform="scale(${0.62 * k})">${tileSvg(t, way)}</pattern></defs><rect width="100%" height="100%" fill="${way[0]}"/><rect width="100%" height="100%" fill="url(#fc)"/></svg><h1>${esc(name)}</h1><p>${on.size} ${word}${on.size === 1 ? '' : 's'}${wish.where === 'none' ? '' : ` with notes`}, ${new Date().toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' })}</p><div class="toc" style="columns:${cols}">${shownLines.map(l => `<div><b>${word === 'slide' ? 'Slide' : 'Page'} ${l.n}</b><span>${esc(l.said)}</span><i>${l.at}</i></div>`).join('')}</div></div>`
   }
 

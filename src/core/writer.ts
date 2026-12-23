@@ -66,6 +66,10 @@ export interface Env {
   suits?(): boolean
   /** For a typed note: its paper is dark now, so ink meant for white paper is shown pale. */
   night?(): boolean
+  /** This place has typing of its own, with more to it than a plain box among the ink. True if it has taken it over. `wide` is how far the pen was dragged. */
+  type?(at: Pt, wide: number): boolean
+  /** Something typed lies at this point, which isn't ink and can't be picked with it. True if it has been taken up. */
+  grab?(at: Pt): boolean
 }
 
 interface Live { layer: Layer; pen: PenKind; style: PenStyle; pts: number[]; /** When each point arrived. */ at: number[]; ahead: Sample[]; ruled: boolean; pointer: string; flat: boolean; held: number; /** Whether it lies on something dark, and when that was last looked at. Only highlighter needs to know, and at night all ink in a note. */ glow: boolean; judged: number; hub?: Pt; snapped?: Stroke; fade: boolean;
@@ -983,7 +987,7 @@ export class Writer {
     else if (g.kind === 'move' || g.kind === 'scale') { this.resettle(g.start); this.doc.end(); this.rejudge(g.start.map(i => this.doc.get(i.id)).filter(i => !!i)) }
     else if (g.kind === 'fit') { this.doc.end(); const i = this.doc.get(g.item.id); if (i) this.rejudge([i]) }
     else if (g.kind === 'erase') this.doc.end()
-    else if (g.kind === 'lasso') this.closeLasso(g)
+    else if (g.kind === 'lasso') { this.closeLasso(g); if (!this.selection.size && g.loop.every(p => dist(p.x, p.y, g.loop[0].x, g.loop[0].y) < 5)) this.env.grab?.({ x: e.clientX, y: e.clientY }) }
     else if (g.kind === 'press') { const made = this.pressed(g); this.doc.change([], [this.home(g.layer, made)]) }
     else if (g.kind === 'write') this.write(g.tool, g.layer, g.a, g.at, Math.abs(g.b.x - g.a.x))
     else if (g.kind === 'shape' || g.kind === 'cover') {
@@ -1414,6 +1418,7 @@ export class Writer {
   private write(kind: 'text' | 'note', layer: Layer, p: Pt, at: Pt, wide: number) {
     const it = this.hit(at.x, at.y, 2)
     if (it && it.type === kind) { if (it.type !== 'text' || !this.tick(it, at)) this.edit(it) }
+    else if (kind === 'text' && this.env.type?.(at, wide > 60 ? wide : 0)) return
     else {
       const base = { id: '', z: 0, layer: layer.key }
       this.edit(kind === 'text'

@@ -52,6 +52,8 @@ export interface Meta {
   sources?: Record<string, string[]>
   /** The white note slides belonging to each page, by the page's key. */
   notes?: Record<string, string[]>
+  /** Pages with something typed on them, in among the handwriting. */
+  typed?: string[]
   /** Whether the notes were open beside the pages. */
   beside?: boolean
   /** Pages shown only as a strip with their name. */
@@ -130,13 +132,15 @@ export async function backup(ids?: string[]): Promise<Backup> {
   const inks = await kv.getMany<SavedInk>(metas.map(m => inkKey(m.id)))
   const pages: Backup['pages'] = []
   for (const meta of metas) {
-    const boards = meta.notes ? await kv.getMany<unknown>(await kv.keys(`board:${meta.id}|`)) : {}
+    const boards = meta.notes || meta.typed ? await kv.getMany<unknown>(await kv.keys(`board:${meta.id}|`)) : {}
     pages.push({ meta, items: inks[inkKey(meta.id)]?.items ?? [], ...(Object.keys(boards).length && { boards }) })
   }
   return { app: 'screen-writer', v: 1, pages }
 }
 
 /** Bring a backup in beside what is already here. Returns how many pages it held. */
+/** The pages that are typed on in two copies of a document together. */
+export const joinTyped = (a: Meta['typed'], b: Meta['typed']): Meta['typed'] => (a && b ? [...new Set([...a, ...b])] : a ?? b)
 /** The note slides of two copies of a document together. */
 export function joinNotes(a: Meta['notes'], b: Meta['notes']): Meta['notes'] {
   if (!a || !b) return a ?? b
@@ -154,8 +158,8 @@ export async function restore(text: string): Promise<number> {
     const here = new Set(await kv.keys(`board:${meta.id}|`)), fresh = Object.entries(boards ?? {}).filter(([k, v]) => k.startsWith(`board:${meta.id}|`) && !here.has(k) && v && typeof v === 'object')
     if (fresh.length) await kv.set(Object.fromEntries(fresh))
     const have = (await loadInk(meta.id))?.items ?? [], ids = new Set(have.map(i => i.id))
-    const notes = joinNotes((await getMeta(meta.id))?.notes, meta.notes)
-    await saveInk({ ...meta, ...(notes && { notes }) }, [...have, ...items.filter(i => i?.id && !ids.has(i.id))])
+    const mine = await getMeta(meta.id), notes = joinNotes(mine?.notes, meta.notes), typed = joinTyped(mine?.typed, meta.typed)
+    await saveInk({ ...meta, ...(notes && { notes }), ...(typed && { typed }) }, [...have, ...items.filter(i => i?.id && !ids.has(i.id))])
   }
   return b.pages.length
 }

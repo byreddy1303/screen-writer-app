@@ -40,6 +40,15 @@ export interface Card {
   done?: boolean
   /** Where it was, and how tall, before the whole graph was shrunk and packed together. */
   was?: { x: number; y: number; h?: number }
+  /** Typed straight on a page: only as wide as what is written in it, up to `w`. */
+  fit?: boolean
+  /** How wide that came to when last seen. */
+  wide?: number
+  /** On a page, where plain words have no frame: a box round it. */
+  box?: boolean
+  /** The colour of its writing, and how large it is beside the usual size, where it was typed with the text tool. */
+  ink?: string
+  size?: number
   at: number
 }
 export type Look = 'line' | 'arrow' | 'both' | 'dash'
@@ -230,7 +239,10 @@ export function around(boxes: Box[]): Box {
   const x = Math.min(...boxes.map(b => b.x)), y = Math.min(...boxes.map(b => b.y))
   return { x, y, w: Math.max(...boxes.map(b => b.x + b.w)) - x, h: Math.max(...boxes.map(b => b.y + b.h)) - y }
 }
-export const sizeIn = (b: Board) => (id: string): Size => { const c = cardOf(b, id); return { w: c?.w ?? CARD, h: c?.h ?? 44 } }
+export const wideOf = (c: Card | undefined) => (c?.fit ? Math.min(c.wide ?? CARD, c.w) : c?.w ?? CARD)
+export const sizeIn = (b: Board) => (id: string): Size => { const c = cardOf(b, id); return { w: wideOf(c), h: c?.h ?? 44 } }
+/** How far down the lowest card reaches. */
+export function footOf(b: Board): number { const gone = folded(b), size = sizeIn(b); return b.cards.reduce((m, c) => (gone.has(c.id) ? m : Math.max(m, c.y + size(c.id).h)), 0) }
 /** How big the white slide has to be to hold everything, growing a little at a time in any direction and never smaller than it began. */
 export function sheetFor(b: Board, size: (id: string) => Size, base: Size): Box {
   const own = b.more ?? {}, gone = folded(b), a = b.cards.length ? around(b.cards.filter(c => !gone.has(c.id)).map(c => boxOf(c, size))) : { x: EDGE, y: EDGE, w: 0, h: 0 }
@@ -327,14 +339,30 @@ export function placeFor(b: Board, size: (id: string) => Size, base: Size, from:
   return { x: EDGE, y: Math.round(Math.max(EDGE, ...boxes.map(o => o.y + o.h + APART))) }
 }
 
-/** A card grew: whatever it now covers moves down out of its way, and so on from there. */
-export function makeWay(b: Board, size: (id: string) => Size, id: string): Board {
+/**
+ * The same on a page of paper, which can't grow sideways: beside what it hangs
+ * from if there is room there, or else under it; and what hangs from nothing
+ * goes under all that is on the page. `foot` is how far down that reaches.
+ */
+export function placeOn(b: Board, size: (id: string) => Size, page: { w: number; left: number }, from: string, s: Size, foot: number): { x: number; y: number } {
+  const t = treeOf(b), gone = folded(b, t), boxes = b.cards.filter(c => !gone.has(c.id)).map(c => ({ id: c.id, ...boxOf(c, size) })), free = (x: number, y: number) => !boxes.some(o => meets({ x, y, ...s }, o, APART - 2)), at = boxes.find(o => o.id === from)
+  if (at) {
+    const kin = (t.kids.get(from) ?? []).map(k => boxes.find(o => o.id === k)).filter(o => !!o), right = at.x + at.w + OUT, under = (l: Box[], least: number) => Math.max(least, ...l.map(o => o.y + o.h + APART))
+    if (right + s.w <= page.w - EDGE) for (let y = under(kin.filter(o => o.x > at.x + at.w), Math.max(EDGE, at.y + at.h / 2 - s.h / 2)), i = 0; i < 40; i++, y += 20) if (free(right, y)) return { x: Math.round(right), y: Math.round(y) }
+    const x = Math.max(4, Math.min(at.x + 48, page.w - EDGE - s.w))
+    for (let y = under(kin, at.y + at.h + APART); ; y += 10) if (free(x, y)) return { x: Math.round(x), y: Math.round(y) }
+  }
+  return { x: Math.round(page.left), y: Math.round(Math.max(0, foot, ...boxes.map(o => o.y + o.h)) + (foot || boxes.length ? 10 : 0)) }
+}
+
+/** A card grew: whatever it now covers moves down out of its way, and so on from there. `land` says where one may come to rest. */
+export function makeWay(b: Board, size: (id: string) => Size, id: string, land: (id: string, y: number) => number = (_, y) => y): Board {
   const gone = folded(b), at = new Map(b.cards.filter(c => !gone.has(c.id)).map(c => [c.id, boxOf(c, size)])), me = at.get(id), queue = [id]
   if (!me) return b
   let moved = false
   for (let i = 0; queue.length && i < 400; i++) {
     const from = queue.shift()!, a = at.get(from)!
-    for (const [k, o] of at) if (k !== from && k !== id && meets(a, o, 4) && o.y + o.h / 2 > a.y + Math.min(a.h / 2, 40)) { o.y = a.y + a.h + APART; moved = true; queue.push(k) }
+    for (const [k, o] of at) if (k !== from && k !== id && meets(a, o, 4) && o.y + o.h / 2 > a.y + Math.min(a.h / 2, 40)) { o.y = land(k, a.y + a.h + APART); moved = true; queue.push(k) }
   }
   return moved ? { ...b, cards: b.cards.map(c => { const o = at.get(c.id); return o && o.y !== c.y ? { ...c, y: Math.round(o.y) } : c }) } : b
 }

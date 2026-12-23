@@ -53,6 +53,18 @@ If your slides are pictures, the Mac reads the words in them by itself, so they 
 
 ![Everything due and everything marked, across every PDF](docs/revise.png)
 
+### Typing on the pages of a notebook
+
+![A notebook page with handwriting, a table, a formula and notes joined by lines](docs/typing.png)
+
+Everything a white slide holds can be typed straight on a page of paper, in among your handwriting: headings, lists, tables, formulas, code, diagrams, pictures, links and checklists. It works in notebooks and on paper added to a PDF.
+
+- With a pen out, press **T** and click where you want to type. Click anywhere else and the pen is back. With the pen down, double-click, or press **N** to go on under what is there. **/** inserts anything.
+- Paste an answer from ChatGPT and it goes under what is already on the page. The page gets longer to hold it.
+- On ruled, squared and dotted paper the words sit on the lines. They have no box round them unless you mark them, join them to others or ask for one.
+- Drag typing anywhere, or on to another page. Handwriting lying on it goes along.
+- It takes the same marks, branches, arranging, Recall and Revise as the notes beside a slide, and is found by search. In a PDF made on the Mac it stays real text.
+
 ### PDFs and notebooks
 
 - Add a page after any page: ruled, squared, dotted, Cornell, graph, isometric, muggu and more, a picture, a copy, or pages chosen from another PDF.
@@ -147,7 +159,7 @@ In an online test use the one in Chrome. A test can notice when you click on ano
 |---|---|---|---|
 | ⌘N, ⇧⌘N | New note, new notebook | P, H, E | Last pen, highlighter, eraser |
 | ⌘O | Open a PDF | A, G, U | Free-form highlighter, shapes, wavy underline |
-| | | T, N | Text, sticky note |
+| | | T, N | Text, with tables, formulas and more on paper; sticky note |
 | ⌘J | Today's journal | S | Select, move, resize |
 | ⌘1 to ⌘6 | Library, Revise, Calendar, Journal, Tijori, Culture | C | Cover, tap to reveal |
 | ⌘F | Search | L, F, O | Laser, fading ink, spotlight |
@@ -158,9 +170,9 @@ In an online test use the one in Chrome. A test can notice when you click on ano
 | ⌃⌥W | Write over any app | Esc | Put the pen down |
 | ⌥R, ⌃⌥R | Rough sheet, here or over any app | R | Rough sheet |
 
-| Notes beside a slide, with the pen down | |
+| Notes, and typing on a page, with the pen down | |
 |---|---|
-| B, N, S | Show the notes, new note, cut a part out of the slide |
+| B, N, S | Show the notes, new note or typing on the page, cut a part out of the slide |
 | ⇥, ⇧↵, ↵ | Add a branch, add the next one, write in it |
 | Arrows, ⌥ with arrows | Go to the note on that side, move it |
 | Space, M, F | Open it large, shrink it, fold what hangs from it |

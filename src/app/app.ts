@@ -135,6 +135,8 @@ async function foldSide(to = !slim) {
   if (!lively() || document.hidden) return set()
   root.classList.add('folding')
   const t = document.startViewTransition(set)
+  // Folded again before it is done, the first is cut short, which is nothing to complain of.
+  t.ready.catch(() => {})
   await t.finished.catch(() => {}).finally(() => root.classList.remove('folding'))
 }
 /** What an icon is for, beside the strip. */
@@ -210,7 +212,7 @@ const shelfMenu = (s: string): Choice[] => [
 async function newMenu(at: HTMLElement | { x: number; y: number }) {
   const { TEMPLATES } = await import('./templates')
   menu(at, [
-    { label: 'Note', hint: 'Type, write by hand, add pictures', icon: 'notes', key: '⌘N', run: () => void addNote() }, { label: 'Notebook', hint: 'Pages for your pen', icon: 'library', key: '⇧⌘N', run: () => bookDialog() },
+    { label: 'Note', hint: 'Type, write by hand, add pictures', icon: 'notes', key: '⌘N', run: () => void addNote() }, { label: 'Notebook', hint: 'Pages to write and type on', icon: 'library', key: '⇧⌘N', run: () => bookDialog() },
     { label: 'Open a PDF', hint: 'Write on it, add your own pages', icon: 'import', key: '⌘O', run: () => void choosePdf() }, { label: 'Today’s journal', icon: 'journal', key: '⌘J', run: () => openTab(pageFor(dayId(dayOf()))) }, { label: 'Private note', hint: 'Locked in Tijori', icon: 'lock', run: () => void addSafe() },
     '-', { title: 'Start a note from' }, ...TEMPLATES.map((t): Choice => ({ label: t.name, hint: t.hint, run: () => void addNote(t.id, t.name) })),
   ])
@@ -366,7 +368,7 @@ async function library(keep: boolean) {
   // Read new PDFs while nothing else is going on, so search is ready before it is wanted.
   for (const m of all) { if (m.kind === 'pdf') await index(m).catch(() => {}); if (place.at !== 'library') break }
 }
-const hit = (f: Found) => h('button', { type: 'button', class: 'hit', onclick: () => openTab(pageFor(f.meta.id, f.meta.kind === 'pdf' || f.notes ? f.page : undefined)) }, h('strong', {}, nameOf(f.meta), f.meta.kind === 'pdf' || f.notes ? h('span', {}, `${f.notes ? 'your notes on ' : ''}${/^\d/.test(f.page) ? `page ${f.page}` : 'an added page'}${f.more ? `, and ${f.more} more` : ''}`) : null), h('small', {}, f.before, h('mark', {}, f.hit), f.after))
+const hit = (f: Found) => h('button', { type: 'button', class: 'hit', onclick: () => openTab(pageFor(f.meta.id, f.meta.kind === 'pdf' || f.meta.typed || f.notes ? f.page : undefined)) }, h('strong', {}, nameOf(f.meta), f.meta.kind === 'pdf' || f.meta.typed || f.notes ? h('span', {}, `${f.notes ? 'your notes on ' : ''}${/^\d/.test(f.page) ? `page ${f.page}` : 'an added page'}${f.more ? `, and ${f.more} more` : ''}`) : null), h('small', {}, f.before, h('mark', {}, f.hit), f.after))
 
 function welcome() {
   const big = (icon: Icon, label: string, text: string, run: () => void) => h('button', { type: 'button', class: 'start', onclick: run, html: I[icon] }, h('span', {}, h('b', {}, label), text))
