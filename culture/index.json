@@ -1,6 +1,6 @@
 {
  "format": 1,
- "rev": 29966922,
+ "rev": 29966926,
  "stories": {
   "amaravati": {
    "h": "66e3fc3e16b9",
@@ -49,6 +49,22 @@
    "r": 14,
    "f": 3,
    "k": 16
+  },
+  "lepakshi": {
+   "h": "89e3726bb0b3",
+   "c": {
+    "file": "Lepakshi Kalyana Mantapa 9115.jpg",
+    "w": 5568,
+    "h": 3712,
+    "x": 50,
+    "y": 45,
+    "say": "The wedding hall. The brackets are ready, and the beams never came."
+   },
+   "hook": "The paint on the ceiling is five hundred years old. So is the gossip about who paid for it.",
+   "n": 23,
+   "r": 11,
+   "f": 0,
+   "k": 0
   },
   "perini": {
    "h": "bafd30c8d82d",

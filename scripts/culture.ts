@@ -3,9 +3,11 @@ import { createHash } from 'node:crypto'
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { clipsOf, faults, minutes, parse, scenesOf } from '../src/guide/story'
 
+/** The experiments that exist, read from the list itself, because their code needs a page to run in. */
+const TRY = new Set([...readFileSync('src/guide/try/all.ts', 'utf8').split('= {')[1].matchAll(/([a-z]+)(?=\s*(?:,|:|\n\}))/g)].map(m => m[1]))
 const DIR = 'culture/stories/', hash = (s: string) => createHash('sha1').update(s).digest('hex').slice(0, 12), wrong: string[] = []
 const stories = Object.fromEntries(readdirSync(DIR).filter(f => f.endsWith('.md')).sort().map(f => {
-  const id = f.slice(0, -3), text = readFileSync(DIR + f, 'utf8'), s = parse(id, text), c = s.pics[s.cover], t = minutes(s); wrong.push(...faults(s))
+  const id = f.slice(0, -3), text = readFileSync(DIR + f, 'utf8'), s = parse(id, text), c = s.pics[s.cover], t = minutes(s); wrong.push(...faults(s), ...[...text.matchAll(/^!try\s+(\S+)/gm)].filter(m => !TRY.has(m[1])).map(m => `${id}: there is no experiment called “${m[1]}”`))
   return [id, { h: hash(text), ...(c && { c: { file: c.file, w: c.w, h: c.h, x: c.x, y: c.y, say: c.say } }), ...(s.hook && { hook: s.hook }), n: scenesOf(s).length, r: t.read, f: clipsOf(s).length, k: t.watch }]
 }))
 if (wrong.length) { console.error(wrong.join('\n')); if (!process.argv.includes('--anyway')) process.exit(1) }

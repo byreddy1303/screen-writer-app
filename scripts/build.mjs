@@ -57,6 +57,7 @@ async function statics() {
   await cp('src/pages/home.html', 'dist/chrome/home.html')
   await cp('src/ext/offscreen.html', 'dist/chrome/offscreen.html')
   for (const out of ['dist/chrome/fonts', 'dist/mac/app/fonts']) { await mkdir(out, { recursive: true }); for (const [name, file] of Object.entries(FONTS)) await cp(`node_modules/${file}.woff2`, `${out}/${name}.woff2`); await faces(out.slice(0, -6)) }
+  await cp('node_modules/@fontsource/noto-sans-brahmi/files/noto-sans-brahmi-brahmi-400-normal.woff2', 'dist/mac/app/fonts/brahmi.woff2')
   for (const out of ['dist/chrome/fonts', 'dist/mac/app/fonts']) await cp('node_modules/katex/dist/fonts', out, { recursive: true, filter: f => !/\.(ttf|woff)$/.test(f) })
   // The stories in Culture. The app looks for newer ones on GitHub, so these are only the ones it was built with.
   await cp('culture', 'dist/mac/app/culture', { recursive: true })

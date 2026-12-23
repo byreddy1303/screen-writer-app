@@ -30,7 +30,7 @@ They chose a low hill of bare granite, round like the back of a tortoise and cal
 
 @2 1540 | The day it stopped
 ![hall]
-Beside the temple they began a hall for the wedding of Siva and Parvati. Every pillar was to be a guest: gods, sages, the lords of the eight directions. The pillars are finished. The roof was never laid.
+Beside the temple they began a {kalyana}, a hall for the wedding of Siva and Parvati. Every pillar was to be a guest: gods, sages, the lords of the eight directions. The pillars are finished. The roof was never laid.
 
 ~told Virupanna was in charge of the treasury, and he had spent it on the temple without asking. When the king came home and found his chests empty he gave the order to put out his eyes. Virupanna didn’t wait for the executioner. He did it himself, and threw them against the temple wall. You will be shown two dark red marks there, near the unfinished hall. [1][4] That is the second explanation of the name: *lepa akshi*, the blinded eye.
 
