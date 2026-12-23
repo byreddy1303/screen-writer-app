@@ -1,7 +1,23 @@
 {
  "format": 1,
- "rev": 29966919,
+ "rev": 29966922,
  "stories": {
+  "amaravati": {
+   "h": "66e3fc3e16b9",
+   "c": {
+    "file": "British Museum Asia 14.jpg",
+    "w": 1712,
+    "h": 2282,
+    "x": 50,
+    "y": 50,
+    "say": "A slab from the drum, carved in the third century with a picture of the stupa. Its back had been carved three hundred years earlier, and was turned to the wall."
+   },
+   "hook": "The most richly carved stupa ever built stands in pieces, in a dozen museums. The people who paid for it signed their names.",
+   "n": 22,
+   "r": 11,
+   "f": 0,
+   "k": 0
+  },
   "golconda": {
    "h": "3d953a5f93d3",
    "c": {
