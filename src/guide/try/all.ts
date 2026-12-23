@@ -22,11 +22,12 @@ import { span } from './span'
 import { tala } from './tala'
 import { tastes } from './tastes'
 import { thread } from './thread'
+import { toy } from './toy'
 import { veena } from './veena'
 
 /** Things to try with your own hands, by the name a story calls them. */
 export const TRY: Record<string, () => HTMLElement> = {
-  bathukamma, blocks, brahmi, ceiling, drum, dyebench, echo, emboss, lathe, leaf, lostwax, oneline, pickle, quake, ricepaper, shadow, span, tala, tastes, veena,
+  bathukamma, blocks, brahmi, ceiling, drum, dyebench, echo, emboss, lathe, leaf, lostwax, oneline, pickle, quake, ricepaper, shadow, span, tala, tastes, toy, veena,
   checks: () => checks('checks'), shot: () => checks('shot'),
   ikat: () => ikat(), telia: () => ikat(true), maid: () => cards('maid'), jamdani: () => cards('mango'), vemana: () => metre('vemana'), pothana: () => metre('pothana'), spin: () => thread('cotton'), wire: () => thread('silver'),
 }

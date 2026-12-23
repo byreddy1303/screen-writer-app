@@ -1,6 +1,6 @@
 {
  "format": 1,
- "rev": 29967645,
+ "rev": 29967834,
  "stories": {
   "amaravati": {
    "h": "9020f3a36466",
@@ -267,8 +267,16 @@
    "k": 0
   },
   "kondapalli": {
-   "h": "a626757ebfc8",
+   "h": "ebc9b2a37a34",
    "c": {
+    "file": "Wood craft models on display at Shilparamam in Hyderabad.jpg",
+    "w": 4000,
+    "h": 3000,
+    "x": 50,
+    "y": 45,
+    "say": "A stall at Shilparamam in Hyderabad: elephants with their riders, gods, and a village at their feet."
+   },
+   "w": {
     "file": "Kondapalli Toys (3404488827).jpg",
     "w": 2960,
     "h": 1851,
@@ -276,9 +284,9 @@
     "y": 50,
     "say": "Kondapalli toys."
    },
-   "hook": "A whole village that weighs less than your phone.",
-   "n": 0,
-   "r": 1,
+   "hook": "Gods, elephants and a whole village street, out of one soft white wood.",
+   "n": 29,
+   "r": 9,
    "f": 2,
    "k": 0
   },
