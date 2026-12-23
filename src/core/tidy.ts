@@ -13,15 +13,14 @@ export interface Rules {
   still?: boolean
 }
 
-interface Word { strokes: number[]; box: Rect; base: number; /** Heights of the letter tops above the line, and the usual one. */ ups: number[]; tall: number; slant: number; sure: boolean }
-interface Row { words: Word[]; slope: number; x0: number }
+export interface Word { strokes: number[]; box: Rect; base: number; /** Heights of the letter tops above the line, and the usual one. */ ups: number[]; tall: number; slant: number; sure: boolean }
+/** `base` heights are what they would be at `x0`, with the climb of the row taken out. */
+export interface Row { words: Word[]; slope: number; x0: number }
 
 const clamp = (v: number, a: number, b: number) => (v < a ? a : v > b ? b : v)
-const median = (v: number[]) => { if (!v.length) return NaN; const s = [...v].sort((a, b) => a - b), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2 }
-/** The value most of these gather round. */
-const mode = (v: number[]) => { let best = NaN, most = -1; for (const c of v) { const n = v.reduce((t, x) => t + Math.exp(-(((x - c) / (c * 0.16)) ** 2)), 0); if (n > most) { most = n; best = c } } return best }
+export const median = (v: number[]) => { if (!v.length) return NaN; const s = [...v].sort((a, b) => a - b), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2 }
 
-function boxOf(p: number[]): Rect {
+export function boxOf(p: number[]): Rect {
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity
   for (let i = 0; i < p.length; i += 3) { x0 = Math.min(x0, p[i]); x1 = Math.max(x1, p[i]); y0 = Math.min(y0, p[i + 1]); y1 = Math.max(y1, p[i + 1]) }
   return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }
@@ -59,25 +58,122 @@ function lean(paths: number[][], tall: number): number | null {
   return weight ? sum / weight : null
 }
 
-/** Sort strokes into rows and words, the way they would be read. */
-function read(paths: number[][]): Row[] {
-  const boxes = paths.map(boxOf), usual = median(boxes.filter(b => b.h > 3).map(b => b.h)) || 12
-  // Tall strokes decide the rows. Dots, dashes and crossbars join whichever row they are nearest.
-  const order = boxes.map((_, i) => i).sort((a, b) => Number(boxes[a].h < usual * 0.4) - Number(boxes[b].h < usual * 0.4) || boxes[a].x - boxes[b].x)
-  const rows: { ids: number[]; box: Rect; mids: { x: number; y: number }[] }[] = []
-  for (const i of order) {
-    const b = boxes[i], mid = b.y + b.h / 2, small = b.h < usual * 0.4
-    let best: (typeof rows)[number] | null = null, gap = Infinity
-    for (const r of rows) {
-      // Rows can climb or sink, so compare with the writing nearest this stroke, not the whole row.
-      const near = [...r.mids].sort((p, q) => Math.abs(p.x - (b.x + b.w / 2)) - Math.abs(q.x - (b.x + b.w / 2))).slice(0, 3), y = near.reduce((s, p) => s + p.y, 0) / near.length
-      const d = Math.abs(mid - y)
-      if (d < gap) { gap = d; best = r }
-    }
-    if (best && gap < usual * (small ? 1.5 : 0.95)) { best.ids.push(i); best.box = join(best.box, b); if (!small) best.mids.push({ x: b.x + b.w / 2, y: mid }) }
-    else rows.push({ ids: [i], box: b, mids: [{ x: b.x + b.w / 2, y: mid }] })
+/** How far the pen went between one change of direction, up or down, and the next. In most of them it wrote a small letter. */
+function swings(p: number[], least: number): number[] {
+  const ends = [p[1]]
+  let dir = 0, best = p[1]
+  for (let i = 4; i < p.length; i += 3) {
+    const y = p[i]
+    if (dir >= 0 && y > best) { best = y; dir ||= 1 } else if (dir <= 0 && y < best) { best = y; dir ||= -1 }
+    else if (Math.abs(y - best) > least) { ends.push(best); dir = y > best ? 1 : -1; best = y }
   }
-  return rows.map(({ ids }) => {
+  ends.push(best)
+  return ends.slice(1).map((y, i) => Math.abs(y - ends[i])).filter(d => d > least)
+}
+
+/** How high a small letter stands, as near as the movement of the pen can tell. Lifting it makes no difference, so letters in pieces measure the same as whole ones. */
+export function letter(paths: readonly number[][]): number {
+  const usual = median(paths.map(boxOf).map(b => b.h).filter(h => h > 3)) || 12, all = swings(paths.flat(), Math.max(1, usual * 0.12)).sort((a, b) => a - b)
+  return all.length > 3 ? all[Math.floor(all.length * 0.6)] : usual * 0.7
+}
+
+/**
+ * Sort strokes into rows. Rows are the bands where most of the ink lies, and
+ * the pen is followed through them in the order it wrote. That order says as
+ * much as the place does: a dot goes with the word just written, however high
+ * it flew, and so does the tail of a y.
+ */
+function sort(paths: number[][], boxes: Rect[]): { small: number; rows: { ids: number[]; /** Strokes drawn under its letters. */ under: number[]; /** What its letters stand on. */ foot(x: number): number }[] } {
+  const small = letter(paths)
+  // Ink at even steps, so that how fast it was written makes no difference.
+  const ink = paths.map(p => {
+    const out: Pt[] = [{ x: p[0], y: p[1] }]
+    let left = small * 0.2
+    for (let i = 3; i < p.length; i += 3) for (let d = Math.hypot(p[i] - p[i - 3], p[i + 1] - p[i - 2]), at = left; ; at += small * 0.2) {
+      if (at > d) { left = at - d; break }
+      out.push({ x: p[i - 3] + ((p[i] - p[i - 3]) * at) / d, y: p[i - 2] + ((p[i + 1] - p[i - 2]) * at) / d })
+    }
+    return out
+  })
+  // Dots and bars don't say where a row is: enough bars across t's, all as high, would look like one.
+  const slight = boxes.map(b => b.h < small * 0.6), some = ink.filter((_, i) => !slight[i]), all = (some.length ? some : ink).flat(), x0 = Math.min(...boxes.map(b => b.x)), wide = Math.max(...boxes.map(b => b.x + b.w)) - x0, cell = small * 0.15
+  const profile = (slope: number) => {
+    const at = all.map(p => p.y - slope * (p.x - x0)), low = Math.min(...at) - small * 2, bins = new Float64Array(Math.ceil((Math.max(...at) + small * 2 - low) / cell) + 1)
+    for (const y of at) bins[Math.floor((y - low) / cell)]++
+    return { bins, low }
+  }
+  // Rows climb or sink together. When they are straight, the bands of ink are at their sharpest.
+  let slope = 0
+  if (wide > small * 8) {
+    let best = -1
+    const look = (t: number) => { const sharp = profile(t).bins.reduce((t, n) => t + n * n, 0) * (1 - Math.abs(t) * 0.2); if (sharp > best) { best = sharp; slope = t } }
+    for (let t = -0.6; t < 0.61; t += 0.04) look(t)
+    const near = slope; look(near - 0.02); look(near + 0.02)
+  }
+  const { bins, low } = profile(slope), reach = Math.ceil((small * 0.9) / cell), soft = Array.from(bins, (_, i) => { let t = 0; for (let d = -reach; d <= reach; d++) t += (bins[i + d] ?? 0) * Math.exp(-(((d * cell) / (small * 0.42)) ** 2)); return t })
+  const peaks: number[] = [], tops = soft.flatMap((v, i) => (v > 0 && v >= (soft[i - 1] ?? 0) && v > (soft[i + 1] ?? 0) ? [i] : [])).sort((a, b) => soft[b] - soft[a])
+  for (const i of tops) if (peaks.every(j => { let dip = Infinity; for (let k = Math.min(i, j); k <= Math.max(i, j); k++) dip = Math.min(dip, soft[k]); return Math.abs(i - j) * cell > small * 1.2 && dip < soft[i] * 0.72 })) peaks.push(i)
+  let rows = peaks.sort((a, b) => a - b).map(i => ({ y: low + (i + 0.5) * cell, tilt: slope, x: x0 }))
+  /** Between which heights the small letters of this ink could be. In a word they are where most of the ink is, and in an l or the tail of a y it could be anywhere. */
+  const letters = (l: Pt[], b: Rect): [number, number] => {
+    if (b.h <= small) return [b.y + b.h / 2, b.y + b.h / 2]
+    const at = Array.from({ length: Math.floor((b.h - small) / (small * 0.15)) + 1 }, (_, k) => b.y + b.h - small * (0.5 + k * 0.15)), n = at.map(c => l.reduce((t, p) => t + Number(Math.abs(p.y - c) < small * 0.5), 0)), most = Math.max(...n), good = at.filter((_, k) => n[k] >= most * 0.8)
+    return [good[good.length - 1], good[0]]
+  }
+  // Whether a stroke belongs to the same word as the few before it: it is over them, on them or right next to them, and its letters are at about the same height.
+  const band = ink.map((l, i) => letters(l, boxes[i]))
+  const joined = boxes.map((b, i) => {
+    for (let k = Math.max(0, i - 6); k < i; k++) { const a = boxes[k]; if (b.x < a.x + a.w + small * 0.5 && b.x + b.w > a.x - small * 0.5 && (slight[i] ? b.y < a.y + a.h - small * 0.3 : Math.max(band[i][0] - band[k][1], band[k][0] - band[i][1]) < small * 0.9)) return true }
+    return false
+  })
+  let home: number[] = []
+  for (let round = 0; round < 3; round++) {
+    // How far each stroke's ink lies outside each row's band of small letters.
+    const off = ink.map(l => rows.map(r => l.reduce((t, p) => t + Math.min(4, Math.max(0, Math.abs(p.y - r.y - r.tilt * (p.x - r.x)) / small - 0.5)), 0) / l.length))
+    const cost: number[][] = [], from: number[][] = []
+    for (let i = 0; i < ink.length; i++) {
+      // Going to another row in the middle of a word is unlikely. Going back to the left, and down, is what comes at the end of a row.
+      const down = i > 0 && (boxes[i].x + boxes[i].w < boxes[i - 1].x || boxes[i].y > boxes[i - 1].y + boxes[i - 1].h)
+      cost.push([]); from.push([])
+      rows.forEach((_, r) => {
+        let best = i ? Infinity : 0, was = r
+        if (i) rows.forEach((_, q) => { const c = cost[i - 1][q] + (q === r ? 0 : joined[i] ? 2.4 : down && r > q ? 0.4 : 1.2); if (c < best) { best = c; was = q } })
+        cost[i].push(best + off[i][r]); from[i].push(was)
+      })
+    }
+    home = Array(ink.length).fill(0)
+    for (let i = ink.length - 1, r = cost[i].indexOf(Math.min(...cost[i])); i >= 0; i--) { home[i] = r; r = from[i][r] }
+    // Each row then finds its own height and slope, from the ink in its band.
+    rows = rows.map((r, n) => {
+      const own = ink.flatMap((l, i) => (home[i] === n ? l : [])).filter(p => Math.abs(p.y - r.y - r.tilt * (p.x - r.x)) < small * 0.8)
+      if (own.length < 12) return r
+      const mx = own.reduce((t, p) => t + p.x, 0) / own.length, my = own.reduce((t, p) => t + p.y, 0) / own.length, xx = own.reduce((t, p) => t + (p.x - mx) ** 2, 0), xy = own.reduce((t, p) => t + (p.x - mx) * (p.y - my), 0)
+      return { x: mx, y: my, tilt: Math.sqrt(xx / own.length) > small * 2.5 ? clamp(xy / xx, slope - 0.12, slope + 0.12) : r.tilt }
+    })
+    // A line of a word or less may have too little ink to show between two full ones. It is seen by standing clear of every row.
+    if (!round) {
+      for (let i = 0, j = 1; i < ink.length; i = j++) {
+        while (j < ink.length && joined[j]) j++
+        const l = ink.slice(i, j).flat(), b = boxes.slice(i, j).reduce(join), stray = ink.slice(i, j).reduce((t, p, k) => t + off[i + k][home[i + k]] * p.length, 0) / l.length, x = b.x + b.w / 2, y = letters(l, b)[1]
+        if (b.h > small * 0.6 && stray > 0.9 && rows.every(r => Math.abs(y - r.y - r.tilt * (x - r.x)) > small * 1.3)) rows.push({ x, y, tilt: slope })
+      }
+      rows.sort((a, b) => a.y - slope * a.x - b.y + slope * b.x)
+    }
+  }
+  return { small, rows: rows.map((r, n) => {
+    const ids = home.flatMap((h, i) => (h === n ? [i] : []))
+    // An underline is long and flat, as the bar of a t can be, but it lies below the letters of its row and not above them.
+    const under = ids.filter(i => { const b = boxes[i]; return b.w > small * 1.7 && b.h < small * 0.6 && b.h < b.w * 0.15 && b.y + b.h / 2 - r.y - r.tilt * (b.x + b.w / 2 - r.x) > small * 0.4 })
+    return { ids, under, foot: (x: number) => r.y + r.tilt * (x - r.x) + small * 0.5 }
+  }).filter(r => r.ids.length) }
+}
+
+/** Sort strokes into rows and words, the way they would be read. `bare` leaves underlines out. */
+function read(paths: number[][], bare = false): { rows: Row[]; small: number } {
+  const boxes = paths.map(boxOf), usual = median(boxes.filter(b => b.h > 3).map(b => b.h)) || 12
+  // Taken for writing, an underline makes one long word of everything above it.
+  const { small, rows: sorted } = sort(paths, boxes), rows = sorted.map(r => ({ ids: bare ? r.ids.filter(i => !r.under.includes(i)) : r.ids, foot: r.foot })).filter(r => r.ids.length)
+  return { small, rows: rows.map(({ ids, foot }) => {
     ids.sort((a, b) => boxes[a].x - boxes[b].x)
     // Letters stand close and words apart. Where the row has two clear kinds of gap, split between them.
     const holes: number[] = []
@@ -98,20 +194,27 @@ function read(paths: number[][]): Row[] {
     // The slope of the whole row: the middle one of all the slopes between feet, which descenders can't upset.
     const feet = seen.flatMap(w => w.feet), slopes: number[] = []
     for (let a = 0; a < feet.length; a++) for (let b = a + 1; b < feet.length; b++) if (Math.abs(feet[b].x - feet[a].x) > usual * 1.5) slopes.push((feet[b].y - feet[a].y) / (feet[b].x - feet[a].x))
-    const slope = slopes.length > 4 ? clamp(median(slopes), -0.35, 0.35) : 0, x0 = seen[0].box.x
+    const slope = slopes.length > 4 ? clamp(median(slopes), -0.7, 0.7) : 0, x0 = seen[0].box.x
     const flat = (p: Pt) => p.y - slope * (p.x - x0)
     const rowBase = median(feet.map(flat))
     return {
       slope, x0,
       words: seen.map(w => {
-        const ys = w.feet.map(flat)
-        // Feet far below the rest are tails of letters like g and p.
-        const own = median(ys), on = ys.filter(y => Math.abs(y - own) < usual * 0.3), base = on.length ? median(on) : rowBase
+        // Joined letters turn back up half way as well, and tails turn far below. The feet that count are those near where the row stands.
+        const on = w.feet.filter(p => Math.abs(p.y - foot(p.x)) < small * 0.55).map(flat), base = on.length ? median(on) : rowBase
         const up = w.tops.map(p => base - flat(p)).filter(v => v > usual * 0.2), long = usual * 0.7
         return { strokes: w.strokes, box: w.box, base, ups: up, tall: NaN, slant: lean(w.strokes.map(i => paths[i]), long) ?? NaN, sure: on.length >= 2 }
       }),
     }
-  })
+  }) }
+}
+
+/** Handwriting as rows of words, and how high its small letters stand (NaN if that can't be told). `bare` leaves underlines out. */
+export function lines(paths: number[][], bare = false): { rows: Row[]; tall: number } {
+  const { rows, small } = read(paths, bare), all = rows.flatMap(r => r.words.filter(w => w.sure))
+  // Each word is judged only by its own small letters.
+  for (const w of all) w.tall = median(w.ups.filter(v => v > small * 0.68 && v < small * 1.36))
+  return { rows, tall: median(all.map(w => w.tall).filter(v => v > 0)) }
 }
 
 /**
@@ -121,11 +224,7 @@ function read(paths: number[][]): Row[] {
 export function tidy(strokes: readonly Pick<Stroke, 'pts' | 'made'>[], amount: number, rules?: Rules): number[][] {
   const paths = strokes.map(s => (s.made ? trace(s.pts, 2.5) : s.pts)), out = strokes.map(s => s.pts.slice())
   if (!strokes.length || amount <= 0) return out
-  const rows = read(paths), all = rows.flatMap(r => r.words.filter(w => w.sure))
-  // Small letters outnumber tall ones, so the commonest height is theirs. Each word is judged only by its own small letters.
-  const small = mode(all.flatMap(w => w.ups))
-  for (const w of all) w.tall = median(w.ups.filter(v => v > small * 0.68 && v < small * 1.36))
-  const tall = median(all.map(w => w.tall).filter(v => v > 0)), slant = median(all.map(w => w.slant).filter(v => !Number.isNaN(v)))
+  const { rows, tall } = lines(paths), slant = median(rows.flatMap(r => r.words.filter(w => w.sure)).map(w => w.slant).filter(v => !Number.isNaN(v)))
   const k = clamp(amount, 0, 1)
   for (const row of rows) {
     const sure = row.words.filter(w => w.sure), base = median((sure.length ? sure : row.words).map(w => w.base))

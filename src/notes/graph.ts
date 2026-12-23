@@ -52,6 +52,8 @@ export interface Card {
   size?: number
   /** Handwriting that lay on it, put away while it is shrunk or folded away, and where the card was then. */
   kept?: { x: number; y: number; ink: Item[] }
+  /** What its writing is made of, such as gold. Where that isn't known, `ink` stands in for it. */
+  finish?: string
   at: number
 }
 export type Look = 'line' | 'arrow' | 'both' | 'dash'

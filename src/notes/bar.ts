@@ -1,9 +1,10 @@
 import { I, type Icon } from '../app/icons'
-import { colours, faceMenu, INKS } from '../app/typing'
+import { colours, dyes, faceMenu } from '../app/typing'
 import { h, iconButton, menu, type Choice } from '../app/ui'
 import { blobOf } from '../export/compose'
 import type { Desk } from './desk'
 import { addCard, cardOf, EMPTY, folded, HUES, MARKS, SLIDE, treeOf, type Board, type Look, type Spot, type Way } from './graph'
+import { titleOf } from './keep'
 import { boxed, framed, seat, shows } from './onpage'
 import { sections } from './paste'
 import { hueOf } from './slide'
@@ -112,7 +113,7 @@ export class DeskBar {
     const id = picked.at(-1)!.id, mark = picked.every(c => c.mark === picked[0].mark) ? picked[0].mark : undefined, doubt = mark === 'doubt'
     this.card.replaceChildren(
       ...(picked.length === 1 ? [b('pen', 'Write in it', () => d.edit(d.at!, id, 'end'), '↵')] : []),
-      b('tag', 'Mark as…', at => this.markMenu(at), '1 to 6', !!mark), ...(plain ? [] : [b('mark', 'Colour of the note', at => this.hueMenu(at))]), b('drop', 'Colour of the writing', at => this.inkMenu(at)), b('size', 'How large', at => this.sizeMenu(at)), b('font', 'Typeface', at => this.faceMenu(at)),
+      b('tag', 'Mark as…', at => this.markMenu(at), '1 to 6', !!mark), ...(plain ? [] : [b('mark', 'Colour of the note', at => this.hueMenu(at))]), b('dye', 'Colours and textures', at => this.inkMenu(at)), b('size', 'How large', at => this.sizeMenu(at)), b('font', 'Typeface', at => this.faceMenu(at)),
       ...(free ? [b('box', plain ? 'Put a box round it' : white ? 'Only the words, with no card' : 'Take the box away', () => this.boxUp(), undefined, !plain)] : []),
       ...(doubt ? [b('check', picked[0].done ? 'Not cleared up after all' : 'This doubt is cleared up', () => d.set({ done: picked[0].done ? undefined : true }), undefined, !!picked[0].done)] : []),
       ...(picked.length === 1 ? [b('child', 'Add a branch', () => d.add('under', d.at!, id), '⇥'), b('join', 'Join to something', () => d.startJoining(id), 'J')] : []),
@@ -122,7 +123,8 @@ export class DeskBar {
   }
   private markMenu(at: HTMLElement | { x: number; y: number }) { const now = this.d.chosen[0]?.mark; menu(at, [...MARKS.map((m, i): Choice => ({ label: m.name, hint: `${m.te}. ${m.hint}`, key: String(i + 1), checked: now === m.id, run: () => this.d.mark(m.id) })), ...(now ? ['-' as const, { label: 'No mark', key: '0', run: () => this.d.set({ mark: undefined, done: undefined }) } as Choice] : [])]) }
   private hueMenu(at: HTMLElement) { colours(at, HUES.map((c, i) => [HUE_NAMES[i], c] as const), this.d.chosen[0]?.hue === undefined ? undefined : HUES[this.d.chosen[0].hue], c => this.d.set({ hue: c ? HUES.indexOf(c) : undefined }), 'The colour of its branch', false) }
-  private inkMenu(at: HTMLElement | { x: number; y: number }) { colours(at, INKS, this.d.chosen[0]?.ink, c => this.d.set({ ink: c ?? undefined }), 'Ordinary ink') }
+  /** The colour of the writing, and what it is made of. */
+  private inkMenu(at: HTMLElement | { x: number; y: number }) { const one = () => this.d.chosen[0]; dyes(at, { text: one() ? titleOf(one()) : '', dark: !!this.d.setting(this.d.at!)?.dark, on: one() && this.d.view({ key: this.d.at!, id: one().id })?.el, now: () => ({ ink: one()?.ink, finish: one()?.finish, font: one()?.font }), set: l => this.d.set({ ink: l.ink, finish: l.finish }) }) }
   private sizeMenu(at: HTMLElement | { x: number; y: number }) { const now = this.d.chosen[0]?.size ?? 1; menu(at, SIZES.map(([v, label]): Choice => ({ label, checked: Math.abs(now - v) < 0.05, run: () => this.d.resize(v) }))) }
   /** On paper, words are given a box; on a white slide, a note's card is taken away, or put back. */
   private boxUp() { const { d } = this, white = !!d.at && !d.setting(d.at), t = treeOf(d.boardOf(d.at!)), all = d.chosen.every(c => boxed(t, c, white)); d.set({ box: white ? (all ? false : undefined) : all ? undefined : true }) }
@@ -168,7 +170,7 @@ export class DeskBar {
     return [
       ...(n === 1 ? [{ label: 'Write in it', icon: 'pen', key: '↵', run: () => d.edit(key, id, 'end') } as Choice, { label: 'Open it large', icon: 'widen', key: 'Space', run: () => this.large(key, id) } as Choice, '-' as const] : []),
       { label: 'Mark as…', icon: 'tag', run: () => this.markMenu(this.spot(key, id)) }, { label: 'Typeface…', icon: 'font', run: () => this.faceMenu(this.spot(key, id)) },
-      { label: 'How large…', icon: 'size', run: () => this.sizeMenu(this.spot(key, id)) }, { label: 'Colour of the writing…', icon: 'drop', run: () => this.inkMenu(this.spot(key, id)) },
+      { label: 'How large…', icon: 'size', run: () => this.sizeMenu(this.spot(key, id)) }, { label: 'Colours and textures…', icon: 'dye', run: () => this.inkMenu(this.spot(key, id)) },
       ...(framed(t, c) ? [] : [{ label: !boxed(t, c, !page) ? 'Put a box round it' : page ? 'Take the box away' : 'Only the words, with no card', icon: 'box', run: () => this.boxUp() } as Choice]), '-',
       ...(n === 1 ? [{ label: 'Add a branch', icon: 'child', key: '⇥', run: () => d.add('under', key, id) } as Choice, { label: 'Add one after it', icon: 'plus', key: '⇧↵', run: () => d.add('after', key, id) } as Choice, { label: 'Join to something…', icon: 'join', key: 'J', run: () => d.startJoining(id) } as Choice,
         ...(page ? [] : [{ label: spot ? 'Move it to another place on the slide…' : 'Attach to a place on the slide…', icon: 'pin', run: () => this.aim(s => { d.pin(key, id, s); d.pick(key, [id]) }) } as Choice]), ...(spot ? [{ label: 'Take it off that place', icon: 'close', run: () => d.pin(key, id, undefined) } as Choice] : []), '-' as const] : []),

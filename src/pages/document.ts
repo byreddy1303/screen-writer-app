@@ -68,7 +68,7 @@ function under(inks: Map<string, number>): string {
 export interface Artist {
   /** How tall everything on a changed note slide turns out, with room made for it. */ settle(key: string, b: Board): Promise<Board>
   /** A page written as HTML, drawn as a picture. */ picture_(html: string, w: number, h: number, scale: number): Promise<OffscreenCanvas | null>
-  /** A note slide written out as HTML. */ html(key: string): Promise<string>; /** Loose notes, one after another on A4. */ sheet(title: string, parts: string[]): string; face(key: string, scale: number): Promise<CanvasImageSource | null>; print(keys: string[], scale: number): AsyncIterable<{ keys: string[]; bytes: Uint8Array }> }
+  /** A note slide written out as HTML. */ html(key: string): Promise<string>; /** Loose notes, one after another on A4. */ sheet(title: string, parts: string[]): Promise<string>; face(key: string, scale: number): Promise<CanvasImageSource | null>; print(keys: string[], scale: number): AsyncIterable<{ keys: string[]; bytes: Uint8Array }> }
 
 export { isNotes, keyOf, pathOf }
 export const isPdf = (b: Uint8Array) => new TextDecoder('latin1').decode(b.slice(0, 1024)).includes('%PDF')

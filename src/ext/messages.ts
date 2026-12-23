@@ -32,6 +32,9 @@ export type ToBackground =
   | { type: 'text'; file: string; text: string; mime: string }
   /** The files of a typeface, as base64: a page's own rules can't then keep them out, and no site can see them. */
   | { type: 'face'; face: string }
+  /** What each line of handwriting says, and words that were read wrongly and have been put right. */
+  | { type: 'read'; lines: number[][][] }
+  | { type: 'taught'; was: string; now: string }
   // The rough sheet: bring it out or put it away; remember that a tab has it out; which sheets that tab was using;
   // what question another site's frame shows; follow such a frame into full screen; save it all.
   | { type: 'rough' }

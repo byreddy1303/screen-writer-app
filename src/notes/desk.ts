@@ -7,7 +7,7 @@ import { h, menu, open, pageFor, type Choice } from '../app/ui'
 import { fetchPicture, lookAt } from '../app/web'
 import { faceOf } from '../core/faces'
 import { bounds } from '../core/geometry'
-import { FONTS, type Item } from '../core/types'
+import { FONTS, type Item, type Prefs } from '../core/types'
 import { uid, type Writer } from '../core/writer'
 import { isNotes, pathOf, type Doc } from '../pages/document'
 import { files, kv } from '../platform/kv'
@@ -46,6 +46,10 @@ export interface Reader {
 }
 export type Copied = { board: Board; ink: Item[] }
 export const KIND = 'application/x-kalam-notes'
+/** How the text tool is set, as a card on a page has it. A colour that wouldn't show on this paper is left out. */
+const lookOf = (on: Setting | null, t: Prefs['text']): Partial<Card> => ({
+  ...(shows(on, t.color) && { ink: t.color, ...(t.finish && { finish: t.finish }) }), ...(t.size !== 22 && { size: Math.max(0.6, Math.min(4, Math.round((t.size / 22) * 100) / 100)) }), ...(t.face ? { font: faceOf(t.face) } : t.font !== 'sans' && { font: FONTS[t.font] }),
+})
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 const away = '.float, .menu, dialog, #notebar, #cardbar, #toast, #wall'
 
@@ -86,7 +90,9 @@ export class Desk implements Hand {
     // A press anywhere else ends the writing, except on what helps with it.
     addEventListener('pointerdown', e => {
       const t = e.target as Element
-      if (this.editing && !this.view(this.editing)?.el.contains(t) && !t.closest?.(away) && !t.closest?.('[data-pen]')) this.done()
+      // The tray's inks and the text tool's own panel are about what is being typed.
+      const helps = !!this.editing?.tool && e.composedPath().some(n => n instanceof Element && n.matches('.pop, .ink, [data-tool=text]'))
+      if (this.editing && !helps && !this.view(this.editing)?.el.contains(t) && !t.closest?.(away)) this.done()
       else if (!this.editing && (this.sel.size || this.line || this.caret) && !t.closest?.('.noted') && !t.closest?.(away)) this.pick(null)
     }, true)
     addEventListener('pagehide', () => void this.flush())
@@ -469,10 +475,18 @@ export class Desk implements Hand {
     const id = s.cardAt(e)
     if (id) return this.edit(key, id, e, { tool: true })
     // Its own colour, size and typeface, unless that colour wouldn't show on this paper. On a white slide too it is only words, with no card behind them.
-    const { on } = s, look: Partial<Card> = { ...(shows(on, text.color) && { ink: text.color }), ...(text.size !== 22 && { size: Math.max(0.6, Math.min(4, Math.round((text.size / 22) * 100) / 100)) }), ...(text.face ? { font: faceOf(text.face) } : text.font !== 'sans' && { font: FONTS[text.font] }) }
-    const p = this.startAt(key, s.at(e), look)
+    const look = lookOf(s.on, text), p = this.startAt(key, s.at(e), look)
     this.add('free', key, null, p, { ...look, ...this.asWords(key, p.x), ...(wide && { w: Math.round(wide / s.scale) + PAD.x + 13, fit: undefined }) }, undefined, { pen: true, tool: true })
     if (text.bold) this.typing.do(c => c.setBold())
+  }
+  /** The text tool has been set to something else: what is being typed with it takes that on. True if there is something. */
+  restyle(p: Partial<Prefs['text']>): boolean {
+    const { editing: e } = this, on = e && this.setting(e.key)
+    if (!e?.tool) return false
+    const all = lookOf(on, { ...this.r.w.prefs.text, ...p }), look: Partial<Card> = { ...('color' in p && { ink: all.ink, finish: all.finish }), ...('size' in p && { size: all.size }), ...('font' in p && { font: all.font }) }
+    if (Object.keys(look).length) this.quiet(e.key, amend(this.boardOf(e.key), e.id, look))
+    if ('bold' in p) this.typing.do(c => (p.bold ? c.setBold() : c.unsetBold()))
+    return true
   }
   /** Something typed lies at this point of the window: put the pen down and pick it up. */
   grab(e: { clientX: number; clientY: number }): boolean {
@@ -883,7 +897,10 @@ export class Desk implements Hand {
   private double = (e: MouseEvent) => {
     // The first press may have drawn things afresh, so look at what is there now.
     const t = (document.elementFromPoint(e.clientX, e.clientY) ?? e.target) as HTMLElement, s = this.slideAt(t)
-    if (!s || this.r.w.mode === 'draw') return
+    if (this.r.w.mode === 'draw') return
+    // Words that were made from handwriting are typed over where they stand.
+    if (!t.closest('.card, .menu, dialog') && this.r.w.amend(e.clientX, e.clientY)) return
+    if (!s) return
     const id = t.closest<HTMLElement>('.card')?.dataset.card, line = t.closest<HTMLElement>('[data-line]')?.dataset.line
     if (id && t.closest('.edge')) { const c = cardOf(this.boardOf(s.key), id); if (c && s.on) this.set({ w: roomAt(s.on, c.x), fit: true }, s.key, [id]); else if (c?.doc) void widthFor(c.doc, this.picture).then(w => this.set({ w: w === c.w ? CARD : w }, s.key, [id])); return }
     if (id) { if (!t.closest('.fold, .port, input') && !(this.editing?.id === id)) this.edit(s.key, id, e); return }

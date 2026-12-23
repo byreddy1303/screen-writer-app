@@ -1,4 +1,5 @@
 import { Editor, type JSONContent } from '@tiptap/core'
+import { clothOf } from '../app/cloths'
 import { h } from '../app/ui'
 import { HOUSE } from '../core/frames'
 import { ACROSS, APART, around, boxOf, branch, cardOf, EDGE, folded, HUES, lineOf, makeWay, markOf, meets, sizeIn, SLIDE, treeOf, wideOf, type Board, type Box, type Card, type Pin, type Size, type Tree } from './graph'
@@ -105,6 +106,7 @@ export class NoteSlide {
       // On a page, words are all in one colour until a mark or a branch gives them another.
       s.setProperty('--c', !page ? hueOf(t, c.id) : c.hue !== undefined ? HUES[c.hue % HUES.length] : mark && !mapped(t, c.id) ? mark.c : mapped(t, c.id) ? hueOf(t, c.id) : page.dark ? CHALK : HUES[0])
       el.classList.toggle('fit', !!c.fit); el.classList.toggle('boxed', !!page && frame); el.classList.toggle('plain', !frame); const ink = c.ink && shows(page, c.ink) ? c.ink : ''; el.classList.toggle('inked', !!ink); s.color = ink
+      const cloth = ink ? clothOf(c.finish, ink).split(' ') : []; for (const k of [...el.classList]) if (/^(cloth$|c-)/.test(k) && !cloth.includes(k)) el.classList.remove(k); if (cloth[0]) el.classList.add(...cloth)
       // Nothing follows how it begins, so in recall all of it is covered.
       if (page) el.classList.toggle('brief', (c.doc?.content ?? []).filter(n => n.type !== 'paragraph' || n.content?.length).length < 2)
       if (page && c.size) { const { type, lead } = typeOf(page, c); s.setProperty('--type', `${type.toFixed(2)}px`); s.setProperty('--lead', `${lead.toFixed(3)}px`) } else if (c.size) { s.setProperty('--type', `${(TYPE * c.size).toFixed(2)}px`); s.removeProperty('--lead') } else { s.removeProperty('--type'); s.removeProperty('--lead') }

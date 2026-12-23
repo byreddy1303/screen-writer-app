@@ -1,4 +1,5 @@
 import { enliven } from '../app/flourish'
+import { hand } from '../app/hand'
 import { dress } from '../app/ui'
 import { luminance } from '../core/paint'
 import { Writer, type Env } from '../core/writer'
@@ -41,7 +42,7 @@ const env: Env = {
   rough: () => void rough(), elsewhere: () => !!window.__rough?.listening,
   // Scribbles over a passing screen would make no sense tomorrow, so they last until cleared or quit.
   loadInk: async () => undefined, saveInk: async () => {}, watchInk: () => () => {},
-  loadPrefs, savePrefs, watchPrefs,
+  loadPrefs, savePrefs, watchPrefs, ...hand(),
   exports: [
     { id: 'note', label: 'New note with this picture', hint: 'Opens in Kalam' },
     { id: 'png', label: 'Picture of the screen', hint: 'PNG' },

@@ -2,6 +2,7 @@ import { bathukamma } from './bathukamma'
 import { brahmi } from './brahmi'
 import { cards } from './cards'
 import { ceiling } from './ceiling'
+import { checks } from './checks'
 import { drum } from './drum'
 import { dyebench } from './dyebench'
 import { echo } from './echo'
@@ -25,5 +26,6 @@ import { veena } from './veena'
 /** Things to try with your own hands, by the name a story calls them. */
 export const TRY: Record<string, () => HTMLElement> = {
   bathukamma, brahmi, ceiling, drum, dyebench, echo, emboss, lathe, leaf, lostwax, oneline, pickle, quake, ricepaper, shadow, span, tala, tastes, veena,
+  checks: () => checks('checks'), shot: () => checks('shot'),
   ikat: () => ikat(), telia: () => ikat(true), maid: () => cards('maid'), jamdani: () => cards('mango'), vemana: () => metre('vemana'), pothana: () => metre('pothana'), spin: () => thread('cotton'), wire: () => thread('silver'),
 }

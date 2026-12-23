@@ -63,7 +63,7 @@ export function wall(d: Desk, bar: DeskBar) {
     try {
       const press = await doc.press(), parts: string[] = []
       for (const key of new Set(l.map(o => o.key))) { const page = new DOMParser().parseFromString(await press.html(key), 'text/html'); for (const o of l.filter(x => x.key === key)) { const el = page.querySelector<HTMLElement>(`[data-card="${o.card.id}"]`); if (!el) continue; el.classList.remove('min'); el.style.cssText = `--c:${el.style.getPropertyValue('--c')};${o.card.font ? `font-family:${o.card.font.replaceAll('"', "'")}` : ''}`; el.querySelectorAll(':scope > :is(.mark, .pin, .fold)').forEach(x => x.remove()); parts.push(`<div class="one">${el.outerHTML}<small>${word} ${doc.numberOf(o.slide)}</small></div>`) } }
-      give(new Uint8Array(await native.printPdf(press.sheet(`${what}, ${meta.title}`, parts))), fileName(`${meta.title} ${what.toLowerCase()}`, 'pdf')); toast('Saved in Downloads.')
+      give(new Uint8Array(await native.printPdf(await press.sheet(`${what}, ${meta.title}`, parts))), fileName(`${meta.title} ${what.toLowerCase()}`, 'pdf')); toast('Saved in Downloads.')
     } catch (e) { toast((e as Error).message) } finally { b.disabled = false; b.textContent = said }
   }
   let wait = 0

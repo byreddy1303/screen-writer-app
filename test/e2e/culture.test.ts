@@ -174,7 +174,7 @@ test('a picture opens large, with who took it, and the arrow keys go on to the n
 
 test('a film plays inside the page from the moment that matters, and only once it is asked for', async () => {
   assert.equal(await p.locator('.tale iframe').count(), 0); const f = p.locator('.tale .film').first(); await f.scrollIntoViewIfNeeded(); await f.locator('.poster').click(); await pause(300)
-  const src = new URL((await f.locator('iframe').getAttribute('src'))!); assert.equal(src.host, 'www.youtube-nocookie.com'); assert.match(src.searchParams.get('start')!, /^\d+$/)
+  assert.ok(await f.locator('iframe').isVisible(), 'and the picture can be seen, not only heard'); const src = new URL((await f.locator('iframe').getAttribute('src'))!); assert.equal(src.host, 'www.youtube-nocookie.com'); assert.match(src.searchParams.get('start')!, /^\d+$/)
   // Another one started, and the first goes back to its still.
   const two = p.locator('.tale .film').nth(1); await two.scrollIntoViewIfNeeded(); await two.locator('.poster').click(); await pause(300); assert.equal(await p.locator('.tale iframe').count(), 1); assert.equal(await f.locator('.poster').count(), 1)
   await p.getByRole('button', { name: 'Back to all' }).click(); await pause(400); assert.equal(await p.locator('iframe[src*=youtube]').count(), 0)

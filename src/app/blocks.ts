@@ -21,6 +21,7 @@ import { draw } from '../notes/diagram'
 import { editDiagram } from '../notes/drawing'
 import type { DiagramKind } from '../notes/paste'
 import { momentOf, videoOf } from '../platform/peek'
+import { Cloth } from './cloths'
 import { I } from './icons'
 import { h } from './ui'
 
@@ -321,7 +322,7 @@ export function blocks(host: Host, place: (node: { type: { name: string }; attrs
     Extension.create({ name: 'self', onBeforeCreate() { editor = this.editor } }),
     StarterKit.configure({ horizontalRule: false, codeBlock: false, link: { openOnClick: false, autolink: true, defaultProtocol: 'https', HTMLAttributes: { rel: 'noopener', target: '_blank' } }, dropcursor: { color: '#b0135a', width: 3 } }),
     CodeBlockLowlight.configure({ lowlight }), TaskList, TaskItem.configure({ nested: true }), TableKit.configure({ table: { resizable: true, lastColumnResizable: false } }),
-    Highlight.configure({ multicolor: true }), Subscript, Superscript, TextStyle, Color, FontFamily, FontSize, TextAlign.configure({ types: ['heading', 'paragraph'] }),
+    Highlight.configure({ multicolor: true }), Subscript, Superscript, TextStyle, Color, Cloth, FontFamily, FontSize, TextAlign.configure({ types: ['heading', 'paragraph'] }),
     Details.configure({ persist: true }), DetailsSummary, DetailsContent, Mathematics.configure({ inlineOptions: math(false), blockOptions: math(true), katexOptions: { throwOnError: false } }),
     Placeholder.configure({ placeholder: ({ node }) => place(node), includeChildren: true, showOnlyCurrent: true }),
     UniqueID.configure({ attributeName: 'id', types: ['paragraph', 'heading', 'codeBlock', 'picture', 'hand', 'border', 'blockMath', 'details', 'table', 'diagram', 'webCard'], generateID: freshId }),
