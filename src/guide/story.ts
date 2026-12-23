@@ -53,7 +53,7 @@ export function parse(id: string, raw: string): Story {
     return q
   }
   const clip = (l: string): Clip => {
-    const [vid, a, b, title, by, about = ''] = cells(l), c: Clip = { id: vid, from: seconds(a), to: seconds(b), title, by, about, look: [] }
+    const [vid, a, b, title, by, about = ''] = cells(l), c: Clip = { id: vid, from: seconds(a), to: /\d/.test(b ?? '') ? seconds(b) : 0, title, by, about, look: [] }
     for (; i < lines.length && /^\d+(:\d\d)+\s*\|/.test(lines[i]); i++) { const [at, say] = cells(lines[i]); c.look.push({ at: seconds(at), say }) }
     return c
   }
@@ -114,7 +114,7 @@ const wordsIn = (s: string) => s.split(/\s+/).filter(Boolean).length
 export function minutes(s: Story) {
   let n = 0
   for (const { scene } of scenesOf(s)) for (const b of scene.beats) for (const p of b.parts) n += p.t === 'text' ? wordsIn(p.text) : p.t === 'steps' ? p.steps.reduce((k, x) => k + wordsIn(x.text) + wordsIn(x.why ?? ''), 0) : 0
-  return { read: Math.max(1, Math.round(n / 200)), watch: Math.round(clipsOf(s).reduce((k, c) => k + c.to - c.from, 0) / 60) }
+  return { read: Math.max(1, Math.round(n / 200)), watch: Math.round(clipsOf(s).reduce((k, c) => k + (c.to ? c.to - c.from : 0), 0) / 60) }
 }
 
 /** What is wrong with a story, in words. Nothing, if it is fit to show. */
@@ -129,7 +129,7 @@ export function faults(s: Story): string[] {
   const ask = (q: Quiz, where: string) => { if (q.options.length < 3) bad(`the question in ${where} has too few answers`); if (q.options.filter(o => o.ok).length !== 1) bad(`the question in ${where} needs one right answer`); if (!q.after) bad(`the question in ${where} is not explained`); if (q.options.some(o => !o.ok && !o.why)) bad(`a wrong answer in ${where} doesn’t say why`) }
   if (!s.title) bad('it has no title'); if (!s.order.length) bad('it has no pictures'); if (s.cover) pic(s.cover, 'the cover'); else bad('it has no cover')
   if (s.open) ask(s.open, 'the opening')
-  for (const c of clipsOf(s)) { if (!/^[\w-]{11}$/.test(c.id)) bad(`"${c.id}" is not a YouTube film`); if (!(c.to > c.from)) bad(`the film "${c.title}" ends before it begins`); if (!c.title || !c.by) bad(`a film has no name or maker`); for (const l of c.look) if (l.at < c.from || l.at > c.to) bad(`${clock(l.at)} is outside the film "${c.title}"`) }
+  for (const c of clipsOf(s)) { if (!/^[\w-]{11}$/.test(c.id)) bad(`"${c.id}" is not a YouTube film`); if (c.to && c.to <= c.from) bad(`the film "${c.title}" ends before it begins`); if (!c.title || !c.by) bad(`a film has no name or maker`); for (const l of c.look) if (l.at < c.from || l.at > c.to) bad(`${clock(l.at)} is outside the film "${c.title}"`) }
   if (s.threads.length) {
     if (!s.eras) bad('its three ages are not named'); if (!s.hook) bad('it has no opening line'); if (!s.sources.length) bad('it has no sources'); if (s.retell.length < 4) bad('it has too little to tell back')
     for (const t of s.threads) {

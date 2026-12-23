@@ -1,6 +1,6 @@
 {
  "format": 1,
- "rev": 29966926,
+ "rev": 29966962,
  "stories": {
   "amaravati": {
    "h": "66e3fc3e16b9",
@@ -81,6 +81,38 @@
    "r": 9,
    "f": 2,
    "k": 20
+  },
+  "pochampally": {
+   "h": "3f7073098ca8",
+   "c": {
+    "file": "Pochampalli Ikat saree.jpg",
+    "w": 3000,
+    "h": 4000,
+    "x": 50,
+    "y": 45,
+    "say": "A Pochampally sari. Look at the edges of the pattern."
+   },
+   "hook": "First the pattern is dyed into the threads. Only then is there any cloth.",
+   "n": 22,
+   "r": 8,
+   "f": 2,
+   "k": 19
+  },
+  "ponduru": {
+   "h": "e1694785723f",
+   "c": {
+    "file": "Woman picking cotton in Raichur, Karnataka.jpg",
+    "w": 4940,
+    "h": 3293,
+    "x": 45,
+    "y": 45,
+    "say": "Everything begins here. Picking cotton by hand, in Raichur, Karnataka."
+   },
+   "hook": "Cotton cleaned with the jaw of a fish, and spun by women so finely that Gandhi sent his son to see how it was done.",
+   "n": 23,
+   "r": 10,
+   "f": 1,
+   "k": 0
   },
   "ramappa": {
    "h": "61b950bf880c",
