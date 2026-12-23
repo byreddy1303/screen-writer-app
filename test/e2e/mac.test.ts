@@ -34,7 +34,7 @@ test('opens its own window, and keeps to its own pages', async () => {
   assert.equal(ran, false)
 })
 test('a note is there again after quitting', async () => {
-  await page.keyboard.press('Control+n'); await pause(900)
+  await page.keyboard.press('ControlOrMeta+n'); await pause(900)
   const f = await inner(page)
   await f.locator('#title').fill('Kept'); await page.keyboard.press('Enter'); await page.keyboard.type('Still here tomorrow.'); await pause(900)
   await app.close(); await start()
@@ -74,7 +74,7 @@ test('the Go menu has every place, under the keys the side shows', async () => {
   assert.equal(await page.locator('.head h1').textContent(), 'Cultureసంస్కృతి')
 })
 test('the Telugu calendar prints in its own letters, twelve pages of it', async () => {
-  await page.keyboard.press('Control+3'); await pause(900)
+  await page.keyboard.press('ControlOrMeta+3'); await pause(900)
   await page.locator('#view').getByRole('button', { name: 'More', exact: true }).click(); await page.getByRole('menuitem', { name: /Make a 2027/ }).click()
   await page.locator('.tab.on', { hasText: 'Telugu calendar 2027' }).waitFor({ timeout: 40000 }); await pause(1200)
   const f = await inner(page); assert.equal(await f.locator('#total').textContent(), '/ 12')
@@ -86,7 +86,7 @@ test('the Telugu calendar prints in its own letters, twelve pages of it', async 
   assert.ok(fonts.some(x => /AnekTelugu/.test(x)), 'with the Telugu letters inside it'); assert.deepEqual(fonts.filter(x => !/Anek|Eczar/.test(x)), [], 'and nothing borrowed from the system')
 })
 test('typefaces that are on this computer can be used as well', async () => {
-  await page.keyboard.press('Control+n'); await pause(900); const f = await inner(page)
+  await page.keyboard.press('ControlOrMeta+n'); await pause(900); const f = await inner(page)
   await f.locator('#title').fill('Typefaces'); await page.keyboard.press('Enter'); await page.keyboard.type('In another hand'); await page.keyboard.press('Shift+Home')
   await f.getByRole('button', { name: 'Typeface', exact: true }).first().click(); await pause(200); await f.getByRole('button', { name: /More, from this Mac/ }).click(); await pause(1200)
   const all = f.locator('.faces [role=menuitemradio]'); assert.ok(await all.count() > 36, `${await all.count()} typefaces`)

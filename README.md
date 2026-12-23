@@ -17,7 +17,7 @@ It comes with **Screen Writer**, a Chrome extension that writes on any web page.
 | **Calendar** పంచాంగం | Telugu and English dates side by side, with festivals, fasts and the day's timings for 15 cities. Ugadi and Deepavali, and also Medaram, Bonalu, the nine evenings of Bathukamma and Sirimanotsavam. Includes a way to learn to read it |
 | **Journal** దినచర్య | A page a day, with its Telugu date, its festival, and one of the nine rasas for how it felt |
 | **Tijori** తిజోరీ | Private notes, encrypted, opened with a password or Touch ID |
-| **Culture** సంస్కృతి | 44 arts of the two Telugu states: how each is made, how to recognise it, and where it comes from |
+| **Culture** సంస్కృతి | 44 arts of the two Telugu states, with photographs, films and things to try: who made them, how, from what, for whom, and what became of it |
 | **Write on screen** | The same pens over any other app |
 | **Rough sheet** | Squared paper for sums that floats over whatever is open, with a calculator like the one in GATE |
 
@@ -82,9 +82,18 @@ Tithi, star, yoga and karana are worked out from the positions of the Sun and Mo
 
 ### The arts
 
-![Pochampally, Telia rumal, Gadwal and Narayanpet](docs/culture.png)
+![Dyeing and weaving an ikat pattern of your own](docs/culture.png)
 
-The borders in the app come from the same cloths the guide describes. Each part of the app wears its own, and each document wears the one on its cover.
+**Culture** tells how things came to be what they are: saris, paintings, toys, brass, dances, temples, poems and pickles. A story runs through three ages, *then*, *in between* and *now*, and asks the same questions of each: how it is made, what it needs from the land, what women and men did, who ruled, what it costs, and what it changed.
+
+- Photographs from Wikimedia Commons and museums stand beside the words, each with the name of whoever took it. Films from YouTube play from the moment that matters, with what to look for.
+- Try it yourself: dye the threads of an ikat and weave it, cast a bell in wax, build a temple on sand and shake it, or find out whether a verse is in the metre you think it is.
+- Small numbers lead to where each fact was read. A legend is marked as one, and so is what nobody knows.
+- As you read, a cloth grows on a small loom. Questions come back in **Practise** just before you would forget them.
+
+New stories arrive by themselves. So far 12 of the 44 are told in full; the others have their pictures, their films and a short page.
+
+The borders in the app come from the same cloths. Each part of the app wears its own, and each document wears the one on its cover.
 
 ## Get the Mac app
 

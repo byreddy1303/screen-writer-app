@@ -134,6 +134,18 @@ The body is plain, so writing stands out. Every edge carries a woven border, and
 
 `src/app/flourish.ts` holds the small movements: a block print where you press, a page folding away. None of them holds anything up, and all of them stop if the Mac is set to reduce motion or they are switched off in Settings.
 
+## Culture is told as stories
+
+Each of the 44 arts is one text file in `culture/stories`. `src/guide/story.ts` reads it, `read.ts` lays it out, and `page.ts` holds the wall, the map, the films and the practice.
+
+**Three ages by seven subjects.** A story follows its subject (how it is made, the land, women and men, who ruled, what it costs, what it changed) through *then*, *in between* and *now*, so the same page can be read one subject or one age at a time. The parts you have read are woven into a cloth on a small loom, one square each, and a question answered rightly puts gold in that row's edge. Questions come back in Practise. At the end you tell the story back in your own words and see what you left out.
+
+**Nothing is stated that wasn't read somewhere.** A small number leads to the source. A legend is marked *Told*, a dispute *Argued over*, and what could not be found out *Not known*. `npx tsx scripts/culture.ts` checks every file: each source, picture, word and experiment that is named has to exist, and the reverse. It also writes `culture/index.json`, which the app opens first.
+
+**Photographs stay with whoever took them.** The repository holds only their names on Wikimedia Commons. The Mac fetches a picture the first time it is looked at, keeps it, and shows the photographer and licence beside it (`src/mac/gallery.ts`). Commons asks for patience when too much is wanted at once, so requests go three at a time and wait when told to. Films play in YouTube's own player from the moment that matters, and nothing is loaded from it before that except a still. Where nobody has shared a photograph, `film:ID/2` puts one of YouTube's stills there instead, with a link to the film.
+
+**Stories arrive without an update.** Every few hours the app looks at `culture/` on GitHub and takes any story whose fingerprint has changed, if the list there is newer than its own. Only text comes that way. Experiments (`src/guide/try`) are code, so they come with the app.
+
 ## Layout of the code
 
 | Path | What it holds |
@@ -141,7 +153,8 @@ The body is plain, so writing stands out. Every edge carries a woven border, and
 | `src/core` | The ink engine: pens, anchoring, layers, tools, tray, and the weaves. Knows nothing about Chrome or Electron |
 | `src/app` | Kalam's own pages: library, notes, journal, Tijori, settings |
 | `src/calendar` | The Telugu calendar and its lessons |
-| `src/guide` | The guide to the arts, its drawings and its map |
+| `src/guide` | Culture: reading a story, its loom, pictures, films, experiments, the map and the practice |
+| `culture` | The stories themselves |
 | `src/ext` | The extension: background worker, page script, full-page capture |
 | `src/pages` | The PDF reader and notebooks, used by both, the PDF maker, and the extension's library |
 | `src/notes` | White slides: cards and lines, pasting, diagrams, recall, and when a slide is due |
