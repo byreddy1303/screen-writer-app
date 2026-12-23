@@ -1,6 +1,6 @@
 {
  "format": 1,
- "rev": 29966962,
+ "rev": 29966970,
  "stories": {
   "amaravati": {
    "h": "66e3fc3e16b9",
@@ -17,6 +17,22 @@
    "r": 11,
    "f": 0,
    "k": 0
+  },
+  "gadwal": {
+   "h": "f4f44dc0bc80",
+   "c": {
+    "file": "గద్వాల చీర.jpg",
+    "w": 438,
+    "h": 701,
+    "x": 50,
+    "y": 45,
+    "say": "A Gadwal sari, with its broad silk border."
+   },
+   "hook": "Cotton for the heat and silk for the wedding, joined thread by thread in one piece of cloth.",
+   "n": 21,
+   "r": 7,
+   "f": 2,
+   "k": 19
   },
   "golconda": {
    "h": "3d953a5f93d3",
@@ -83,7 +99,7 @@
    "k": 20
   },
   "pochampally": {
-   "h": "3f7073098ca8",
+   "h": "62195dc24589",
    "c": {
     "file": "Pochampalli Ikat saree.jpg",
     "w": 3000,
@@ -130,6 +146,22 @@
    "f": 0,
    "k": 0
   },
+  "telia": {
+   "h": "d61cad7dc8a8",
+   "c": {
+    "file": "Boats sailing on Chirala beach.jpg",
+    "w": 4000,
+    "h": 4987,
+    "x": 50,
+    "y": 65,
+    "say": "The beach at Chirala, where the telia rumal began, on the heads of men who worked on boats like these."
+   },
+   "hook": "A kerchief that smelled of oil, kept a fisherman’s head cool, and sailed as far as Arabia and Africa.",
+   "n": 20,
+   "r": 7,
+   "f": 2,
+   "k": 27
+  },
   "thoranam": {
    "h": "1cce8d1ab5a4",
    "c": {
@@ -144,6 +176,22 @@
    "n": 21,
    "r": 11,
    "f": 0,
+   "k": 0
+  },
+  "uppada": {
+   "h": "1554d06b3b43",
+   "c": {
+    "file": "Traditional Jamdani Weaving.jpg",
+    "w": 3000,
+    "h": 2000,
+    "x": 45,
+    "y": 50,
+    "say": "Weaving a flower, thread by thread. These hands are in Bangladesh. Those in Uppada do exactly the same."
+   },
+   "hook": "Flowers that are darned into the cloth while it is being woven, one at a time, in a village that is being eaten by the sea.",
+   "n": 21,
+   "r": 6,
+   "f": 2,
    "k": 0
   }
  }

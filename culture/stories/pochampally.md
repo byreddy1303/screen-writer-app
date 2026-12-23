@@ -46,18 +46,18 @@ In 2005 Pochampally ikat became one of the first Indian textiles whose name is p
 ## making | Weaving something that is already there
 > Paint a picture on a bundle of strings, take the strings apart, and put them back in the right order.
 
-@1 1920 | Nine thousand times to and fro
+@1 1920 | Thousands of times to and fro
 ![asu, machine]
-The yarn for the crosswise threads has to be measured out exactly. For that it is led to and fro between a single large peg and a half-circle of small ones. That is called *asu*, and it is done by the women. One hand holds the thread. The arm swings out and back, thousands of times for one sari, several hours a day, every day. By the age of forty most of them can’t lift that arm any more.
+The yarn for the crosswise threads has to be measured out exactly. For that it is led to and fro between a single large peg and a half-circle of small ones. That is called *asu*, and it was done by the women. The arm swings out and back, thousands of times for one sari, hour after hour. It hurts, first in the shoulder and later all the time.
 
-Chintakindi Mallesham watched his mother Laxmi do it. He had left school at eleven and knew nothing about engineering. It took him seven years to build a machine that does it, and he named it after her. Work that used to take about six hours now takes an hour and a half. [5]
+Chintakindi Mallesham from Sharajipet watched his mother Laxmi do it. He had little schooling and had never studied engineering. He built a machine that does it, and named it after her. Work that used to take about six hours now takes an hour and a half. [5]
 
 @1 1955 | How the picture gets into the thread
 ![street, frame]
 !steps
 1 | Draw | | Put the design on squared paper, one square for a small bundle of threads. | From now on everything is counting.
 2 | Stretch | street | Fasten all the threads on a frame and mark on them with charcoal where each colour begins and ends. | Stretched means that every mark stays where it belongs.
-3 | Tie | | Wrap strips of rubber tightly round each place that must stay white. | Dye can’t get in under the rubber. Old bicycle tubes were used at first, and still are.
+3 | Tie | | Wrap strips of rubber tightly round each place that must stay white. | Dye can’t get in under the rubber. A bicycle tube cut into strips does very well.
 4 | Dye, dry, untie, tie | | Dip the bundle in the lightest colour. Then tie up what is to keep that colour, and dip it in the next. | Each colour is one more round of tying and untying. A sari with five colours has been tied up and opened five times.
 5 | Join and weave | loom | Join each of the thousands of new threads to the end of an old one on the loom, which takes a day or two. Then weave, and at every stroke push the thread a little until the edges meet. | The pattern is already in it. The weaver’s skill is to put it back together.
 
@@ -80,14 +80,14 @@ If only the long threads are patterned, that is single ikat, and most saris are 
 
 @1 1940 | Why weavers and not farmers
 ![lake]
-This is dry country, with thin soil over granite and a few old village tanks. A family with three acres ate from them in good years. A family without land needed something that doesn’t depend on rain. That is why villages like this in Telangana are full of weavers and potters and smiths.
+This is dry country, with thin soil over granite and a few old village tanks. In 1951 the village had about seven hundred families, and two thirds of them owned no land at all. [8] Somebody without land needs work that doesn’t depend on rain. A loom fits into a room.
 
 @2 1951 | A hundred acres
-What came of the gift? Reddy later added eight hundred acres more, and even the Nizam gave fourteen thousand. [8] Bhave collected promises of several million acres in the whole of India. Much of it was stony, or somebody else’s, or was never handed over. The hundred acres here were given out. Some of the families still have their plots. As a law it failed, and as a story it has never stopped working.
+What came of the gift? Reddy later added eight hundred acres more, and even the Nizam gave fourteen thousand. [8] Bhave collected promises of several million acres in the whole of India. Much of it was stony, or somebody else’s, or was never handed over. By the 1960s the movement had run out of breath. [8] As a law it failed, and as a story it has never stopped working.
 
 @3 2020 | Silk from Bengaluru, dye from a drum
 ![cones]
-Today the silk comes from Karnataka and from China, the cotton from Coimbatore, and the dyes from a factory. When silk goes up by a tenth, a weaver’s month is gone. The waste water of a hundred dye pots runs into the ground. In a handloom park outside the village, built on twenty-four acres and giving work to about two hundred people, they are trying to do that better. [1]
+Today silk, cotton and dyes all come from somewhere else, and the weaver pays whatever they cost that week. Outside the village a handloom park was built on twenty-four acres, where about two hundred people work under one roof. [1] It is an attempt to buy, dye and sell together instead of each house alone.
 
 ? What does the village itself contribute to a sari?
 - The silk | From Karnataka.
@@ -100,20 +100,20 @@ Today the silk comes from Karnataka and from China, the cotton from Coimbatore, 
 
 @1 1950 | The family is the machine
 ![loom, women]
-Husband and wife share the loom. The grandmother winds. The children, when they come home from school, tie. The weavers here are Padmasalis, who trace their family back to a sage who gave the gods their clothes. Until well into this century a loom took up the main room of the house, and people slept around it.
+One person weaves, and several others make sure that he or she can: winding, stretching, tying, dyeing, joining. In most houses that is one family. Most of the weavers here are Padmasalis, who trace their descent from a sage who is said to have woven the gods their clothes. The loom stands in the best room of the house, over its pit, and family life goes on around it.
 
 @2 1992 | Laxmi’s arm
 ![machine]
-Let us stay with the *asu* for a moment. For generations every woman here knew that it ruined your shoulder. Every man knew it as well. Some mothers wouldn’t give a daughter to a weaver’s house because of it. It was a fact, like the weather. And then a boy asked why.
+Let us stay with the *asu* for a moment. For generations every woman here knew what it does to a shoulder. Every man at the loom next to her knew it as well. It was a fact, like the weather. And then a son asked whether it had to be.
 
-When Mallesham’s machine finally worked, people laughed at first, because nobody pays for women’s pain. When they counted how many more saris a house could make, they bought it. He has been given the Padma Shri, and in 2019 there was a film about him. [5]
+Notice what he was thinking of. Not of more saris a month, and not of a patent. Of one arm. He was given the Padma Shri in 2017, and two years later there was a film about him, *Mallesham*, shot with real weavers’ houses and looms. [9]
 
 @3 2026 | Counting houses
 ![mothkur]
-A weaver and his wife near here told a newspaper how it stands in 2026. Seven saris take them about twenty-five days, and those seven bring them ₹10,000 to 12,000. [6] For two adults and a grown-up son that is less than a building worker earns. Their son has learned the craft, and drives a taxi in Hyderabad.
+A weaver and his wife near here told a newspaper how it stands in 2026. Seven saris take them about twenty-five days, and those seven bring them ₹10,000 to 12,000. [6] That is what the most admired ikat in India brings to the people who make it.
 
 ? Why did it take so long until somebody built a machine for the *asu*?
-- It is technically very difficult | It is hard, but a man with six years of school managed it.
+- It is technically very difficult | It is hard, but a man without any training as an engineer managed it.
 + It was women’s work and unpaid, so its cost wasn’t noticed
 - The government had forbidden it | No.
 = A good question about any craft: which of its steps hurts, and whom?
@@ -122,14 +122,14 @@ A weaver and his wife near here told a newspaper how it stands in 2026. Seven sa
 > A landlord, a planner, a co-operative and an airline, one after another.
 
 @2 1954 | A country invents its crafts
-After independence the new state wanted jobs in villages and something of its own to show to the world. An All India Handloom Board was set up, with clever people in it, foremost Kamaladevi Chattopadhyay. They bought, exhibited, paid advances, and sent designers and dyes. Without them there would be no Pochampally silk. Many a village tradition is really a very good government project.
+After independence the new state wanted work in the villages and something of its own to show to the world. Boards for handicrafts and handlooms were set up. The best known of their people was Kamaladevi Chattopadhyay. They held exhibitions, bought, and sent weavers to learn. Without that there would be no Pochampally silk. Many a village tradition is really a very good government project.
 
 @2 1960 | One society for all
-Weavers’ co-operatives followed. The society buys the yarn, sets a price for each design and sells the sari. In good decades it protected people from the merchant. In bad ones it was run by one. Today there are about five hundred such societies in Telangana, and a good many exist only on paper. [6]
+Weavers’ co-operatives followed. The society buys the yarn, sets a price for each design and sells the sari. It is meant to protect people from the merchant. Today there are about five hundred such societies in Telangana. [6] The protected name *Pochampally ikat* belongs to two associations of this kind, one of weavers and one of makers of silk saris. [4]
 
-@3 2026 | Uniform and election promise
+@3 2026 | A day in August
 ![ikat]
-Cabin crews have worn ikat, and film stars and ministers do. There is a tax on handloom, and there is a promise to abolish it. There is insurance of five lakh rupees for a weaver’s family [6], and there are advertisements with the pictures of leaders. What weavers have been asking for since 1950 is something duller: yarn at a steady price, and buyers who pay within a month.
+Air India has dressed its cabin crews in Pochampally silk. [4] Every year on the seventh of August there is a National Handloom Day. There is insurance of five lakh rupees for a weaver’s family. [6] Governments of every colour have been photographed with a loom. What keeps a loom going is something duller: yarn at a steady price, and buyers who pay soon.
 
 ? Who had the idea of sending weavers to Banaras?
 - A king | He was gone by then.
@@ -141,13 +141,13 @@ Cabin crews have worn ikat, and film stars and ministers do. There is a tax on h
 > A sari costs what a printed one costs ten times over. Where does it go?
 
 @1 1950 | A hundred and twenty rupees
-~told Weavers like to tell how Kamaladevi Chattopadhyay ordered the first three silk ikat saris and paid a hundred and twenty rupees for them. [7] It was more than a clerk’s monthly pay, and the news was round the villages by evening.
+~told The story goes that Kamaladevi Chattopadhyay ordered three of the first silk ikat saris and paid a hundred and twenty rupees for them. [7] Whether that was the price of one or of all three, the reports don’t say clearly.
 
 @3 2026 | Two ways of looking at a price tag
 ![mothkur]
 !chart bars | What two adults earn in 25 days | weaving seven ikat saris at home: 10000-12000; the same days as farm or building labourers, together: 20000-25000 | Rupees. The first line is what a weaver told Telangana Today in August 2026. The second is our own estimate, at 400 to 500 rupees a day each. | 6
 
-In the shop a cotton ikat sari starts at roughly two thousand rupees, a silk one at roughly eight thousand. For double ikat in silk there is no limit. The part of it that reaches the loom gets smaller with every hand in between: master weaver, wholesaler, shop, card fee.
+In the shop a cotton ikat sari starts at roughly two thousand rupees, a silk one at roughly eight thousand. For double ikat in silk there is no limit. The part of it that reaches the loom gets smaller with every hand in between.
 
 @3 2026 | How to buy one
 Look at the back. On ikat both sides are the same, because the colour is in the thread. On a print the back is paler. Then look at the edges of the pattern: feathered in one direction means single ikat, in both directions means double. Then ask for the name of the weaver. In Pochampally itself you can often go and see the person.
@@ -163,15 +163,15 @@ Look at the back. On ikat both sides are the same, because the colour is in the 
 
 @1 1930 | What can be counted
 ![close]
-Tying favours certain shapes. A diamond is easy, a circle is torture, a face is all but impossible. So the patterns are those of a chessboard: *diamond, square, zigzag, step*. They have friendly names, such as cat’s paw, chickpea, and tortoise. It suited the time. When educated women in Delhi were looking for something to wear that was Indian without being either a temple or a village, this was it.
+Tying favours certain shapes. A diamond is easy, a circle is torture, a face is all but impossible. So the patterns are those of a chessboard: *diamond, square, zigzag, step*. It suited the time. When educated women in Delhi were looking for something to wear that was Indian without being either a temple or a village, this was it.
 
 @3 2026 | Is it still Pochampally if it was made in Surat?
 ![ikat]
-The printed copy costs four hundred rupees, and a girl who wears it to college likes it just as well. You can’t forbid somebody a diamond. The law protects the name, not the pattern. It is worth being clear about what is lost: not the look of it, but the twenty-five days.
+The printed copy costs a fraction, and a girl who wears it to college likes it just as well. You can’t forbid somebody a diamond. The law protects the name, not the pattern. It is worth being clear about what is lost: not the look of it, but the twenty-five days.
 
 @3 2026 | Go and see
 ![lake]
-The village is about forty kilometres east of Hyderabad. There is the hall where the hundred acres were given, a small museum, and a good many front doors that stand open. Listen for the double knock of the loom. If you hear it from the street, you can ask to come in.
+The village is about forty kilometres east of Hyderabad. The gift of the hundred acres is remembered there. Go on a working day, and walk through the lanes behind the shops. Listen for the double knock of the loom. If you hear it from the street, you can ask to come in.
 
 ? Why are there hardly any figures of gods in ikat?
 - Religion forbids it | Kalamkari and temple saris are full of them.
@@ -193,10 +193,11 @@ Its name has been protected since 2005. A real one is as strong in colour on the
 2 | Saree weaving, Pochampally, Gaatha | https://gaatha.org/Craft-of-India/saree-weaving-pochampally/
 3 | On the growth of ikat in Telangana, Textile: Cloth and Culture, 2025 | https://doi.org/10.1080/14759756.2025.2588864
 4 | Pochampally sari, Wikipedia | https://en.wikipedia.org/wiki/Pochampally_sari
-5 | Asu machine distribution, World Weavers | https://world-weavers.org/asu-machine-distribution
+5 | Chintakindi Mallesham, Wikipedia | https://en.wikipedia.org/wiki/Chintakindi_Mallesham
 6 | Gloom in the lives behind the loom, Telangana Today, 29 August 2026 | https://telanganatoday.com/rewind-gloom-in-the-lives-behind-the-loom-giving-telanganas-weavers-their-due
 7 | Of intricate patterns and unique motifs, Telangana Today | https://telanganatoday.com/of-intricate-patterns-and-unique-motifs
 8 | Bhoodan movement, Wikipedia | https://en.wikipedia.org/wiki/Bhoodan_movement
+9 | Mallesham, Wikipedia | https://en.wikipedia.org/wiki/Mallesham
 
 ## watch
 !clip NDrQFGE_tWA | 0:00 | 6:39 | The making of a Pochampally ikat | Sushmita Kalangi | A quiet film of the whole process, with English subtitles.
