@@ -51,7 +51,7 @@ In 2018 a reporter counted four families who could still do it. [1] In December 
 ![pots]
 
 !steps
-1 | Prepare the cloth | | Handspun cotton is coated with a paste of sawdust, tamarind seeds, rice starch, white clay and tree gum. Then it dries. [1] | Tamarind-seed paste is a very good glue. With clay in it the cloth gets smooth and stiff, but can still be rolled up.
+1 | Prepare the cloth | | Handspun cotton is coated with a paste of sawdust, tamarind seeds, rice starch, white clay and tree gum. [1] It gets three coats, and each has to be quite dry before the next. [4] | Tamarind-seed paste is a very good glue. With clay in it the cloth gets smooth and stiff, but can still be rolled up.
 2 | The same again | | A second coat, and it dries once more. [1] | The first one fills the holes. The second makes the surface on which a fine brush can run.
 3 | Draw | | The painter draws the scene straight onto the cloth. | There is no sketch on paper. The singer has told him what must be in it.
 4 | Lay in the red | ground | The whole ground is painted red, right up to the edge of every figure. The figures stay white. | This is the moment that decides everything. Red can’t be covered with yellow.
@@ -192,6 +192,7 @@ In December 2026 there were seven families, with almost fifty painters.
 1 | From scrolls to masks, The News Minute, 2018 | https://www.thenewsminute.com/article/scrolls-masks-how-telanganas-400-yr-old-cheriyal-paintings-have-evolved-87843
 2 | Cheriyal scrolls, with Sai Kiran Varma and Anaïs Da Fonseca, Scroll.in | https://amp.scroll.in/article/869992/scroll_in
 3 | The long life of a story, Deccan Chronicle, 14 December 2026 | https://www.deccanchronicle.com/tabloid/hyderabad-chronicle/the-long-life-of-a-story-2013858
+4 | Cheriyal scroll painting, Wikipedia | https://en.wikipedia.org/wiki/Cheriyal_scroll_painting
 
 ## watch
 !clip Az84thxQcmw | 0:00 | end | Cheriyal Scroll Painting: Step by Step, by Merugoju Madhu | CSD Crafts | A painter shows every step, from the chalked cloth to the last black line.
