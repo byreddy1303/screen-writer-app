@@ -175,7 +175,7 @@ Look for the joins, where one print meets the next. They never fit perfectly. Th
 - By the price tag | It can say anything.
 = In a handmade thing the mistakes are the proof.
 
-## bench
+## bench27
 making 2 | blocks | Print a strip yourself. First the outline, then the colour, and see how hard it is to hit the same place twice.
 
 ## retell

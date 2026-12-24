@@ -77,7 +77,7 @@ export function read(o: Reading): HTMLElement {
   /* ---------- the wide parts ---------- */
 
   const steps = (list: Step[]) => h('ol', { class: 'tsteps' }, ...list.map((x, i) => h('li', {}, x.pic && s.pics[x.pic] ? photo(s.pics[x.pic], { css: 330, open: () => look(s.pics[x.pic!]) }) : null, h('h4', {}, h('span', {}, String(i + 1)), x.title), h('p', {}, ...rich(x.text)), x.why ? h('p', { class: 'why' }, h('b', {}, 'Why '), ...rich(x.why)) : null)))
-  const wide = (p: Beat['parts'][number]): HTMLElement | null => (p.t === 'steps' ? steps(p.steps) : p.t === 'clip' ? film(p.clip) : p.t === 'chart' ? (() => { const c = chart(p.chart); if (p.chart.source) c.querySelector('p')!.append(' ', h('sup', {}, cite(p.chart.source))); return c })() : p.t === 'try' ? h('section', { class: 'attempt' }, h('p', { class: 'invite' }, p.say), TRY[p.what]?.() ?? h('p', {}, '')) : null)
+  const wide = (p: Beat['parts'][number]): HTMLElement | null => (p.t === 'steps' ? steps(p.steps) : p.t === 'clip' ? film(p.clip) : p.t === 'chart' ? (() => { const c = chart(p.chart); if (p.chart.source) c.querySelector('p')!.append(' ', h('sup', {}, cite(p.chart.source))); return c })() : p.t === 'try' && TRY[p.what] ? h('section', { class: 'attempt' }, h('p', { class: 'invite' }, p.say), TRY[p.what]()) : null)
 
   /* ---------- a scene ---------- */
 
