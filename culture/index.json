@@ -1,6 +1,6 @@
 {
  "format": 1,
- "rev": 29967855,
+ "rev": 29967857,
  "stories": {
   "amaravati": {
    "h": "9020f3a36466",
@@ -435,7 +435,7 @@
    "k": 0
   },
   "oggu": {
-   "h": "9f35eda53f23",
+   "h": "4bcba197f904",
    "c": {
     "file": "Oggu Katha - Folk Dance Of Telangana - Wikiconference India 2023 - Hyderabad 2023-04-28 8123.jpg",
     "w": 8256,
@@ -444,9 +444,17 @@
     "y": 45,
     "say": "Oggu dancers in Hyderabad, 2023."
    },
+   "w": {
+    "file": "Oggu Katha - Folk Dance Of Telangana - Wikiconference India 2023 - Hyderabad 2023-04-28 8129.jpg",
+    "w": 8256,
+    "h": 5504,
+    "x": 50,
+    "y": 50,
+    "say": "In a line."
+   },
    "hook": "Shepherds who sing their god’s wedding, with a drum called oggu.",
-   "n": 0,
-   "r": 1,
+   "n": 24,
+   "r": 8,
    "f": 2,
    "k": 0
   },
