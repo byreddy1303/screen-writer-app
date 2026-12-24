@@ -1,6 +1,6 @@
 {
  "format": 1,
- "rev": 29967860,
+ "rev": 29967862,
  "stories": {
   "amaravati": {
    "h": "9020f3a36466",
@@ -123,7 +123,7 @@
    "k": 0
   },
   "dappu": {
-   "h": "8a9670ff00c7",
+   "h": "c97d4a7cb5e3",
    "c": {
     "file": "Dappu Artists from Hyderabad 08.jpg",
     "w": 8256,
@@ -132,9 +132,17 @@
     "y": 50,
     "say": "Dappu players in Hyderabad."
    },
-   "hook": "A goatskin on a ring of wood. It called the village to everything, and wasn’t allowed in.",
-   "n": 0,
-   "r": 1,
+   "w": {
+    "file": "Telangana Martyrs Memorial Rally by Dappu Artists.jpg",
+    "w": 8256,
+    "h": 5504,
+    "x": 50,
+    "y": 50,
+    "say": "A rally for those who died for Telangana."
+   },
+   "hook": "A skin on a ring of wood. It called the village to everything, and those who played it had to stay outside.",
+   "n": 27,
+   "r": 8,
    "f": 1,
    "k": 0
   },
