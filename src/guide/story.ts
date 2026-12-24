@@ -73,8 +73,8 @@ export function parse(id: string, raw: string): Story {
       continue
     }
     if (part === 'retell') { s.retell.push(l.trim()); continue }
-    // Experiments that came later than the first ones. An app from before them doesn't know this part, and leaves it out.
-    if (part === 'bench') { const [at, what, say = ''] = cells(l), [lens, n] = at.split(/\s+/), to = s.threads.find(t => t.lens === lens)?.scenes[+n - 1]; if (to && what) to.beats.push({ pics: [], parts: [{ t: 'try', what, say }] }); continue }
+    // Experiments that came later than the first ones, under "bench" and a number. An app from before them doesn't know the part, and leaves it out.
+    if (/^bench\d*$/.test(part)) { const [at, what, say = ''] = cells(l), [lens, n] = at.split(/\s+/), to = s.threads.find(t => t.lens === lens)?.scenes[+n - 1]; if (to && what) to.beats.push({ pics: [], parts: [{ t: 'try', what, say }] }); continue }
     if (part === 'watch') { if ((m = l.match(/^!clip\s+(.+)/))) s.watch.push(clip(m[1])); continue }
     if (part === 'glossary') { const [w, te, say] = cells(l); if (say) s.words.push({ id: w, te, say }); continue }
     if (part === 'sources') { const [n, title, url = ''] = cells(l); if (+n) s.sources.push({ n: +n, title, url }); continue }

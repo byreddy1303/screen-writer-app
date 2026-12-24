@@ -1,6 +1,6 @@
 {
  "format": 1,
- "rev": 29967549,
+ "rev": 29967852,
  "stories": {
   "amaravati": {
    "h": "9020f3a36466",
@@ -91,7 +91,7 @@
    "k": 0
   },
   "cheriyal": {
-   "h": "6543c014ab0c",
+   "h": "2b3bc655cda6",
    "c": {
     "file": "Cheriyal painting - toddy tappers.jpg",
     "w": 1808,
@@ -101,8 +101,8 @@
     "say": "Part of an old scroll that tells the story of the toddy tappers."
    },
    "hook": "A film before there were films: a cloth unrolled scene by scene, with somebody singing.",
-   "n": 0,
-   "r": 1,
+   "n": 22,
+   "r": 8,
    "f": 2,
    "k": 0
   },
@@ -123,7 +123,7 @@
    "k": 0
   },
   "dokra": {
-   "h": "f5c373070bf9",
+   "h": "78d7da34c025",
    "c": {
     "file": "film:Gx5HnePf2mk/3",
     "w": 1280,
@@ -132,14 +132,22 @@
     "y": 50,
     "say": "Three brass lamps from Adilabad. A peacock looks after the oil."
    },
+   "w": {
+    "file": "Dokra from tribes of Bastar DSCN1172 03.jpg",
+    "w": 3600,
+    "h": 2458,
+    "x": 60,
+    "y": 55,
+    "say": "Deer from Bastar, across the border. On their sides you can see the wax threads."
+   },
    "hook": "A lamp that was first made of wax, and then lost.",
-   "n": 0,
-   "r": 1,
+   "n": 23,
+   "r": 7,
    "f": 2,
    "k": 0
   },
   "etikoppaka": {
-   "h": "6fbd6d5533c1",
+   "h": "18b8e6684d7c",
    "c": {
     "file": "Etikoppaka Toys at an Exhibition in Visakhapatnam.JPG",
     "w": 4000,
@@ -148,14 +156,22 @@
     "y": 50,
     "say": "Etikoppaka toys at an exhibition in Visakhapatnam."
    },
+   "w": {
+    "file": "Etikoppaka sculpture at ASR International Airport.jpg",
+    "w": 6000,
+    "h": 4000,
+    "x": 50,
+    "y": 50,
+    "say": "Etikoppaka work, grown large, at the airport."
+   },
    "hook": "Wood that spins, and lac that melts onto it by friction alone.",
-   "n": 0,
-   "r": 1,
+   "n": 26,
+   "r": 8,
    "f": 2,
    "k": 0
   },
   "filigree": {
-   "h": "a1353b4169be",
+   "h": "203054f10cfb",
    "c": {
     "file": "film:sZaN6p6-tNg/1",
     "w": 1280,
@@ -164,9 +180,17 @@
     "y": 50,
     "say": "A box in silver filigree, beside the mallet and the wire."
    },
+   "w": {
+    "file": "film:sZaN6p6-tNg/3",
+    "w": 1280,
+    "h": 720,
+    "x": 50,
+    "y": 45,
+    "say": "A dish. There is more air in it than metal."
+   },
    "hook": "Lace made of silver wire.",
-   "n": 0,
-   "r": 1,
+   "n": 22,
+   "r": 7,
    "f": 3,
    "k": 0
   },
@@ -267,8 +291,16 @@
    "k": 0
   },
   "kondapalli": {
-   "h": "a626757ebfc8",
+   "h": "31ac9807d0e8",
    "c": {
+    "file": "Wood craft models on display at Shilparamam in Hyderabad.jpg",
+    "w": 4000,
+    "h": 3000,
+    "x": 50,
+    "y": 45,
+    "say": "A stall at Shilparamam in Hyderabad: elephants with their riders, gods, and a village at their feet."
+   },
+   "w": {
     "file": "Kondapalli Toys (3404488827).jpg",
     "w": 2960,
     "h": 1851,
@@ -276,14 +308,14 @@
     "y": 50,
     "say": "Kondapalli toys."
    },
-   "hook": "A whole village that weighs less than your phone.",
-   "n": 0,
-   "r": 1,
+   "hook": "Gods, elephants and a whole village street, out of one soft white wood.",
+   "n": 29,
+   "r": 9,
    "f": 2,
    "k": 0
   },
   "kuchipudi": {
-   "h": "24213931ee4e",
+   "h": "d8937171b497",
    "c": {
     "file": "Kuchippudi dance of India by Shagil Kannur 4.jpg",
     "w": 5162,
@@ -292,9 +324,17 @@
     "y": 40,
     "say": "A Kuchipudi dancer."
    },
+   "w": {
+    "file": "Kuchippudi dance of India by Shagil Kannur 3.jpg",
+    "w": 3088,
+    "h": 4631,
+    "x": 50,
+    "y": 35,
+    "say": "The hands tell, the eyes explain."
+   },
    "hook": "She speaks, she sings, she acts, and then she dances on the rim of a brass plate.",
-   "n": 0,
-   "r": 1,
+   "n": 25,
+   "r": 8,
    "f": 2,
    "k": 0
   },
@@ -315,7 +355,7 @@
    "k": 5
   },
   "mangalagiri": {
-   "h": "87e2416bf0f3",
+   "h": "28befeb1dea2",
    "c": {
     "file": "Mangalagiri Gali Gopuram.JPG",
     "w": 4000,
@@ -339,7 +379,7 @@
    "k": 0
   },
   "muggu": {
-   "h": "fd6a62b32ab9",
+   "h": "2622d44bf0b6",
    "c": {
     "file": "Sankranthi muggu guntur (6).jpg",
     "w": 2592,
@@ -349,8 +389,8 @@
     "say": "A street in Guntur at Sankranti."
    },
    "hook": "A line that never breaks, drawn every morning and gone by evening.",
-   "n": 0,
-   "r": 1,
+   "n": 20,
+   "r": 8,
    "f": 2,
    "k": 0
   },
@@ -371,7 +411,7 @@
    "k": 0
   },
   "nirmal": {
-   "h": "d9884bea5d36",
+   "h": "acffa9f3ca63",
    "c": {
     "file": "Nirmal Painting.jpg",
     "w": 2048,
@@ -381,8 +421,8 @@
     "say": "A Nirmal painting: figures in gold and bright colour on a black ground."
    },
    "hook": "Gold on black, and wooden fruit you would like to bite into.",
-   "n": 0,
-   "r": 1,
+   "n": 23,
+   "r": 7,
    "f": 2,
    "k": 0
   },
@@ -419,7 +459,7 @@
    "k": 0
   },
   "pedana": {
-   "h": "5fe81b1a1176",
+   "h": "b905beabfe32",
    "c": {
     "file": "film:94v2REUv6vY/2",
     "w": 1280,
@@ -428,14 +468,22 @@
     "y": 55,
     "say": "Shaking out a printed cloth before it dries on the grass. Pedana."
    },
+   "w": {
+    "file": "Master artist carves a woodblock for textile printing.jpg",
+    "w": 3024,
+    "h": 3024,
+    "x": 50,
+    "y": 65,
+    "say": "A block half carved. The wood is painted white first, so that the drawing can be seen."
+   },
    "hook": "The same dyes as the pen, but with a hundred carved blocks.",
-   "n": 0,
-   "r": 1,
+   "n": 23,
+   "r": 7,
    "f": 3,
    "k": 26
   },
   "pembarthi": {
-   "h": "3baf17e11ca2",
+   "h": "cb358ceec50f",
    "c": {
     "file": "film:p_4cHz7q69c/1",
     "w": 1280,
@@ -444,10 +492,18 @@
     "y": 50,
     "say": "A craftsman of Pembarthi with two of his pieces. The raised hand is an emblem carried at Muharram."
    },
+   "w": {
+    "file": "film:p_4cHz7q69c/3",
+    "w": 1280,
+    "h": 720,
+    "x": 45,
+    "y": 55,
+    "say": "A great round relief on a stand, and shelves of pots."
+   },
    "hook": "Gods beaten out of a sheet of metal, from behind.",
-   "n": 0,
-   "r": 1,
-   "f": 2,
+   "n": 26,
+   "r": 8,
+   "f": 3,
    "k": 0
   },
   "perini": {
@@ -611,7 +667,7 @@
    "k": 27
   },
   "tholu": {
-   "h": "d44da982255e",
+   "h": "37c56ad8a7d5",
    "c": {
     "file": "Hanuman and Ravana in Tholu Bommalata, the shadow puppet tradition of Andhra Pradesh, India.JPG",
     "w": 4801,
@@ -620,9 +676,17 @@
     "y": 50,
     "say": "Hanuman and Ravana, on a lit screen."
    },
+   "w": {
+    "file": "Tholu Bommalata in Janapada Jathara (2018) 05.jpg",
+    "w": 3936,
+    "h": 2624,
+    "x": 50,
+    "y": 50,
+    "say": "At a festival of folk arts in Telangana, 2018."
+   },
    "hook": "A goat skin, a lamp, and all of the Ramayana.",
-   "n": 0,
-   "r": 1,
+   "n": 24,
+   "r": 7,
    "f": 3,
    "k": 0
   },
@@ -675,7 +739,7 @@
    "k": 0
   },
   "veena": {
-   "h": "ae6c75357e2d",
+   "h": "fc29c9c6d444",
    "c": {
     "file": "Bobbili Veena 07.jpg",
     "w": 1600,
@@ -684,9 +748,17 @@
     "y": 50,
     "say": "A Bobbili veena."
    },
+   "w": {
+    "file": "Bobbili Veena 05.jpg",
+    "w": 4000,
+    "h": 3000,
+    "x": 50,
+    "y": 50,
+    "say": "The yali, half lion and half dragon, at the end of the neck."
+   },
    "hook": "One log of jackwood, and twenty-four frets set in wax by ear.",
-   "n": 0,
-   "r": 1,
+   "n": 23,
+   "r": 8,
    "f": 1,
    "k": 0
   },

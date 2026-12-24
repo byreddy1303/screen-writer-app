@@ -216,7 +216,7 @@ The name has been protected since 2010.
 ## pictures
 tower = Mangalagiri Gali Gopuram.JPG | 4000x6000 | 50 40 | The gateway tower of the Narasimha temple, eleven storeys high.
 hill = MANGALAGIRI HILL, ANDHRA PRADESH ,INDIA.jpg | 2256x1496 | 45 50 | The town and its hill.
-panakala = Mangalagiri panakala swamy temple Guntur.jpg | 960x1280 | 50 45 | At the temple on the hill, where jaggery water is offered.
+panakala = Mangalagiri panakala swamy temple Guntur.jpg | 960x1280 | 50 45 | The top of the temple on the hill, with the town below it.
 weaver = film:1bfhnKjxSm8/2 | 1280x720 | 65 45 | A weaver of Mangalagiri at her loom.
 pride = film:1bfhnKjxSm8/3 | 1280x720 | 65 45 | Another, a moment later.
 pit = film:YwXUZRF7uhc/2 | 1280x720 | 45 55 | The pit loom. The weaver sits at floor level, with the feet below it.
