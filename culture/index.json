@@ -1,6 +1,6 @@
 {
  "format": 1,
- "rev": 29967866,
+ "rev": 29967868,
  "stories": {
   "amaravati": {
    "h": "9020f3a36466",
@@ -307,7 +307,7 @@
    "k": 16
   },
   "kavitrayam": {
-   "h": "ee210a2b3066",
+   "h": "b0b8ddedd685",
    "c": {
     "file": "Ganesa writing the Mahabharat.jpeg",
     "w": 1600,
@@ -316,9 +316,17 @@
     "y": 45,
     "say": "Ganesa writes down the Mahabharata while Vyasa dictates."
    },
-   "hook": "One poem, three poets, about two hundred years.",
-   "n": 0,
-   "r": 1,
+   "w": {
+    "file": "Rajamahendravaram godavari photo.jpg",
+    "w": 1872,
+    "h": 4096,
+    "x": 50,
+    "y": 55,
+    "say": "The Godavari at Rajamahendravaram, where Nannaya began."
+   },
+   "hook": "One poem, three poets, two hundred and fifty years.",
+   "n": 23,
+   "r": 7,
    "f": 1,
    "k": 0
   },
