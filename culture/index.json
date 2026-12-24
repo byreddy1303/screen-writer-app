@@ -1,6 +1,6 @@
 {
  "format": 1,
- "rev": 29967875,
+ "rev": 29967877,
  "stories": {
   "amaravati": {
    "h": "9020f3a36466",
@@ -779,7 +779,7 @@
    "k": 0
   },
   "tyagaraja": {
-   "h": "3411c1ee4c1d",
+   "h": "898f8ca87b8b",
    "c": {
     "file": "Sri Tyagaraja Swamy samadhi mandir in Tiruvaiyaru.JPG",
     "w": 2272,
@@ -788,9 +788,17 @@
     "y": 45,
     "say": "His resting place at Tiruvaiyaru, on the Kaveri."
    },
+   "w": {
+    "file": "Thyagaraja samadhi 01.jpg",
+    "w": 3000,
+    "h": 4000,
+    "x": 50,
+    "y": 40,
+    "say": "Inside the shrine."
+   },
    "hook": "He sent the king’s money back and went on singing.",
-   "n": 0,
-   "r": 1,
+   "n": 26,
+   "r": 8,
    "f": 3,
    "k": 0
   },
