@@ -1,6 +1,6 @@
 {
  "format": 1,
- "rev": 29967848,
+ "rev": 29967850,
  "stories": {
   "amaravati": {
    "h": "9020f3a36466",
@@ -315,7 +315,7 @@
    "k": 0
   },
   "kuchipudi": {
-   "h": "24213931ee4e",
+   "h": "d8937171b497",
    "c": {
     "file": "Kuchippudi dance of India by Shagil Kannur 4.jpg",
     "w": 5162,
@@ -324,9 +324,17 @@
     "y": 40,
     "say": "A Kuchipudi dancer."
    },
+   "w": {
+    "file": "Kuchippudi dance of India by Shagil Kannur 3.jpg",
+    "w": 3088,
+    "h": 4631,
+    "x": 50,
+    "y": 35,
+    "say": "The hands tell, the eyes explain."
+   },
    "hook": "She speaks, she sings, she acts, and then she dances on the rim of a brass plate.",
-   "n": 0,
-   "r": 1,
+   "n": 25,
+   "r": 8,
    "f": 2,
    "k": 0
   },
