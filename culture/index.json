@@ -1,6 +1,6 @@
 {
  "format": 1,
- "rev": 29967857,
+ "rev": 29967860,
  "stories": {
   "amaravati": {
    "h": "9020f3a36466",
@@ -59,7 +59,7 @@
    "k": 0
   },
   "bathukamma": {
-   "h": "d2f6537d9c26",
+   "h": "6b71619a67a8",
    "c": {
     "file": "The circle of life.jpg",
     "w": 5346,
@@ -68,9 +68,17 @@
     "y": 55,
     "say": "Women circle the Bathukammas, singing and clapping."
    },
+   "w": {
+    "file": "Bathukamma Immersion in Hyderabad, India.jpg",
+    "w": 5184,
+    "h": 3456,
+    "x": 50,
+    "y": 55,
+    "say": "On the water in Hyderabad."
+   },
    "hook": "Women pile up wild flowers, sing round them, and give them to the lake.",
-   "n": 0,
-   "r": 1,
+   "n": 27,
+   "r": 8,
    "f": 3,
    "k": 0
   },
