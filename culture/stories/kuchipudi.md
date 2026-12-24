@@ -110,7 +110,9 @@ After the fall of Vijayanagara in 1565 artists moved south. Records of Thanjavur
 @1 1700 | Stri vesham
 To play a woman was called *stri vesham*. The Brahmin families of the village expected their sons to learn it. [3] A wig, a plait, jewellery, a sari, a little make-up. [1] But it wasn’t the costume that counted. It was the walk, the look over the shoulder, the voice.
 
-In *Bhamakalapam* the plait is a role of its own. It hangs over the curtain before Satyabhama can be seen, and stands for her pride. ~told It is said that whoever thinks he can dance better than she may cut it off. We know of nobody who has dared to.
+In *Bhamakalapam* the plait is a role of its own. It hangs over the curtain before Satyabhama can be seen, and stands for her pride.
+
+~told It is said that whoever thinks he can dance better than she may cut it off. We know of nobody who has dared to.
 
 @2 1940 | Girls
 Lakshminarayana Sastri began to teach women, and thought out dances for one dancer alone. [1] Without him the pictures on this page would look quite different.
@@ -137,10 +139,14 @@ Today there are more women than men in Kuchipudi. [1] In 2019 a researcher publi
 Between Tana Shah’s present and Aurangzeb’s prohibition there lie only nine years. [1] For the dancers it can hardly have mattered who sat in Golconda or in Delhi. What mattered was whether they were allowed to play in the evening.
 
 @2 1910 | In the name of morality
-The law of 1910 was aimed at the temple dancers. ~argued Its supporters, Indians among them, said that women had to be protected from being exploited. Its opponents said that an art was being killed, and the women’s living along with it. Both had seen something true. [1] It is still being argued today.
+The law of 1910 was aimed at the temple dancers.
+
+~argued Its supporters, Indians among them, said that women had to be protected from being exploited. Its opponents said that an art was being killed, and the women’s living along with it. Both had seen something true. [1] It is still being argued today.
 
 @3 1958 | From then on by application
-After Independence dance became a matter for academies. There are scholarships, prizes, and rules about what counts as “classical”. ~argued Chinna Satyam has been praised for making a rustic form into a classical one. [2] But the word “rustic” is a judgement too. Those who loved it as it was lost something.
+After Independence dance became a matter for academies. There are scholarships, prizes, and rules about what counts as “classical”.
+
+~argued Chinna Satyam has been praised for making a rustic form into a classical one. [2] But the word “rustic” is a judgement too. Those who loved it as it was lost something.
 
 ? What did the law of 1910 mean for a village like Kuchipudi?
 - Nothing at all, it was too small | Its stage stood beside a temple.
@@ -158,7 +164,9 @@ After Independence dance became a matter for academies. There are scholarships, 
 In Vijayawada 6,117 dancers once danced together. It is in the Guinness Book of Records. [1] Every one of them has had a teacher, lessons and a costume. The art no longer lives on one patron. It lives on thousands of parents who wait in front of dance schools.
 
 @3 2026 | What you pay for
-A costume of silk, stitched so that a fan opens between the knees. Bells for the ankles, on leather. A belt, a set of temple jewellery. [1] ~unsure We found no price list that we could vouch for. If a school near you teaches it, ask what the first year costs. Then you will know more than any encyclopedia.
+A costume of silk, stitched so that a fan opens between the knees. Bells for the ankles, on leather. A belt, a set of temple jewellery. [1]
+
+~unsure We found no price list that we could vouch for. If a school near you teaches it, ask what the first year costs. Then you will know more than any encyclopedia.
 
 ? What has taken the place of the sultan’s land?
 - The ticket office alone | Few dancers can live by that.

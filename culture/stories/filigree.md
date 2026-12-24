@@ -32,7 +32,9 @@ An encyclopedia of 1911 was struck by the fact that Indian jewellers still used 
 Under the Nizams, noblemen ordered large and costly pieces. Some of them stand in the Salar Jung Museum in Hyderabad today. [4] In the nineteenth and twentieth centuries many families in the town lived by it. [2] They made boxes for betel, buttons and pills, cigarette cases, ashtrays and flasks for scent. [5] It was what a gentleman had on his table.
 
 @2 1948 | Without the court
-The nobles went, and the wire remained. ~unsure How the craftsmen got through the next decades is told in none of the texts that we have read. They must have found other customers, because they are still there.
+The nobles went, and the wire remained.
+
+~unsure How the craftsmen got through the next decades is told in none of the texts that we have read. They must have found other customers, because they are still there.
 
 @3 2023 | A wheel for every guest
 In September 2023 the leaders of twenty large economies met in Delhi. Two hundred silver badges had been made in Karimnagar for the delegates, in the shape of Ashoka’s wheel. [6] A year later an order came for about four hundred pieces, as presents for the guests at a wedding of the Ambani family: boxes, purses, trays, fruit bowls. [6]

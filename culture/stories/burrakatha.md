@@ -127,7 +127,9 @@ In 1983 Daniel Negers from Paris moved to Peddapuram with his wife. He learned T
 @2 1945 | A monthly wage
 In the 1940s the Communist Party paid Nazar a monthly wage. For it he went from village to village and told stories in which the present day appeared as well. [2] An old battle was suddenly about landlords. A famine was suddenly about those who had stored grain.
 
-He was in prison seven times. [2] ~unsure For which story, and under whom, our source doesn’t say.
+He was in prison seven times. [2]
+
+~unsure For which story, and under whom, our source doesn’t say.
 
 @2 1970 | The state learns from it
 Later governments noticed that it worked. Burrakatha was used for family planning, for teaching people, and for political campaigns. [4]

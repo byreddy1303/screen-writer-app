@@ -100,7 +100,9 @@ For the shrill sounds of battle somebody blew the *pavada*, the hollow bone of a
 @1 1750 | Who does what
 Usually the head of the family leads. Two or three others play with him, among them one or two women. Up to six more help, and learn as they do so. [1] Everybody speaks the figure in his hand. The same people cut the figures, paint them, sing, drum, and carry the bundle to the next village.
 
-The craft is handed on from father to son. [1] ~argued That is what the books say. But the women sing the women’s roles, and without them there would be no Sita. Perhaps the rule described who inherited the chest, and not who could do it.
+The craft is handed on from father to son. [1]
+
+~argued That is what the books say. But the women sing the women’s roles, and without them there would be no Sita. Perhaps the rule described who inherited the chest, and not who could do it.
 
 @3 1992 | Rangamma goes to London
 In 1992 the Dalavai family travelled to America, England and other countries of Europe, and played there. Rangamma led the troupe. [3] At home nothing had changed. They were still poor, the family told a reporter, because hardly anybody in their own state asked for a play. [3]
@@ -159,7 +161,9 @@ If a troupe plays anywhere near you, go. And if you buy a lamp, ask whether its 
 Before Rama comes, *Ketigadu* and *Bangarakka* appear, a pair of clowns, with their friend *Jettupoligadu*. They bow to everybody who has given money, quarrel, and make fun of people. Again and again they burst into the story. [1] They speak like the people in the front row, while Rama speaks in verse. A clown may say things that would cost somebody else his job.
 
 @1 1500 | A Ramayana for this stage
-The *Ranganatha Ramayanam* by Gona Budda Reddy is a Telugu Ramayana which is especially good for playing. The puppeteers have used it for centuries. [1] ~argued When it was written isn’t settled. You can find anything between 1300 and the sixteenth century. [2] [1]
+The *Ranganatha Ramayanam* by Gona Budda Reddy is a Telugu Ramayana which is especially good for playing. The puppeteers have used it for centuries. [1]
+
+~argued When it was written isn’t settled. You can find anything between 1300 and the sixteenth century. [2] [1]
 
 @1 1700 | At Shivaratri
 ![show]

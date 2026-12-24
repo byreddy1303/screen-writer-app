@@ -100,13 +100,17 @@ In 2015 a kilo of wax cost 250 rupees, and a hundred kilos of firewood 450. [3] 
 @1 1940 | Between the others
 A Gond farmer needs bells for his cattle, and his wife wants anklets and rings. That was what the Woj were for. The craft goes from father to son. [3]
 
-The women of the Gonds were the best customers for the brass jewellery. [3] ~unsure What the women of the founders do in the workshop isn’t said in the papers for the protected name. In the picture below you can see for yourself.
+The women of the Gonds were the best customers for the brass jewellery. [3]
+
+~unsure What the women of the founders do in the workshop isn’t said in the papers for the protected name. In the picture below you can see for yourself.
 
 @3 2026 | Suraj has a plan
 ![making]
 A. Suraj is young, and helps his parents. He wants the craft to go on. But he will look for other work too, he told the reporter, because you never know when the next order will come. [5] His people have no field to fall back on. They live by the craft alone. [5]
 
-Athram Dilip, another of them, says quite honestly that their pieces aren’t as finely finished as those from other states. [5] ~argued One might also say: they are less smooth. Many collectors look for just that.
+Athram Dilip, another of them, says quite honestly that their pieces aren’t as finely finished as those from other states. [5]
+
+~argued One might also say: they are less smooth. Many collectors look for just that.
 
 ? What do these families live on if nobody orders anything?
 - On their fields | They have none.

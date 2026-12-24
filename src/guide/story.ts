@@ -126,6 +126,7 @@ export function faults(s: Story): string[] {
   const out: string[] = [], bad = (m: string) => out.push(`${s.id}: ${m}`)
   const used = new Set<number>(), said = new Set<string>()
   const words = (t: string, where: string) => {
+    if (/~(told|argued|unsure)/.test(t)) bad(`a mark of doubt in ${where} stands in the middle of a paragraph, where it isn't read`)
     for (const m of t.matchAll(/\[(\d+)\]/g)) { used.add(+m[1]); if (!s.sources.some(x => x.n === +m[1])) bad(`source [${m[1]}] in ${where} is not listed`) }
     for (const m of t.matchAll(/\{([^}]+)\}/g)) { said.add(m[1]); if (!s.words.some(w => w.id === m[1])) bad(`the word {${m[1]}} in ${where} is not explained`) }
   }

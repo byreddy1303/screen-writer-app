@@ -123,7 +123,9 @@ Up to the nineteenth century veenas from Bobbili were made to entertain kings. [
 The state set up a centre at Gollapalli, and the handicrafts corporation Lepakshi buys the instruments. [4] In 2021 it was by far the biggest buyer. Before that it had been hard to make ends meet, the craftsmen say. [2]
 
 @3 2021 | And who else?
-Teachers and pupils in the towns nearby, and music shops in Bangalore and Chennai. [2] ~argued Some veenas from Thanjavur and Mysore are said to be sold as Bobbili veenas, because the name sounds good. [6] In Thanjavur they would tell the story the other way round. Its veena has twenty-four fixed frets because a minister at the court there is said to have thought of it, around 1600. [1]
+Teachers and pupils in the towns nearby, and music shops in Bangalore and Chennai. [2]
+
+~argued Some veenas from Thanjavur and Mysore are said to be sold as Bobbili veenas, because the name sounds good. [6] In Thanjavur they would tell the story the other way round. Its veena has twenty-four fixed frets because a minister at the court there is said to have thought of it, around 1600. [1]
 
 ? What is the danger when a single office buys nearly everything?
 - It pays too much | That has rarely been heard of.
@@ -162,7 +164,9 @@ Some people from the lane work on building sites today. A labourer earns more th
 ![head]
 In India the goddess of learning is hardly ever seen without a veena. Scholars say that the artists always gave her the most highly developed string instrument of their own time. [1] So on very old pictures it looks quite different.
 
-The veena is often compared with the human body: the bowl is the skull, the neck the spine, and the twenty-four frets are its joints. [1] ~argued People also say that a god lives in each of its parts. For a carver who works on the lion’s head that isn’t a figure of speech.
+The veena is often compared with the human body: the bowl is the skull, the neck the spine, and the twenty-four frets are its joints. [1]
+
+~told People also say that a god lives in each of its parts. For a carver who works on the lion’s head that isn’t a figure of speech.
 
 @2 1960 | The Andhra style
 There are four great ways of playing: Thanjavur, Mysore, Travancore and Vizianagaram. [10] The last is at home here. Emani Sankara Sastry was one of its great players, and so was Chitti Babu, whom everybody simply called Veena Chitti Babu. [1] [11] Look for a recording this evening. The best introduction to this page lasts five minutes, and you need no words for it.

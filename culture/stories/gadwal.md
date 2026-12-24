@@ -21,7 +21,9 @@ age3 = Now | 1980 to today | Silk wins, and the cotton goes missing
 Gadwal lies where the Krishna and the Tungabhadra come close to each other. A local chief, Somanadri, built a fort here around 1700 and ruled a small country of his own around it. [1] Later his successors were vassals of the Nizam of Hyderabad. The town grew up round the fort, with temples inside the walls and wells named after his two wives. [2] A court like that needs weavers.
 
 @1 1850 | The first sari of the festival
-In Tirupati the great yearly festival of Lord Venkateswara lasts nine days. By custom it begins with him being dressed in a sari from Gadwal. [3] The people who sell Gadwal saris say that it was first woven for gods, and only later for people. [1] ~unsure We found nothing to show how old the custom is. No advertisement in the world is worth as much.
+In Tirupati the great yearly festival of Lord Venkateswara lasts nine days. By custom it begins with him being dressed in a sari from Gadwal. [3] No advertisement in the world is worth as much. The people who sell Gadwal saris say that it was first woven for gods, and only later for people. [1]
+
+~unsure We found nothing to show how old the custom is.
 
 @2 1922 | A journey to learn something else
 Raja Sitaram Bhupal wanted his weavers to see how it was done elsewhere, and in 1922 he sent three of them to Banaras. [4] They came back and went on weaving Gadwal. Anyone who compares the two will find that nothing of Banaras rubbed off. [4]

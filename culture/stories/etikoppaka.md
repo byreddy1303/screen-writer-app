@@ -101,7 +101,9 @@ In August 2026 the state opened stores for craftsmen’s wood. The one at Etikop
 > For a long time men turned the wood, and women helped. For a few years now that has been changing.
 
 @1 1900 | Secrets
-In Nakkapalli the recipe for lac was guarded. [1] We don’t know who was allowed to learn it. ~unsure Women gathered the lac in the forest. [1] Nobody wrote down whether they also knew what happened to it afterwards.
+In Nakkapalli the recipe for lac was guarded. [1] We don’t know who was allowed to learn it.
+
+~unsure Women gathered the lac in the forest. [1] Nobody wrote down whether they also knew what happened to it afterwards.
 
 @2 1950 | Gone to the town
 After Independence there was little demand in the neighbourhood, and prices were low. Many went to the towns. [3] People who could turn a bowl to a hair’s breadth were unskilled labourers there.
@@ -144,7 +146,9 @@ On 26 January 2025 the float of Andhra Pradesh drove along Kartavya Path in Delh
 > You pay for the lead that isn’t there. It is hard to see, and that is why it is hard to sell.
 
 @1 1900 | On the platform
-Small kitchens of coloured wood were sold at fairs and weekly markets, at railway stations and bus stands. [1] ~unsure We found no price from that time. They were things for everybody, and not for palaces.
+Small kitchens of coloured wood were sold at fairs and weekly markets, at railway stations and bus stands. [1]
+
+~unsure We found no price from that time. They were things for everybody, and not for palaces.
 
 @3 Lately | Two hundred a month
 A hundred and sixty craftsmen make between 30,000 and 33,000 toys a month. [4] That is about two hundred for each of them, or eight on every working day.
