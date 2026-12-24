@@ -16,6 +16,8 @@ export class InkDoc {
   private sorted: Item[] | null = null
   /** Ids changed since the last save, so a change from another tab can be merged. */
   private dirty = new Set<string>()
+  /** Those being saved just now, and in how many saves. What another tab saved before that is done knows nothing of them. */
+  private away = new Map<string, number>()
   onchange: (step: Step) => void = () => {}
   onsaveable: () => void = () => {}
 
@@ -81,14 +83,14 @@ export class InkDoc {
   load(items: Item[]) {
     this.map = new Map(items.map(i => [i.id, i]))
     this.sorted = null; this.past = []; this.future = []; this.group = null
-    this.dirty.clear()
+    this.dirty.clear(); this.away.clear()
     this.onchange({ del: [], add: [] })
   }
 
   /** Take another tab's version, keeping anything changed here that isn't saved yet. */
   merge(items: Item[]) {
     const next = new Map(items.map(i => [i.id, i]))
-    for (const id of this.dirty) {
+    for (const id of new Set([...this.dirty, ...this.away.keys()])) {
       const mine = this.map.get(id)
       if (mine) next.set(id, mine)
       else next.delete(id)
@@ -97,11 +99,12 @@ export class InkDoc {
     this.onchange({ del: [], add: [] })
   }
 
-  /** Hand over the items to save. */
-  takeForSave(): Item[] { this.dirty.clear(); return [...this.items] }
+  /** Hand over the items to save. Say how that went with `saved` or `retry`. */
+  takeForSave(): Item[] { for (const id of this.dirty) this.away.set(id, (this.away.get(id) ?? 0) + 1); this.dirty.clear(); return [...this.items] }
+  saved(ids: string[]) { for (const id of ids) { const n = (this.away.get(id) ?? 0) - 1; if (n > 0) this.away.set(id, n); else this.away.delete(id) } }
   get unsaved() { return this.dirty.size > 0 }
   /** The save failed: everything here still needs saving. */
-  retry(ids: string[]) { ids.forEach(i => this.dirty.add(i)) }
+  retry(ids: string[]) { this.saved(ids); ids.forEach(i => this.dirty.add(i)) }
   get dirtyIds() { return [...this.dirty] }
 
   private record(s: Step) { this.past.push(s); if (this.past.length > 300) this.past.shift(); this.future = [] }

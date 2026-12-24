@@ -181,3 +181,17 @@ test('long handwriting under a note goes from page to page in its PDF', async ()
   await pause(700); const pdf = await got(() => g.evaluate(() => (window as any).note.w.bar.saveAs('inked'))), all = await seen(pdf)
   assert.ok(all.length <= 2, `${all.length} pages`); assert.ok(all.reduce((n, q) => n + q.n, 0) > 900)
 })
+
+test('a pen just picked up stays in hand, and saving never touches what is written', async () => {
+  await go('4', false); await pen(true)
+  // Two tools, one soon after the other: the first is still being saved when the second is taken.
+  const held = await f.evaluate(async () => {
+    const w = window.reader.w as any, out = new Set<string>(), until = (ms: number) => new Promise(r => setTimeout(r, ms))
+    for (const ms of [90, 125, 140, 180]) { w.setTool('text'); await until(ms); w.setTool('fountain'); for (const t0 = performance.now(); performance.now() - t0 < 420;) { out.add(w.prefs.tool); await until(4) } }
+    return [...out]
+  })
+  assert.deepEqual(held, ['fountain'], 'no other tool comes back')
+  const b = await box('.sheet[data-sheet="4"]'); await stroke(p, wave(b.x + 60, b.y + 120, 120)); await pause(120)
+  const same = await f.evaluate(async () => { const { doc } = window.reader.w as any, was = [...doc.items]; let news = 0; const f = doc.onchange; doc.onchange = (s: unknown) => { news++; f(s) }; await new Promise(r => setTimeout(r, 1200)); doc.onchange = f; return { unsaved: doc.unsaved, news, same: doc.items.every((i: unknown, n: number) => i === was[n]) } })
+  assert.deepEqual(same, { unsaved: false, news: 0, same: true }, 'it is saved, and nothing on the page was as much as painted again for that')
+})

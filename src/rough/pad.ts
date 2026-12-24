@@ -210,7 +210,7 @@ export class Pad {
     s.rec.n = items.length; s.rec.touched = Date.now()
     try {
       const ink = saveSheet(s.rec.id, items), list = saveSet(set, closing)
-      await Promise.all([ink, list]); this.trouble = false
+      await Promise.all([ink, list]); s.doc.saved(ids); this.trouble = false
     } catch (e) {
       s.doc.retry(ids)
       if (!this.around.alive() || this.trouble) return

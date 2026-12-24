@@ -36,6 +36,17 @@ test('a change from another tab keeps what is not saved here yet', () => {
   assert.deepEqual(d.items.map(i => i.id).sort(), ['mine', 'theirs'])
 })
 
+test('nor does it drop what is being saved at that moment', () => {
+  const d = new InkDoc(), a = line('a', [0, 0, 1]), b = line('b', [5, 5, 1], 2)
+  d.change([], [a]); d.takeForSave(); d.saved(['a'])
+  d.change([], [b]); const ids = d.dirtyIds; d.takeForSave()
+  d.merge([a]); assert.ok(d.has('b'), 'the other tab saved before this one was done')
+  d.change([b], []); const gone = d.dirtyIds; d.takeForSave(); d.saved(ids)
+  d.merge([a, b]); assert.ok(!d.has('b'), 'what was rubbed out stays so')
+  d.saved(gone); d.merge([a, b]); assert.ok(d.has('b'), 'once all is saved, the other tab has the last word')
+  d.change([b], []); d.retry(d.dirtyIds); d.merge([a, b]); assert.ok(!d.has('b') && d.unsaved, 'and what couldn’t be saved still has to be')
+})
+
 test('precise eraser cuts between points that are far apart', () => {
   const s = line('a', [0, 0, 0.2, 300, 0, 0.8]), left = rub(s, 150, 0, 10)!
   assert.equal(left.length, 2)

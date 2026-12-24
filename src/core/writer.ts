@@ -561,7 +561,7 @@ export class Writer {
     clearTimeout(this.saveTimer)
     if (!this.doc.unsaved) return
     const ids = this.doc.dirtyIds
-    await this.env.saveInk(this.doc.takeForSave()).catch(err => {
+    await this.env.saveInk(this.doc.takeForSave()).then(() => this.doc.saved(ids), err => {
       this.doc.retry(ids)
       this.toast(String((err as Error)?.message ?? err))
     })
