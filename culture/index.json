@@ -1,6 +1,6 @@
 {
  "format": 1,
- "rev": 29967881,
+ "rev": 29967884,
  "stories": {
   "amaravati": {
    "h": "9020f3a36466",
@@ -499,7 +499,7 @@
    "k": 0
   },
   "pachadi": {
-   "h": "fdc13b38b545",
+   "h": "2be4c362bb9a",
    "c": {
     "file": "UgadiPachadi.JPG",
     "w": 3072,
@@ -508,9 +508,17 @@
     "y": 50,
     "say": "Ugadi pachadi."
    },
+   "w": {
+    "file": "Azadirachta indica flowers in Guntur.jpg",
+    "w": 2272,
+    "h": 1704,
+    "x": 50,
+    "y": 50,
+    "say": "Neem flowers in Guntur. They are the bitter part."
+   },
    "hook": "Six tastes in one spoon, for the year that is about to happen.",
-   "n": 0,
-   "r": 1,
+   "n": 25,
+   "r": 9,
    "f": 1,
    "k": 0
   },
