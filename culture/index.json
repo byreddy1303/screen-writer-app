@@ -1,6 +1,6 @@
 {
  "format": 1,
- "rev": 29967837,
+ "rev": 29967844,
  "stories": {
   "amaravati": {
    "h": "9020f3a36466",
@@ -459,7 +459,7 @@
    "k": 26
   },
   "pembarthi": {
-   "h": "3baf17e11ca2",
+   "h": "cb358ceec50f",
    "c": {
     "file": "film:p_4cHz7q69c/1",
     "w": 1280,
@@ -468,10 +468,18 @@
     "y": 50,
     "say": "A craftsman of Pembarthi with two of his pieces. The raised hand is an emblem carried at Muharram."
    },
+   "w": {
+    "file": "film:p_4cHz7q69c/3",
+    "w": 1280,
+    "h": 720,
+    "x": 45,
+    "y": 55,
+    "say": "A great round relief on a stand, and shelves of pots."
+   },
    "hook": "Gods beaten out of a sheet of metal, from behind.",
-   "n": 0,
-   "r": 1,
-   "f": 2,
+   "n": 26,
+   "r": 8,
+   "f": 3,
    "k": 0
   },
   "perini": {
