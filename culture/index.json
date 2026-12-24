@@ -1,6 +1,6 @@
 {
  "format": 1,
- "rev": 29967884,
+ "rev": 29967887,
  "stories": {
   "amaravati": {
    "h": "9020f3a36466",
@@ -619,7 +619,7 @@
    "k": 0
   },
   "pootharekulu": {
-   "h": "6b10fcf1e449",
+   "h": "0740b3a65240",
    "c": {
     "file": "Pootharekulu 1.jpg",
     "w": 3120,
@@ -628,9 +628,17 @@
     "y": 50,
     "say": "Pootharekulu."
    },
+   "w": {
+    "file": "Traditional earthen stove used for preparing Athreyapuram Pootharekulu in Athreyapuram, Andhra Pradesh 04.jpg",
+    "w": 7008,
+    "h": 3944,
+    "x": 45,
+    "y": 45,
+    "say": "One stroke with the wet cloth, and the sheet is on the pot. Atreyapuram, 2021."
+   },
    "hook": "Paper you can eat.",
-   "n": 0,
-   "r": 1,
+   "n": 24,
+   "r": 8,
    "f": 2,
    "k": 0
   },
