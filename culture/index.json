@@ -1,6 +1,6 @@
 {
  "format": 1,
- "rev": 29967846,
+ "rev": 29967848,
  "stories": {
   "amaravati": {
    "h": "9020f3a36466",
@@ -723,7 +723,7 @@
    "k": 0
   },
   "veena": {
-   "h": "ae6c75357e2d",
+   "h": "fc29c9c6d444",
    "c": {
     "file": "Bobbili Veena 07.jpg",
     "w": 1600,
@@ -732,9 +732,17 @@
     "y": 50,
     "say": "A Bobbili veena."
    },
+   "w": {
+    "file": "Bobbili Veena 05.jpg",
+    "w": 4000,
+    "h": 3000,
+    "x": 50,
+    "y": 50,
+    "say": "The yali, half lion and half dragon, at the end of the neck."
+   },
    "hook": "One log of jackwood, and twenty-four frets set in wax by ear.",
-   "n": 0,
-   "r": 1,
+   "n": 23,
+   "r": 8,
    "f": 1,
    "k": 0
   },
