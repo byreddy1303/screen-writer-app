@@ -1,6 +1,6 @@
 {
  "format": 1,
- "rev": 29967874,
+ "rev": 29967875,
  "stories": {
   "amaravati": {
    "h": "9020f3a36466",
@@ -643,7 +643,7 @@
    "k": 0
   },
   "ramadasu": {
-   "h": "acbd6cadb44c",
+   "h": "ee656c549a95",
    "c": {
     "file": "Ramadasu prison temple in Golconda.jpg",
     "w": 1280,
@@ -652,9 +652,17 @@
     "y": 50,
     "say": "In the prison at Golconda. He is said to have painted and carved these figures himself."
    },
+   "w": {
+    "file": "Sri sita rama temple bhadrachalam temple view best.jpg",
+    "w": 3698,
+    "h": 5547,
+    "x": 45,
+    "y": 50,
+    "say": "The temple at Bhadrachalam."
+   },
    "hook": "He built a temple with the king’s taxes, and sang about it in prison.",
-   "n": 0,
-   "r": 1,
+   "n": 26,
+   "r": 8,
    "f": 2,
    "k": 0
   },
