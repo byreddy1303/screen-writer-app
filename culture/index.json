@@ -1,6 +1,6 @@
 {
  "format": 1,
- "rev": 29967864,
+ "rev": 29967866,
  "stories": {
   "amaravati": {
    "h": "9020f3a36466",
@@ -675,7 +675,7 @@
    "k": 0
   },
   "script": {
-   "h": "52a19c8e901e",
+   "h": "a6008362512c",
    "c": {
     "file": "Andhra Mahabhagavatham Talapatralu.jpg",
     "w": 4160,
@@ -684,9 +684,17 @@
     "y": 50,
     "say": "Potana’s Bhagavatam on palm leaves."
    },
+   "w": {
+    "file": "Ancient Telugu Script displayed at Telugu Museum 1.jpg",
+    "w": 6000,
+    "h": 4000,
+    "x": 50,
+    "y": 50,
+    "say": "How the letters changed, shown at the Telugu Museum."
+   },
    "hook": "Why Telugu is round: because leaves tear.",
-   "n": 0,
-   "r": 1,
+   "n": 25,
+   "r": 9,
    "f": 2,
    "k": 0
   },
