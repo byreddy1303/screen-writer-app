@@ -1,6 +1,6 @@
 {
  "format": 1,
- "rev": 29967852,
+ "rev": 29967855,
  "stories": {
   "amaravati": {
    "h": "9020f3a36466",
@@ -75,7 +75,7 @@
    "k": 0
   },
   "burrakatha": {
-   "h": "d2dbbffab703",
+   "h": "10ca6a3268bb",
    "c": {
     "file": "Burrakatha Artists from Hyderabad 03.jpg",
     "w": 8256,
@@ -84,9 +84,17 @@
     "y": 45,
     "say": "A Burrakatha troupe in Hyderabad."
    },
-   "hook": "Three people, one string, two clay drums, and a government that was afraid of them.",
-   "n": 0,
-   "r": 1,
+   "w": {
+    "file": "Burrakatha performance in Janapada Jathara (2019) 01.jpg",
+    "w": 4320,
+    "h": 3240,
+    "x": 50,
+    "y": 45,
+    "say": "At a festival of folk arts, 2019."
+   },
+   "hook": "Three people, a tambura and two small drums. The best of them went to prison seven times.",
+   "n": 26,
+   "r": 7,
    "f": 1,
    "k": 0
   },
