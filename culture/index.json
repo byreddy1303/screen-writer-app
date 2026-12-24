@@ -1,6 +1,6 @@
 {
  "format": 1,
- "rev": 29967870,
+ "rev": 29967872,
  "stories": {
   "amaravati": {
    "h": "9020f3a36466",
@@ -827,7 +827,7 @@
    "k": 0
   },
   "vemana": {
-   "h": "d275d4f02595",
+   "h": "58b5b78bb344",
    "c": {
     "file": "VEmana.jpg",
     "w": 1336,
@@ -836,9 +836,17 @@
     "y": 40,
     "say": "Vemana, as he is usually shown."
    },
+   "w": {
+    "file": "Temple of yogi vemana.jpg",
+    "w": 4000,
+    "h": 3000,
+    "x": 50,
+    "y": 50,
+    "say": "His temple."
+   },
    "hook": "Four short lines that everybody knows by heart.",
-   "n": 0,
-   "r": 1,
+   "n": 27,
+   "r": 8,
    "f": 2,
    "k": 0
   },
