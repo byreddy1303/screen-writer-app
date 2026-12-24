@@ -1,6 +1,6 @@
 {
  "format": 1,
- "rev": 29967872,
+ "rev": 29967874,
  "stories": {
   "amaravati": {
    "h": "9020f3a36466",
@@ -19,7 +19,7 @@
    "k": 0
   },
   "annamayya": {
-   "h": "b3510356a288",
+   "h": "960ab76e216e",
    "c": {
     "file": "Tirumala Temple 989.jpg",
     "w": 6000,
@@ -37,8 +37,8 @@
     "say": "Annamayya, at the Telugu Museum."
    },
    "hook": "Thirty-two thousand songs to one god, and a locked room full of copper.",
-   "n": 0,
-   "r": 1,
+   "n": 26,
+   "r": 8,
    "f": 2,
    "k": 0
   },
