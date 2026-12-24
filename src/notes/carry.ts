@@ -2,7 +2,7 @@ import { bounds, transform } from '../core/geometry'
 import type { Item } from '../core/types'
 import type { Artist, Doc } from '../pages/document'
 import { keyOf, pathOf } from '../pages/keys'
-import { ACROSS, amend, cardOf, folded, wideOf, type Board, type Box, type Card, type Size } from './graph'
+import { ACROSS, amend, around, boxOf, cardOf, folded, meets, wideOf, type Board, type Box, type Card, type Size } from './graph'
 
 /**
  * Handwriting belongs to the card it lies on. It goes wherever that card goes,
@@ -23,6 +23,42 @@ export function lyingOn(doc: Doc, items: readonly Item[], key: string, boxes: Bo
   const p = doc.page(key), u = p.own.w / ACROSS, at = p.shift ?? { x: 0, y: 0 }
   return doc.inkFor(items, key).filter(({ item, tf }) => { const b = bounds(item), x = ((b.x + b.w / 2) * tf.s + tf.dx - at.x) / u, y = ((b.y + b.h / 2) * tf.s + tf.dy - at.y) / u; return boxes.some(o => x > o.x && x < o.x + o.w && y > o.y && y < o.y + o.h) })
 }
+
+/** Handwriting that lies on no note: what was written close together, as one patch, and where that is on the board. */
+export interface Patch extends Box { id: string; items: Item[]; /** The same more closely: a long slanting line is nowhere near most of the box round it. */ parts: Box[] }
+/** A stroke in pieces, each with the box round it. */
+function piecesOf(i: Item): Box[] {
+  if (i.type !== 'stroke') return [bounds(i)]
+  const { pts } = i, r = i.size / 2 + 1, out: Box[] = []
+  let x0 = pts[0], y0 = pts[1], x1 = x0, y1 = y0
+  const end = (x: number, y: number) => { out.push({ x: x0 - r, y: y0 - r, w: x1 - x0 + r * 2, h: y1 - y0 + r * 2 }); x0 = x1 = x; y0 = y1 = y }
+  for (let n = 3; n < pts.length; n += 3) {
+    const ax = pts[n - 3], ay = pts[n - 2], steps = Math.max(1, Math.ceil(Math.hypot(pts[n] - ax, pts[n + 1] - ay) / 20))
+    for (let k = 1; k <= steps; k++) {
+      const x = ax + ((pts[n] - ax) * k) / steps, y = ay + ((pts[n + 1] - ay) * k) / steps
+      x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y)
+      // The next begins where this one ends.
+      if (x1 - x0 > 30 || y1 - y0 > 30) end(x, y)
+    }
+  }
+  end(0, 0)
+  return out
+}
+export function patches(doc: Doc, items: readonly Item[], key: string, b: Board, size: (id: string) => Size): Patch[] {
+  const p = doc.page(key), u = p.own.w / ACROSS, at = p.shift ?? { x: 0, y: 0 }, gone = folded(b), cards = b.cards.filter(c => !gone.has(c.id)).map(c => boxOf(c, size))
+  let out: Omit<Patch, 'id'>[] = []
+  for (const { item, tf } of doc.inkFor(items, key)) {
+    const on = (k: Box): Box => ({ x: (k.x * tf.s + tf.dx - at.x) / u, y: (k.y * tf.s + tf.dy - at.y) / u, w: (k.w * tf.s) / u, h: (k.h * tf.s) / u }), one = on(bounds(item)), x = one.x + one.w / 2, y = one.y + one.h / 2
+    if (cards.some(o => x > o.x && x < o.x + o.w && y > o.y && y < o.y + o.h)) continue
+    const parts = piecesOf(item).map(on), near = out.filter(o => meets(one, o, 12) && o.parts.some(a => parts.some(b => meets(a, b, 12))))
+    out = out.filter(o => !near.includes(o))
+    out.push({ ...around([one, ...near]), items: [item, ...near.flatMap(o => o.items)], parts: [...parts, ...near.flatMap(o => o.parts)] })
+  }
+  return out.map((o, i) => ({ ...o, id: `ink:${i}` }))
+}
+/** A board on which that handwriting counts as if it were notes, so that nothing is put down on top of it. */
+export const crowded = (b: Board, l: readonly Patch[]): Board => (l.length ? { ...b, cards: [...b.cards, ...l.map(({ id, x, y, w, h }): Card => ({ id, x, y, w, h, at: 0, doc: { type: 'doc' } }))] } : b)
+export const uncrowded = (b: Board): Board => (b.cards.some(c => c.id.startsWith('ink:')) ? { ...b, cards: b.cards.filter(c => !c.id.startsWith('ink:')) } : b)
 
 /** Cards that are not to be seen as they are: folded away, or shrunk to a line. */
 const away = (b: Board) => new Set([...folded(b), ...b.cards.filter(c => c.min).map(c => c.id)])

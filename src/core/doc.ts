@@ -66,6 +66,15 @@ export class InkDoc {
     if (s) { this.past.push(s); s.also?.redo(); this.put(s) }
   }
 
+  /** Undo one particular change made elsewhere, whatever came after it. */
+  withdraw(also: Also) {
+    this.end()
+    const i = this.past.findIndex(s => s.also === also)
+    if (i < 0) return
+    const [s] = this.past.splice(i, 1)
+    this.future.push(s); also.undo(); this.put({ del: s.add, add: s.del })
+  }
+
   /** Correct items without it counting as something to undo. */
   amend(items: Item[]) { if (items.length) this.put({ del: items, add: items }) }
 

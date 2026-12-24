@@ -86,7 +86,7 @@ export class Easel {
     if (!waiting.length || busy > 1) { if (!this.jobs.size) this.after(); return }
     const at = waiting.map(j => ({ j, far: this.o.far(j.key) })).sort((a, b) => a.far - b.far)
     // Scrolled past, and a long way off by now.
-    for (const { j, far } of at) if (far > LOST && !this.o.near(j.key)) { this.jobs.delete(j.key); j.end() }
+    for (const { j, far } of at) if (far > LOST && !this.o.near(j.key)) { this.jobs.delete(j.key); j.end(); if (!this.drawn.has(j.key)) this.o.clear(j.key) }
     const [first] = at
     if (!this.jobs.has(first.j.key)) return this.after()
     if (busy && first.far > 0) return

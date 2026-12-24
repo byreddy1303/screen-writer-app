@@ -2,7 +2,9 @@ import { Editor, type JSONContent } from '@tiptap/core'
 import { clothOf } from '../app/cloths'
 import { h } from '../app/ui'
 import { HOUSE } from '../core/frames'
+import type { Item } from '../core/types'
 import { ACROSS, APART, around, boxOf, branch, cardOf, EDGE, folded, HUES, lineOf, makeWay, markOf, meets, sizeIn, SLIDE, treeOf, wideOf, type Board, type Box, type Card, type Pin, type Size, type Tree } from './graph'
+import { crowded, uncrowded, type Patch } from './carry'
 import { titleOf } from './keep'
 import { boxed, CHALK, dress, seat, shows, TYPE, typeOf, type Setting } from './onpage'
 
@@ -19,7 +21,10 @@ export interface Hand {
   list: boolean
   editor(card: Card): Partial<ConstructorParameters<typeof Editor>[0]>
   /** Something settled by itself, such as how tall a card is. Nothing to undo. */
-  quiet(key: string, b: Board): void
+  quiet(key: string, b: Board, ink?: Item[]): void
+  /** Handwriting that lies on no note, and the same so much further down. */
+  loose?(key: string, b: Board, size: (id: string) => Size): Patch[]
+  lower?(key: string, i: Item, by: number): Item
   /** A press that turned out to be more than a click. */
   press(slide: NoteSlide, e: PointerEvent): void
 }
@@ -105,7 +110,7 @@ export class NoteSlide {
       s.left = `${c.x}px`; s.top = `${c.y}px`; s.width = c.fit ? '' : `${c.w}px`; s.maxWidth = c.fit ? `${page ? Math.max(60, Math.min(c.w, page.w - c.x - 12)) : c.w}px` : ''; s.fontFamily = c.font ?? ''
       // On a page, words are all in one colour until a mark or a branch gives them another.
       s.setProperty('--c', !page ? hueOf(t, c.id) : c.hue !== undefined ? HUES[c.hue % HUES.length] : mark && !mapped(t, c.id) ? mark.c : mapped(t, c.id) ? hueOf(t, c.id) : page.dark ? CHALK : HUES[0])
-      el.classList.toggle('fit', !!c.fit); el.classList.toggle('boxed', !!page && frame); el.classList.toggle('plain', !frame); const ink = c.ink && shows(page, c.ink) ? c.ink : ''; el.classList.toggle('inked', !!ink); s.color = ink
+      el.classList.toggle('fit', !!c.fit); el.classList.toggle('boxed', !!page && frame); el.classList.toggle('wordy', !frame); const ink = c.ink && shows(page, c.ink) ? c.ink : ''; el.classList.toggle('inked', !!ink); s.color = ink
       const cloth = ink ? clothOf(c.finish, ink).split(' ') : []; for (const k of [...el.classList]) if (/^(cloth$|c-)/.test(k) && !cloth.includes(k)) el.classList.remove(k); if (cloth[0]) el.classList.add(...cloth)
       // Nothing follows how it begins, so in recall all of it is covered.
       if (page) el.classList.toggle('brief', (c.doc?.content ?? []).filter(n => n.type !== 'paragraph' || n.content?.length).length < 2)
@@ -199,9 +204,15 @@ export class NoteSlide {
     if (!tall.size) return
     b = { ...b, cards: b.cards.map(c => (tall.has(c.id) ? { ...c, ...tall.get(c.id) } : c)) }
     // On ruled paper, what is moved down goes on to the next line.
-    const { on } = this
-    for (const id of grew) b = makeWay(b, sizeIn(b), id, on ? (k, y) => seat(on, cardOf(b, k)!, y - APART / 2, true) : undefined)
-    this.hand.quiet(this.key, b)
+    const { on } = this, before = this.b, ink = on || !grew.length ? [] : this.hand.loose?.(this.key, before, sizeIn(before)) ?? [], was = new Map(ink.map(p => [p.id, p.y]))
+    for (const id of grew) {
+      if (on) { b = makeWay(b, sizeIn(b), id, (k, y) => seat(on, cardOf(b, k)!, y - APART / 2, true)); continue }
+      // On a white slide the handwriting under it makes way as well, unless it touched the note before it grew, and so belongs to it.
+      const old = boxOf(cardOf(before, id)!, sizeIn(before)), free = ink.filter(p => !p.parts.some(q => meets(old, q, 6))), next = makeWay(crowded(b, free), i => { const c = cardOf(b, i) ?? free.find(p => p.id === i); return { w: c && 'items' in c ? c.w : wideOf(c), h: c?.h ?? 44 } }, id)
+      for (const p of free) p.y = cardOf(next, p.id)!.y
+      b = uncrowded(next)
+    }
+    this.hand.quiet(this.key, b, ink.filter(p => p.y !== was.get(p.id)).flatMap(p => p.items.map(i => this.hand.lower!(this.key, i, p.y - was.get(p.id)!))))
   }
 
   /* ---------- finding things ---------- */

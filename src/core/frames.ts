@@ -35,12 +35,16 @@ export function shadowOf(el: Element): ShadowRoot | null {
 }
 const isShadow = (n: Node): n is ShadowRoot => n.nodeType === 11 && 'host' in n
 
-/** The element this one is laid out inside, stepping out of slots, web components and frames. */
+/**
+ * The element this one is laid out inside, stepping out of slots, web components
+ * and frames. It never leaves the window we are in ourselves: every tab of Kalam
+ * is a frame too, and what lies around that is no part of the page.
+ */
 export function above(el: Element): Element | null {
   if (el.assignedSlot) return el.assignedSlot
   if (el.parentElement) return el.parentElement
   const root = el.getRootNode()
-  return isShadow(root) ? root.host : outerFrame(el)
+  return isShadow(root) ? root.host : foreign(el) ? outerFrame(el) : null
 }
 export const foreign = (el: Element) => el.ownerDocument !== document
 

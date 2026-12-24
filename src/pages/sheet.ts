@@ -351,6 +351,8 @@ async function show(p: Page, again = false) {
   if (!el.hasAttribute(HOUSE)) { el.toggleAttribute(HOUSE, true); w?.tend(el); skirts() }
   await easel.show(p, again)
 }
+/** A jump may land on pages that the browser hasn't said anything about yet. What is in view is seen to before it is shown. */
+function landed() { for (const k of laid()) { const r = elOf(k).getBoundingClientRect(); if (r.bottom > 0 && r.top < innerHeight && !near.has(k) && !elOf(k).hasAttribute(HOUSE)) void show(doc.page(k)) } }
 /** What a page looks like has changed: draw it again, now or when it is next wanted. */
 const repaint = (k: string) => { size(doc.page(k)); if (drawn.has(k) || near.has(k)) void show(doc.page(k), true); else easel.forget(k) }
 /** Its words, laid over it unseen so they can be selected. */
@@ -472,6 +474,12 @@ function reorder(next: string[], land?: string) {
   layPages(); keep(); panel.render(); w.refresh()
   return slides() || land ? go(now) : Promise.resolve()
 }
+/** The same, and undone in its turn like anything that was written: after taking out a slide, ⌘Z brings it back. */
+function shuffle(next: string[], land?: string, was = doc.slides()) {
+  const from = doc.slideOf(doc.order[now]), step = { undo: () => void reorder(was, from), redo: () => void reorder(next, land), here: () => true }
+  w.doc.alongside(step)
+  return { step, done: reorder(next, land) }
+}
 const many = (n: number) => `${n} ${slides() ? 'slide' : 'page'}${n === 1 ? '' : 's'}`
 
 export const pages = {
@@ -486,12 +494,12 @@ export const pages = {
     const out = new Set(pagesOut), was = doc.slides(), left = was.filter(k => !out.has(k)), at = doc.slideOf(doc.order[now]), el = elOf(at)
     if (!left.length) return w.toast('Keep at least one. A PDF can’t be empty.')
     if (out.has(at)) foldPicture(el)
-    void reorder(left, out.has(at) ? (was.slice(was.indexOf(at)).find(k => !out.has(k)) ?? left[left.length - 1]) : at)
-    w.toast(`Removed ${many(was.length - left.length)}.`, { label: 'Undo', run: () => void reorder(was, at) }, 8000)
+    const { step } = shuffle(left, out.has(at) ? (was.slice(was.indexOf(at)).find(k => !out.has(k)) ?? left[left.length - 1]) : at)
+    w.toast(`Removed ${many(was.length - left.length)}.`, { label: 'Undo', run: () => w.doc.withdraw(step) }, 8000)
   },
   restore() {
-    const back = doc.removed()
-    doc.putBack(back); void reorder(doc.order, back[0]); w.toast(`Put back ${many(back.length)}.`)
+    const back = doc.removed(), was = doc.slides()
+    doc.putBack(back); shuffle(doc.slides(), back[0], was); w.toast(`Put back ${many(back.length)}.`)
   },
   move(keys: string[], before: number) {
     const { order } = doc
@@ -503,7 +511,7 @@ export const pages = {
       w.doc.alongside({ undo: () => set(was), redo: () => set(now2), here: () => true }); return set(now2)
     }
     const not = (k: string) => !keys.includes(k)
-    void reorder([...order.slice(0, before).filter(not), ...order.filter(k => keys.includes(k)), ...order.slice(before).filter(not)])
+    shuffle([...order.slice(0, before).filter(not), ...order.filter(k => keys.includes(k)), ...order.slice(before).filter(not)])
   },
   insert(after: string, at?: HTMLElement) { addMenu(at ?? $('rail'), after) },
   starred: (k: string) => !!meta.stars?.includes(k),
@@ -532,7 +540,8 @@ function runOn() {
 function slip(keys: string[], after: string) {
   if (!keys.length) return
   const i = doc.order.indexOf(doc.slideOf(after)) + 1
-  void reorder([...doc.order.slice(0, i), ...keys, ...doc.order.slice(i)], keys[0]).then(() => unroll(elOf(keys[0]), 460))
+  // Undone, they are only taken out, like any other.
+  void shuffle([...doc.order.slice(0, i), ...keys, ...doc.order.slice(i)], keys[0]).done.then(() => unroll(elOf(keys[0]), 460))
 }
 async function addPaper(paper: Paper, after: string, a4: boolean) {
   const p = doc.page(doc.slideOf(after)), s = a4 ? { w: 794, h: 1123 } : p.own
@@ -945,7 +954,7 @@ async function main() {
   }
 
   stage.addEventListener('pointerdown', e => { const k = (e.target as Element).closest<HTMLElement>('.sheet[data-sheet]')?.dataset.sheet; if (!slides() && paired() && k && doc.order[now] !== k) { held = { key: k, y: scrollY }; now = doc.order.indexOf(k); mark() } })
-  addEventListener('scroll', () => { if (!slides()) { const i = scrolledTo(); if (i !== now) { now = i; mark() } } }, { passive: true })
+  addEventListener('scroll', () => { if (!slides()) { landed(); const i = scrolledTo(); if (i !== now) { now = i; mark() } } }, { passive: true })
   const zoomBy = (k: number) => { custom = true; setZoom(zoom * k) }
   $('in').onclick = () => zoomBy(1.2); $('out').onclick = () => zoomBy(1 / 1.2)
   $('zoom').onclick = () => { custom = false; refit() }

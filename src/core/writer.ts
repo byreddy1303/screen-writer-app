@@ -615,7 +615,7 @@ export class Writer {
     this.spread()
     for (const l of this.layers.values()) l.measure()
     this.look(false)
-    for (const l of this.layers.values()) if (!l.sync()) l.redraw()
+    for (const l of this.layers.values()) l.redraw()
     this.editor?.place(); this.drawLiveSoon(); this.emit()
   }
 
@@ -676,12 +676,11 @@ export class Writer {
     for (const l of all()) {
       if (once && !fresh && !l.stirred()) continue
       const again = back ? l.measure() : l.glance()
-      const anew = l.sync()
-      if (!anew && again) l.redraw()
+      l.sync()
       if (!l.moved()) continue
       any = true
       const { shift } = l.about()
-      this.moves.push([Math.round(performance.now()), anew || again ? 'painted' : 'shifted', Math.round(shift.x), Math.round(shift.y), Math.round(l.el?.scrollTop ?? scrollY), l.el?.scrollHeight ?? 0])
+      this.moves.push([Math.round(performance.now()), again ? 'painted' : 'shifted', Math.round(shift.x), Math.round(shift.y), Math.round(l.el?.scrollTop ?? scrollY), l.el?.scrollHeight ?? 0])
       if (this.moves.length > 60) this.moves.shift()
     }
     this.bars.cut(all())
@@ -799,13 +798,13 @@ export class Writer {
     const one = step.add.length === 1 && !step.del.length ? step.add[0] : null
     if (one && one.type !== 'cover' && this.visible(one) && one.z >= this.doc.topZ) {
       const l = this.on(one)
-      const moved = l?.measure(one)
+      l?.measure(one)
       // Highlighter over pale ink on a dark slide changes that ink, so then everything is painted again.
-      if (l && !l.sync()) { if (moved || (isMarker(one) && this.sight.lit(one))) l.redraw(); else l.draw(one) }
+      if (l) { const lit = isMarker(one) && this.sight.lit(one); if (!lit) l.draw(one); l.sync(lit ? [one] : undefined) }
     } else {
       for (const l of this.layers.values()) l.measure()
-      this.look(false)
-      for (const l of this.layers.values()) if (!l.sync()) l.redraw()
+      const all = [...step.del, ...step.add, ...this.look(false)]
+      for (const l of this.layers.values()) l.sync(all)
     }
     this.drawLiveSoon(); this.emit()
   }
@@ -817,7 +816,7 @@ export class Writer {
   }
   relayout() {
     this.spread()
-    for (const l of this.layers.values()) { const moved = l.measure(); if (!l.sync() && moved) l.redraw() }
+    for (const l of this.layers.values()) { l.measure(); l.sync() }
     this.editor?.place(); this.drawLiveSoon()
   }
   private bars = new Bars()
@@ -831,7 +830,7 @@ export class Writer {
     for (const l of this.layers.values()) {
       // Ink that isn't carried by this box but is glued to something in it has to be moved by hand.
       const stuck = box && l.el !== box && !(l.el && box.contains(l.el)) && l.items.some(i => { const t = i.anchor && thingOf(i.anchor); return t && t !== box && box.contains(t) })
-      if (!l.sync() && stuck && l.measure()) l.redraw()
+      l.sync(); if (stuck && l.measure()) l.sync()
     }
     this.bars.cut([...this.layers.values()])
     this.editor?.place(); this.drawLiveSoon()
@@ -905,8 +904,8 @@ export class Writer {
    * turned over, or it shows a black bar, and what is beneath can change:
    * slides load late, sites have a day and a night, videos move on.
    */
-  private look(repaint = true, onlyNew = false) {
-    if (this.gesture || document.hidden) return
+  private look(repaint = true, onlyNew = false): Item[] {
+    if (this.gesture || document.hidden) return []
     const seen: [Layer, Item, Tf][] = [], { night } = this
     for (const l of this.layers.values()) {
       const o = l.origin()
@@ -917,22 +916,23 @@ export class Writer {
       }
     }
     // Everything new, and a few of the rest in turn, so a page full of highlighter costs no more than a page with a little.
-    const fresh = seen.filter(([, i]) => !this.lit.has(i.id)), changed = new Set<Layer>(), before = this.sure
-    if (onlyNew && !fresh.length) return
+    const fresh = seen.filter(([, i]) => !this.lit.has(i.id)), changed: Item[] = [], before = this.sure
+    if (onlyNew && !fresh.length) return changed
     const known = onlyNew ? [] : seen.filter(([, i]) => this.lit.has(i.id)), some = known.length > 8 ? Array.from({ length: 8 }, (_, k) => known[(this.from + k) % known.length]) : known
     if (!onlyNew) this.from += 8
     for (const [l, i, t] of [...fresh, ...some]) {
       const is = this.onDark(l, i, t)
       if (is === null) continue
-      if (is !== this.sight.lit(i)) changed.add(l)
+      if (is !== this.sight.lit(i)) changed.push(i)
       this.lit.set(i.id, is)
     }
     const met = this.doc.items.filter(i => this.lit.has(i.id) && isMarker(i) && (i.glow || night))
     this.sure = met.length > 0 && met.every(i => this.lit.get(i.id))
-    if (this.sure !== before) for (const l of this.layers.values()) if (l.items.some(i => isMarker(i) && !this.lit.has(i.id))) changed.add(l)
-    if (repaint) for (const l of changed) l.redraw()
+    if (this.sure !== before) for (const l of this.layers.values()) changed.push(...l.items.filter(i => isMarker(i) && !this.lit.has(i.id)))
+    if (repaint && changed.length) for (const l of this.layers.values()) { const mine = changed.filter(i => l.items.includes(i)); if (mine.length) l.sync(mine) }
     // A slide that should be dark and isn't is probably still being drawn.
     if (seen.some(([, i]) => isMarker(i) && i.glow && this.lit.get(i.id) === false)) { if (this.retries++ < 30) this.lookSoon(150) } else this.retries = 0
+    return changed
   }
 
   /** After something is moved: is it on something dark now? */
@@ -1845,7 +1845,7 @@ export class Writer {
     const layer = this.on(item)!, isNew = !item.id, { words } = this.prefs
     // Words that stand on a line of their own are done with when Return is pressed.
     const single = !isNew && item.type === 'text' && (item.font === 'hand' || (item.font === words.font && item.face === words.face)) && !item.w && !item.text.includes('\n')
-    const swap = (id: string) => { this.editing = id; this.spread(); if (!layer.sync()) layer.redraw() }
+    const swap = (id: string) => { this.editing = id; this.spread(); layer.redraw() }
     const el = document.createElement('textarea')
     el.className = `editor ${item.type}`
     if (item.type === 'text' && item.w) el.classList.add('wraps')

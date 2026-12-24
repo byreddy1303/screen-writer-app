@@ -283,7 +283,9 @@ export class Typing {
     if (!f.hidden) {
       const a = e.view.coordsAtPos(s.from), b = e.view.coordsAtPos(s.to), r = f.getBoundingClientRect(), y = Math.min(a.top, b.top) - r.height - 10
       f.style.left = `${Math.max(8, Math.min(innerWidth - r.width - 8, (a.left + (b.top > a.bottom ? e.view.dom.getBoundingClientRect().right : b.right)) / 2 - r.width / 2))}px`
-      f.style.top = `${y > 60 ? y : Math.max(a.bottom, b.bottom) + 10}px`
+      // Never over the bars at the top, which may reach further down here than there.
+      const bars = [...document.querySelectorAll<HTMLElement>('body > header, #notebar:not([hidden])')].map(x => x.getBoundingClientRect().bottom)
+      f.style.top = `${y > Math.max(54, ...bars) + 6 ? y : Math.max(a.bottom, b.bottom) + 10}px`
     }
     const kind = free ? (e.isActive('table') ? 'table' : e.isActive('codeBlock') ? 'code' : '') : ''
     if (c.dataset.kind !== kind) {
