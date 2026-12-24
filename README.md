@@ -91,7 +91,7 @@ Tithi, star, yoga and karana are worked out from the positions of the Sun and Mo
 - Small numbers lead to where each fact was read. A legend is marked as one, and so is what nobody knows.
 - As you read, a cloth grows on a small loom. Questions come back in **Practise** just before you would forget them.
 
-New stories arrive by themselves. So far 43 of the 44 are told in full; the others have their pictures, their films and a short page.
+All 44 are told in full: about six hours of reading, 88 films, and an experiment for most of them. New stories and corrections arrive by themselves.
 
 The borders in the app come from the same cloths. Each part of the app wears its own, and each document wears the one on its cover.
 

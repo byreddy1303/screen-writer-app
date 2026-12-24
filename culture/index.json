@@ -1,6 +1,6 @@
 {
  "format": 1,
- "rev": 29967887,
+ "rev": 29967889,
  "stories": {
   "amaravati": {
    "h": "9020f3a36466",
@@ -707,7 +707,7 @@
    "k": 0
   },
   "sakinalu": {
-   "h": "40328be18bd8",
+   "h": "c0287e62eb67",
    "c": {
     "file": "Sakinalu, dark and light-2159.jpg",
     "w": 3888,
@@ -716,9 +716,17 @@
     "y": 50,
     "say": "Sakinalu, light and dark."
    },
+   "w": {
+    "file": "film:spOH0R9oouI/3",
+    "w": 1280,
+    "h": 720,
+    "x": 50,
+    "y": 45,
+    "say": "More than three rounds in this house. And somebody has already tried one."
+   },
    "hook": "Rings of rice dough, laid by hand without lifting it.",
-   "n": 0,
-   "r": 1,
+   "n": 25,
+   "r": 8,
    "f": 2,
    "k": 0
   },
