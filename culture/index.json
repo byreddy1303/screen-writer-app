@@ -1,6 +1,6 @@
 {
  "format": 1,
- "rev": 29967877,
+ "rev": 29967881,
  "stories": {
   "amaravati": {
    "h": "9020f3a36466",
@@ -43,7 +43,7 @@
    "k": 0
   },
   "avakaya": {
-   "h": "7b99dfcc6e88",
+   "h": "57971255fd70",
    "c": {
     "file": "Aavakaya.JPG",
     "w": 3656,
@@ -52,9 +52,17 @@
     "y": 50,
     "say": "Avakaya."
    },
+   "w": {
+    "file": "Aavakaaya mukkalu,jaadi..JPG",
+    "w": 2592,
+    "h": 1944,
+    "x": 50,
+    "y": 50,
+    "say": "The pieces of mango, stone and all, beside the jar."
+   },
    "hook": "Raw mango, mustard, chilli and oil, and then you wait.",
-   "n": 0,
-   "r": 1,
+   "n": 27,
+   "r": 9,
    "f": 3,
    "k": 0
   },
