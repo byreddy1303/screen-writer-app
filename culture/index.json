@@ -1,6 +1,6 @@
 {
  "format": 1,
- "rev": 29967868,
+ "rev": 29967870,
  "stories": {
   "amaravati": {
    "h": "9020f3a36466",
@@ -619,7 +619,7 @@
    "k": 0
   },
   "pothana": {
-   "h": "b48203fc8889",
+   "h": "75c39eac2c3d",
    "c": {
     "file": "Andhra Mahabhagavatham Talapatralu.jpg",
     "w": 4160,
@@ -628,9 +628,17 @@
     "y": 50,
     "say": "His Bhagavatam on palm leaves."
    },
+   "w": {
+    "file": "HEROSTONE - BAMMERA.jpg",
+    "w": 2900,
+    "h": 3077,
+    "x": 50,
+    "y": 50,
+    "say": "A hero stone at Bammera, his village."
+   },
    "hook": "A farmer who wouldn’t give his poem to a king.",
-   "n": 0,
-   "r": 1,
+   "n": 27,
+   "r": 8,
    "f": 1,
    "k": 0
   },
