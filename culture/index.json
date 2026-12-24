@@ -1,6 +1,6 @@
 {
  "format": 1,
- "rev": 29967862,
+ "rev": 29967864,
  "stories": {
   "amaravati": {
    "h": "9020f3a36466",
@@ -267,7 +267,7 @@
    "k": 0
   },
   "gussadi": {
-   "h": "dec9801b85f5",
+   "h": "5de7b9affd27",
    "c": {
     "file": "Deity performer.jpg",
     "w": 7722,
@@ -276,9 +276,17 @@
     "y": 40,
     "say": "A Gussadi dancer."
    },
+   "w": {
+    "file": "Gussadi Dandari 44.jpg",
+    "w": 6000,
+    "h": 4000,
+    "x": 50,
+    "y": 50,
+    "say": "The dance goes round."
+   },
    "hook": "Peacock feathers, ash, and a god who walks from village to village.",
-   "n": 0,
-   "r": 1,
+   "n": 28,
+   "r": 9,
    "f": 2,
    "k": 0
   },
