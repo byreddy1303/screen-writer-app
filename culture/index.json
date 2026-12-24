@@ -1,6 +1,6 @@
 {
  "format": 1,
- "rev": 29967850,
+ "rev": 29967851,
  "stories": {
   "amaravati": {
    "h": "9020f3a36466",
@@ -667,7 +667,7 @@
    "k": 27
   },
   "tholu": {
-   "h": "d44da982255e",
+   "h": "37c56ad8a7d5",
    "c": {
     "file": "Hanuman and Ravana in Tholu Bommalata, the shadow puppet tradition of Andhra Pradesh, India.JPG",
     "w": 4801,
@@ -676,9 +676,17 @@
     "y": 50,
     "say": "Hanuman and Ravana, on a lit screen."
    },
+   "w": {
+    "file": "Tholu Bommalata in Janapada Jathara (2018) 05.jpg",
+    "w": 3936,
+    "h": 2624,
+    "x": 50,
+    "y": 50,
+    "say": "At a festival of folk arts in Telangana, 2018."
+   },
    "hook": "A goat skin, a lamp, and all of the Ramayana.",
-   "n": 0,
-   "r": 1,
+   "n": 24,
+   "r": 7,
    "f": 3,
    "k": 0
   },
