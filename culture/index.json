@@ -1,6 +1,6 @@
 {
  "format": 1,
- "rev": 29967844,
+ "rev": 29967846,
  "stories": {
   "amaravati": {
    "h": "9020f3a36466",
@@ -123,7 +123,7 @@
    "k": 0
   },
   "dokra": {
-   "h": "f5c373070bf9",
+   "h": "78d7da34c025",
    "c": {
     "file": "film:Gx5HnePf2mk/3",
     "w": 1280,
@@ -132,9 +132,17 @@
     "y": 50,
     "say": "Three brass lamps from Adilabad. A peacock looks after the oil."
    },
+   "w": {
+    "file": "Dokra from tribes of Bastar DSCN1172 03.jpg",
+    "w": 3600,
+    "h": 2458,
+    "x": 60,
+    "y": 55,
+    "say": "Deer from Bastar, across the border. On their sides you can see the wax threads."
+   },
    "hook": "A lamp that was first made of wax, and then lost.",
-   "n": 0,
-   "r": 1,
+   "n": 23,
+   "r": 7,
    "f": 2,
    "k": 0
   },
@@ -163,7 +171,7 @@
    "k": 0
   },
   "filigree": {
-   "h": "a1353b4169be",
+   "h": "203054f10cfb",
    "c": {
     "file": "film:sZaN6p6-tNg/1",
     "w": 1280,
@@ -172,9 +180,17 @@
     "y": 50,
     "say": "A box in silver filigree, beside the mallet and the wire."
    },
+   "w": {
+    "file": "film:sZaN6p6-tNg/3",
+    "w": 1280,
+    "h": 720,
+    "x": 50,
+    "y": 45,
+    "say": "A dish. There is more air in it than metal."
+   },
    "hook": "Lace made of silver wire.",
-   "n": 0,
-   "r": 1,
+   "n": 22,
+   "r": 7,
    "f": 3,
    "k": 0
   },
