@@ -15,6 +15,7 @@ for c in CommandLine.arguments[1].split(separator: ";") {
   case "glide": let a = at, t = Date(); var q = 0.0; while q < 1 { wait(8); q = min(1, Date().timeIntervalSince(t) * 1000 / max(n[2], 1)); at = CGPoint(x: a.x + (n[0] - a.x) * q, y: a.y + (n[1] - a.y) * q); moved() }
   case "hold": let a = at, t = Date(); var i = 0; while Date().timeIntervalSince(t) * 1000 < n[0] { i += 1; at = CGPoint(x: a.x + (n.count > 1 ? n[1] * sin(Double(i) * 1.7) : 0), y: a.y + (n.count > 1 ? n[1] * cos(Double(i) * 2.3) : 0)); moved(); wait(8) }; at = a
   case "wait": wait(n[0])
+  case "touching": button = 0     // Goes on where another hand left off.
   case "down": button = w.count > 1 ? (w[1] == "middle" ? 2 : 1) : 0; post(button == 0 ? .leftMouseDown : button == 2 ? .otherMouseDown : .rightMouseDown, button == 0 ? .left : button == 2 ? .center : .right); wait(10)
   case "up": let b = button; button = -1; post(b == 0 ? .leftMouseUp : b == 2 ? .otherMouseUp : .rightMouseUp, b == 0 ? .left : b == 2 ? .center : .right); wait(10)
   case "keydown", "keyup": let e = CGEvent(keyboardEventSource: src, virtualKey: CGKeyCode(n[0]), keyDown: what == "keydown")!; e.flags = flags(w.count > 2 ? w[2] : nil); e.post(tap: .cghidEventTap); wait(10)
