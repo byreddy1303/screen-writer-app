@@ -4,12 +4,12 @@
 cd "$(dirname "$0")/../.."; APP=/Applications/Joystick.app; mkdir -p /tmp/out; BAD=0
 ok() { echo "ok    $*"; }; no() { echo "FAIL  $*"; BAD=1; }; shot() { screencapture -x -t jpg "/tmp/out/$1.jpg"; }
 hears() { for _ in $(seq 1 "$3"); do grep -q "$2" "$1" 2>/dev/null && return 0; sleep 0.5; done; return 1; }
-sw_vers -productVersion; swiftc -swift-version 5 -O Tests/mac/hand.swift -o build/hand || exit 1
+sw_vers -productVersion; swiftc -swift-version 5 -O Tests/mac/hand.swift -o build/hand || exit 1; swiftc -swift-version 5 -O Tests/mac/straight.swift -o build/straight
 DB="/Library/Application Support/com.apple.TCC/TCC.db"; row() { sudo sqlite3 "$DB" "SELECT $1 FROM access WHERE service='kTCCServiceAccessibility' AND client='com.kalyan.joystick'"; }
 
 # 1. The first time. Without the permission it says so, and asks.
 rm -rf $APP; cp -R build/Joystick.app /Applications/; open $APP --args --log /tmp/joy.log; hears /tmp/joy.log " ready " 20 && ok "it opens" || no "it opens"; sleep 2; cat /tmp/joy.log; shot welcome
-W=($(build/hand windows | grep '^3 ')); echo "welcome window: ${W[*]}"; X=${W[1]:-0} Y=${W[2]:-0} R=$((${W[1]:-0} + ${W[3]:-0})) B=$((${W[2]:-0} + ${W[4]:-0}))
+W=($(build/hand windows | grep '^0 ')); echo "welcome window: ${W[*]}"; X=${W[1]:-0} Y=${W[2]:-0} R=$((${W[1]:-0} + ${W[3]:-0})) B=$((${W[2]:-0} + ${W[4]:-0}))
 [ ${#W[@]} = 5 ] && ok "the welcome window shows" || no "the welcome window shows"
 build/hand "move $((X + 90)) $((B - 40)); wait 200; down; wait 60; up"; for i in 1 2 3; do sleep 2.5; shot asked$i; done
 echo "macOS keeps: $(row 'auth_value, auth_reason, length(csreq)')"; row 'hex(csreq)' | xxd -r -p > /tmp/kept.bin; KEPT=$(csreq -r /tmp/kept.bin -t 2>&1); echo "it will know the app by: $KEPT"
@@ -18,10 +18,10 @@ if [ -n "$(row client)" ]; then sudo sqlite3 "$DB" "UPDATE access SET auth_value
 else csreq -r='identifier "com.kalyan.joystick"' -b /tmp/req.bin; sudo sqlite3 "$DB" "INSERT INTO access VALUES('kTCCServiceAccessibility','com.kalyan.joystick',0,2,4,1,X'$(xxd -p /tmp/req.bin | tr -d '\n')',NULL,0,'UNUSED',NULL,0,1700000000,NULL,NULL,'UNUSED',1700000000);"; fi
 hears /tmp/joy.log " allowed$\| allowed true" 30 && ok "it notices the switch by itself" || no "it notices the switch by itself"
 osascript -e 'tell application "System Settings" to quit' 2>&1; pkill -x universalAccessAuthWarn; sleep 1.5; shot ready
-W=($(build/hand windows | grep '^3 ')); X=${W[1]:-0} R=$((${W[1]:-0} + ${W[3]:-0})) B=$((${W[2]:-0} + ${W[4]:-0})); echo "welcome window: ${W[*]}"
+W=($(build/hand windows | grep '^0 ')); X=${W[1]:-0} R=$((${W[1]:-0} + ${W[3]:-0})) B=$((${W[2]:-0} + ${W[4]:-0})); echo "welcome window: ${W[*]}"
 build/hand "move $((X + 38)) $((B - 82)); wait 200; down; wait 60; up"; hears /tmp/joy.log "login true" 6 && ok "it can open at login" || no "it can open at login"; shot login
 build/hand "move $((X + 38)) $((B - 82)); wait 200; down; wait 60; up"; hears /tmp/joy.log "login false" 6 && ok "and stop doing so" || no "and stop doing so"
-build/hand "move $((R - 62)) $((B - 40)); wait 200; down; wait 60; up"; sleep 1; [ -z "$(build/hand windows | grep '^3 ')" ] && ok "Start puts the window away" || no "Start puts the window away"
+build/hand "move $((R - 62)) $((B - 40)); wait 200; down; wait 60; up"; sleep 1; [ -z "$(build/hand windows | grep '^0 ')" ] && ok "Start puts the window away" || no "Start puts the window away"
 [ "$(defaults read com.kalyan.joystick welcomed 2>/dev/null)" = 1 ] && ok "and it won't show again" || no "and it won't show again"
 ps -axo pid,%cpu,rss,comm | grep -i "MacOS/Joystick" | grep -v grep
 

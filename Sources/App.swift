@@ -81,7 +81,7 @@ final class App: NSObject, NSApplicationDelegate, KnobOwner {
 
   // MARK: the knob
 
-  func pressed(_ e: NSEvent) { if e.subtype == .tabletPoint { pen = "a pen, with pressure (\(String(format: "%.2f", e.pressure)))" }; driver.press(.knob) }
+  func pressed(_ e: NSEvent) { if e.subtype == .tabletPoint { pen = "a pen, with pressure (\(String(format: "%.2f", e.pressure)))" }; driver.press(.knob, e.timestamp * 1000) }
   func released() { driver.letGo(.knob) }
   func moved(to q: NSPoint, done: Bool) { if driver.going { driver.halt() }; knob.put(q); if done { p.place = knob.middle; driver.aim.dropped = (knob.centre, Driver.now); Log.say("moved to \(knob.centre.x),\(knob.centre.y)") } }
   func close() { Log.say("closed"); NSApp.terminate(nil) }
@@ -91,7 +91,7 @@ final class App: NSObject, NSApplicationDelegate, KnobOwner {
   // MARK: the one permission it needs
 
   func askForLeave() {
-    if welcome == nil { welcome = WelcomeWindow(ask: { [weak self] in self?.openSetting() }, closed: { [weak self] in self?.welcome = nil; self?.p.welcomed = true }) }
+    if welcome == nil { welcome = WelcomeWindow(ask: { [weak self] in self?.openSetting() }, closed: { [weak self] in self?.welcome = nil; if Post.allowed { self?.p.welcomed = true } }) }
     welcome?.show(allowed: Post.allowed)
     guard watch == nil, !Post.allowed else { return }
     // macOS doesn't say when the switch is turned on, so look now and then until it is.

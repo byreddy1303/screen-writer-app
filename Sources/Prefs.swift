@@ -62,6 +62,8 @@ enum Spot {
     doubts = 0; from = p; return p
   }
   static func aimed(at p: Vec) { sent = p }
+  /// The same for a place that came with an event.
+  static func real(_ p: Vec) -> Vec { if let s = sent, (p - s).length < 2, (from - s).length > 2 { return from }; return p }
   /// Nothing is being scrolled any more, so the pointer must be where the pen left it.
   static func settle() { if let s = sent, (fromTop(NSEvent.mouseLocation) - s).length < 2, (from - s).length > 2 { back(to: from) }; sent = nil; doubts = 0 }
   static func back(to p: Vec) { CGWarpMouseCursorPosition(CGPoint(x: p.x, y: p.y)); CGAssociateMouseAndMouseCursorPosition(1) }

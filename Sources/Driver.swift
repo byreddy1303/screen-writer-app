@@ -7,7 +7,7 @@ final class Driver: NSObject, Ground {
   let aim = Aim(), rings = Rings()
   private(set) lazy var stick = Stick(self)
   private unowned let knob: Knob
-  private var hold: Hold?, asked = false, begun = 0.0, target: (at: Vec, win: Win?) = (Vec(), nil), link: CADisplayLink?, activity: NSObjectProtocol?, word: (text: String, until: Double, hint: Bool)?, escape: Any?
+  private var hold: Hold?, asked = false, gone: Double?, up: Any?, begun = 0.0, target: (at: Vec, win: Win?) = (Vec(), nil), link: CADisplayLink?, activity: NSObjectProtocol?, word: (text: String, until: Double, hint: Bool)?, escape: Any?
   private(set) var pulled = false
   /// For the report: what the last few presses were, and what they moved.
   private(set) var story: [String] = []
@@ -15,6 +15,8 @@ final class Driver: NSObject, Ground {
 
   init(_ k: Knob) { knob = k; super.init() }
   static var now: Double { CACurrentMediaTime() * 1000 }
+  /// An event's own time, if it makes sense.
+  private static func when(_ t: Double?) -> Double { let n = now; if let t, t <= n, n - t < 2000 { return t }; return n }
 
   // MARK: what the engine moves
 
@@ -28,21 +30,27 @@ final class Driver: NSObject, Ground {
 
   // MARK: pressing and letting go
 
-  func press(_ h: Hold) {
+  /// `t` is when the pen came down, which can be a while before this is reached if the Mac is busy.
+  func press(_ h: Hold, _ t: Double? = nil) {
     guard hold == nil else { return }
     guard Post.allowed else { refused?(); return }
     let p = Spot.pen, s = Prefs.shared, f = (Spot.nearest(NSEvent.mouseLocation) ?? NSScreen.screens[0]).frame, top = Spot.fromTop(NSPoint(x: f.minX, y: f.maxY))
     target = h == .knob ? aim.find(knob: knob.centre, clear: knob.radius + 6) : (p, Aim.top(p, aim.windows()))
     stick.feel = Feel(boost: s.boost, reach: s.reach, grab: s.grab, rails: s.rails); stick.kept = s.kept
-    begun = Self.now; hold = h; pulled = false; asked = h == .knob && NSEvent.pressedMouseButtons & 1 != 0; word = nil
+    begun = Self.when(t); hold = h; pulled = false; gone = nil; asked = h == .knob && NSEvent.pressedMouseButtons & 1 != 0; word = nil
     stick.press(p, begun, Edge(x0: top.x, y0: top.y, x1: top.x + f.width, y1: top.y + f.height))
     Log.say("press \(h.rawValue) at \(p.x),\(p.y) moves \(target.win?.app ?? "nothing") \(target.win?.id ?? 0) at \(target.at.x),\(target.at.y)")
+    // The knob is hidden while it is pulled, but the pen's events still come here, with their own time and place.
+    if h == .knob, up == nil {
+      up = NSEvent.addLocalMonitorForEvents(matching: .leftMouseUp) { [weak self] e in self?.letGo(.knob, e.timestamp * 1000, (e.cgEvent?.location).map { Vec(x: $0.x, y: $0.y) }); return e }
+    }
     run()
   }
-  func letGo(_ h: Hold? = nil) {
+  func letGo(_ h: Hold? = nil, _ t: Double? = nil, _ at: Vec? = nil) {
     guard let was = hold, h == nil || h == was else { return }
-    hold = nil; stick.move(Spot.pen)
-    let kind = stick.lift(Self.now), what = String(describing: kind)
+    if let u = up { NSEvent.removeMonitor(u); up = nil }
+    hold = nil; gone = nil; stick.move(at.map(Spot.real) ?? Spot.pen)
+    let kind = stick.lift(max(begun, Self.when(t))), what = String(describing: kind)
     if kind == .pull { Prefs.shared.kept = stick.kept }
     knob.hide(false)
     story.append("\(was.rawValue) \(what) \(Int(Self.now - begun)) ms on \(target.win?.app ?? "nothing")"); story = Array(story.suffix(6))
@@ -51,7 +59,7 @@ final class Driver: NSObject, Ground {
     run()
   }
   /// Whatever is moving stands still.
-  func halt() { if stick.cruise != nil { Log.say("halt") }; hold = nil; stick.stop(); word = nil; finish() }
+  func halt() { if stick.cruise != nil { Log.say("halt") }; hold = nil; if let u = up { NSEvent.removeMonitor(u); up = nil }; stick.stop(); word = nil; finish() }
   var going: Bool { stick.cruise != nil }
 
   /// A few words beside the knob, for a moment.
@@ -76,8 +84,10 @@ final class Driver: NSObject, Ground {
   @objc private func tick(_ l: CADisplayLink) {
     let t = l.timestamp > 0 ? l.timestamp * 1000 : Self.now
     if let h = hold {
-      stick.move(Spot.pen)
-      if h == .knob, asked, NSEvent.pressedMouseButtons & 1 == 0 { letGo() }
+      if h == .knob, asked, NSEvent.pressedMouseButtons & 1 == 0 {
+        // The pen is up, but its event isn't here yet. It has a frame to arrive, and nothing moves in the meantime.
+        if let g = gone { letGo(nil, g) } else { gone = Self.now; return }
+      } else { stick.move(Spot.pen) }
     }
     let more = stick.frame(t)
     show(t)
