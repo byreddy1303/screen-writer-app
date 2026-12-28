@@ -39,6 +39,14 @@ export interface Anchor {
   h?: number
   /** Written entirely inside a box that hides what overflows, so it is hidden with the rest. */
   within?: true
+  /** In a typed note: the letter in its paragraph, counted as the editor counts them. */
+  at?: number
+  /** For what marks words, such as an underline or a ring: `at` is the first letter of them, and this comes after their last. */
+  to?: number
+  /** Those words have been taken out, so it isn't to be seen until they are back. */
+  lost?: true
+  /** Beside the words rather than on them, so it goes up and down with their line, but not along it. */
+  side?: true
 }
 
 /**

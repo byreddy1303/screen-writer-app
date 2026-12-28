@@ -257,7 +257,7 @@ test('after downloading, slides can still be removed, put back, and saved again'
   await menu(/^Open as a PDF to edit/)
   const p = await opening; await p.getByRole('toolbar', { name: 'Screen Writer tools' }).waitFor(); await pause(600)
   assert.equal(await p.textContent('#total'), '/ 5')
-  await p.keyboard.press('ArrowRight'); await pause(400); await p.keyboard.press('x'); await pause(300)
+  await p.keyboard.press('ArrowRight'); await pause(400); await p.keyboard.press('x'); await pause(150); await p.keyboard.press('x'); await pause(300)
   assert.equal(await p.textContent('#total'), '/ 4')
   const get = async (name: RegExp) => {
     const wait = p.waitForEvent('download')

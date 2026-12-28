@@ -123,14 +123,27 @@ export function darkAt(x: number, y: number): boolean {
   return matchMedia('(prefers-color-scheme: dark)').matches && /dark/.test(getComputedStyle(document.documentElement).colorScheme)
 }
 
+/** The page something is on. A note slide can grow to the left and upwards, so ink there is measured from a mark on the corner it began with. */
+export const sheetUnder = (e: Element | null | undefined): Element | null => { const s = e?.closest('[data-sheet], [data-own]') ?? null; return s?.hasAttribute('data-own') ? s.querySelector(':scope > [data-sheet]') : s }
+/** In a typed note it is the editor that knows its letters. It tells through this. */
+export interface Print {
+  /** Where a letter of a block is in the window. */
+  place(block: Element, at: number): Pt | null
+  /** The letter nearest a point, and whether the point is on it rather than beside its line. */
+  letter(block: Element, x: number, y: number): { at: number; x: number; y: number; on: boolean } | null
+  /** The words that a stroke of this size marks: their first letter, and where they end. `line` is the height of the line it is on, if it is on one. */
+  words(block: Element, r: Rect, line: number | null): { at: number; to: number; x: number; y: number } | null
+}
+let print: Print | null = null
+export const setPrint = (p: Print | null) => { print = p }
+
 /**
  * Glue a point to the page. Prefers the exact character beneath it, so ink
  * follows a word when text re-wraps; otherwise the element beneath it.
- * `origin` is where the layer's 0,0 is on screen.
+ * `origin` is where the layer's 0,0 is on screen. `marks` is the size of a
+ * stroke that marks the words it lies on, and the height of their line.
  */
-/** The page something is on. A note slide can grow to the left and upwards, so ink there is measured from a mark on the corner it began with. */
-export const sheetUnder = (e: Element | null | undefined): Element | null => { const s = e?.closest('[data-sheet], [data-own]') ?? null; return s?.hasAttribute('data-own') ? s.querySelector(':scope > [data-sheet]') : s }
-export function makeAnchor(x: number, y: number, origin: Pt, slides = false, around: Element | null = null, home: Element | null = null): Anchor | undefined {
+export function makeAnchor(x: number, y: number, origin: Pt, slides = false, around: Element | null = null, home: Element | null = null, marks: { r: Rect; line: number | null } | null = null): Anchor | undefined {
   const page = elementsAt(x, y).map(sheetUnder).find(Boolean) ?? nearest('[data-sheet]', x, y)
   if (page) {
     const r = page.getBoundingClientRect()
@@ -140,8 +153,11 @@ export function makeAnchor(x: number, y: number, origin: Pt, slides = false, aro
     // In a typed note, ink belongs to its paragraph, which keeps its id however the text around it changes.
     const block = elementsAt(x, y).map(e => e.closest('[data-id]')).find(Boolean) ?? nearest('[data-id]', x, y)
     if (!block) return undefined
-    const r = block.getBoundingClientRect()
-    return { path: `[data-id="${block.getAttribute('data-id')}"]`, x: r.left - origin.x, y: r.top - origin.y }
+    // And in that to the words it marks, or else to the letter it is on, or beside.
+    const r = block.getBoundingClientRect(), path = `[data-id="${block.getAttribute('data-id')}"]`, l = print?.letter(block, x, y), m = l?.on && marks ? print!.words(block, marks.r, marks.line) : null
+    if (m) return { path, at: m.at, to: m.to, x: m.x - origin.x, y: m.y - origin.y }
+    if (l) return { path, at: l.at, ...(!l.on && { side: true as const }), x: (l.on ? l.x : r.left) - origin.x, y: l.y - origin.y }
+    return { path, x: r.left - origin.x, y: r.top - origin.y }
   }
   if (around && around !== document.documentElement && around !== document.body) {
     // Ink that spills out of a small box is glued to the box, not to what scrolls inside it.
@@ -477,7 +493,7 @@ export const restless = (a: Anchor) => a.h !== undefined || inFrame(a.path)
 /** Where the glued-to thing is now, or null if the page no longer has it. `clip` is the part of the window it can show in. */
 export function locate(a: Anchor, origin: Pt, home: Element | null = null): { x: number; y: number; w: number; clip?: Rect } | null {
   const spot = spotOf(a, home), { el } = spot
-  if (!el) return null
+  if (!el || a.lost) return null
   let r: Rect | null | undefined = inFrame(a.path) ? reported(a.path, el) : undefined
   const told = r !== undefined
   if (r === undefined) {
@@ -485,6 +501,8 @@ export function locate(a: Anchor, origin: Pt, home: Element | null = null): { x:
       const c = spot.node && charRect(spot.node, spot.off)
       r = c && { x: c.x, y: c.y, w: c.width, h: c.height }
     } else r = a.h === undefined ? rectOf(el) : pictureOf(el)
+    const l = a.at !== undefined && r && (r.w || r.h) ? print?.place(el, a.at) : null
+    if (l) r = { x: a.side ? r!.x : l.x, y: l.y, w: 1, h: 1 }
     if (r && !r.w && !r.h && !r.x && !r.y) r = null
   }
   if (!r) return null
@@ -521,6 +539,26 @@ function caretAt(x: number, y: number, el: Element): { node: Text; offset: numbe
     node = text; offset = text === left || text === here ? text.data.trimEnd().length - 1 : text.data.search(/\S/)
   }
   return node instanceof Text && node.data.trim() ? { node, offset: Math.min(offset, node.data.length - 1) } : null
+}
+
+/**
+ * The printed words that a stroke marks, as a point on them: those a flat one
+ * goes through or lies close under, or those a ring goes round. Null if it
+ * marks none. An underline is on the upper of two lines, though its middle is
+ * mostly nearer to the box of the lower one.
+ */
+export function markedAt(r: Rect, how: 'flat' | 'round'): Pt | null {
+  const print = (x: number, y: number) => {
+    const el = elementsAt(x, y)[0], c = el && !foreign(el) ? caretAt(x, y, el) : null, b = c && charRect(c.node, c.offset)
+    return b && b.height && x > b.left - 14 && x < b.right + 14 ? b : null
+  }
+  const x = r.x + r.w / 2, y = r.y + r.h / 2
+  if (how === 'round') { const b = print(x, y); return b && y > b.top - 2 && y < b.bottom + 2 ? { x, y } : null }
+  for (const part of [0.15, 0.5, 0.85]) for (const up of [0, 8, 16, 24]) {
+    const at = r.x + r.w * part, b = print(at, y - up)
+    if (b && y > b.top + b.height * 0.2 && y < b.bottom + b.height * 0.6) return { x: at, y: b.top + b.height / 2 }
+  }
+  return null
 }
 
 /** One for each document, used again and again: the browser has to keep every range there is up to date with each change to the page. */

@@ -16,6 +16,8 @@ export class InkDoc {
   private sorted: Item[] | null = null
   /** Ids changed since the last save, so a change from another tab can be merged. */
   private dirty = new Set<string>()
+  /** Those being saved just now, and in how many saves. What another tab saved before that is done knows nothing of them. */
+  private away = new Map<string, number>()
   onchange: (step: Step) => void = () => {}
   onsaveable: () => void = () => {}
 
@@ -43,6 +45,14 @@ export class InkDoc {
   /** Remember a change made elsewhere, and any ink that went with it. */
   alongside(also: Also, del: Item[] = [], add: Item[] = []) { this.end(); if (del.length || add.length) this.put({ del, add }); this.record({ del, add, also }) }
 
+  /** The same for what is part of the latest change, such as paper that grew under the pen. One undo takes back both. */
+  along(also: Also) {
+    this.end()
+    const s = this.past.at(-1), had = s?.also
+    if (s) s.also = had ? { undo() { also.undo(); had.undo() }, redo() { had.redo(); also.redo() }, here: () => had.here() || also.here() } : also
+    else this.alongside(also)
+  }
+
   change(del: Item[], add: Item[]) {
     if (!del.length && !add.length) return
     this.put({ del, add })
@@ -66,20 +76,38 @@ export class InkDoc {
     if (s) { this.past.push(s); s.also?.redo(); this.put(s) }
   }
 
-  /** Correct items without it counting as something to undo. */
-  amend(items: Item[]) { if (items.length) this.put({ del: items, add: items }) }
+  /** Undo one particular change made elsewhere, whatever came after it. */
+  withdraw(also: Also) {
+    this.end()
+    const i = this.past.findIndex(s => s.also === also)
+    if (i < 0) return
+    const [s] = this.past.splice(i, 1)
+    this.future.push(s); also.undo(); this.put({ del: s.add, add: s.del })
+  }
+
+  /** Correct items without it counting as something to undo. Undone and done again, they come back corrected. */
+  amend(items: Item[]) {
+    if (!items.length) return
+    const now = new Map(items.map(i => [i.id, i]))
+    for (const s of [...this.past, ...(this.group ? [this.group] : [])].reverse()) {
+      if (!s.add.some(i => now.has(i.id))) continue
+      s.add = s.add.map(i => { const n = now.get(i.id); now.delete(i.id); return n ?? i })
+      if (!now.size) break
+    }
+    this.put({ del: items, add: items })
+  }
 
   load(items: Item[]) {
     this.map = new Map(items.map(i => [i.id, i]))
     this.sorted = null; this.past = []; this.future = []; this.group = null
-    this.dirty.clear()
+    this.dirty.clear(); this.away.clear()
     this.onchange({ del: [], add: [] })
   }
 
   /** Take another tab's version, keeping anything changed here that isn't saved yet. */
   merge(items: Item[]) {
     const next = new Map(items.map(i => [i.id, i]))
-    for (const id of this.dirty) {
+    for (const id of new Set([...this.dirty, ...this.away.keys()])) {
       const mine = this.map.get(id)
       if (mine) next.set(id, mine)
       else next.delete(id)
@@ -88,11 +116,12 @@ export class InkDoc {
     this.onchange({ del: [], add: [] })
   }
 
-  /** Hand over the items to save. */
-  takeForSave(): Item[] { this.dirty.clear(); return [...this.items] }
+  /** Hand over the items to save. Say how that went with `saved` or `retry`. */
+  takeForSave(): Item[] { for (const id of this.dirty) this.away.set(id, (this.away.get(id) ?? 0) + 1); this.dirty.clear(); return [...this.items] }
+  saved(ids: string[]) { for (const id of ids) { const n = (this.away.get(id) ?? 0) - 1; if (n > 0) this.away.set(id, n); else this.away.delete(id) } }
   get unsaved() { return this.dirty.size > 0 }
   /** The save failed: everything here still needs saving. */
-  retry(ids: string[]) { ids.forEach(i => this.dirty.add(i)) }
+  retry(ids: string[]) { this.saved(ids); ids.forEach(i => this.dirty.add(i)) }
   get dirtyIds() { return [...this.dirty] }
 
   private record(s: Step) { this.past.push(s); if (this.past.length > 300) this.past.shift(); this.future = [] }

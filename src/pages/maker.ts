@@ -5,7 +5,8 @@ import { coverOf } from '../app/store'
 import { clothTile, tileSvg, WAYS } from '../core/cloth'
 import type { Item } from '../core/types'
 import { blobOf } from '../export/compose'
-import { amend, arrange, copyOut, EMPTY, freshSize, HUES, MARKS, pinsOf, sizeIn, treeOf, type Board, type MarkKind } from '../notes/graph'
+import { carried, unfolded, type Carried } from '../notes/carry'
+import { arrange, copyOut, EMPTY, freshSize, HUES, MARKS, pinsOf, sizeIn, treeOf, wideOf, type Board, type MarkKind } from '../notes/graph'
 import { titleOf } from '../notes/keep'
 import { files, kv } from '../platform/kv'
 import { fileName, saveInk, type Meta } from '../platform/library'
@@ -67,28 +68,30 @@ export function maker(m: Making) {
   /* ---------- a copy to work on ---------- */
 
   /** The notes as this PDF should show them, which needn't be how they are on the desk. */
-  const shown = new Map<string, { of: Board; how: string; made: Promise<Board> }>()
-  async function boardFor(key: string): Promise<Board> {
+  const shown = new Map<string, { of: Board; how: string; made: Promise<Carried> }>(), lie = new Map<string, Carried>()
+  async function boardFor(key: string): Promise<Carried> {
     const of = doc.boardOf(key), how = `${wish.open}|${wish.kinds?.join() ?? ''}`, had = shown.get(key)
     if (had?.of === of && had.how === how) return had.made
     const made = (async () => {
-      let b = of
-      if (wish.open && b.cards.some(c => c.min || c.fold)) for (const c of b.cards) if (c.min || c.fold) b = amend(b, c.id, { min: undefined, fold: undefined, was: undefined, ...(c.was ?? {}) })
+      let b = wish.open ? unfolded(of) : of
       const ok = wish.kinds && ((c: { mark?: MarkKind }) => wish.kinds!.includes(c.mark ?? 'plain'))
       if (ok && b.cards.some(c => !ok(c))) { const left = new Set(b.cards.filter(ok).map(c => c.id)); b = { ...EMPTY, cards: b.cards.filter(c => left.has(c.id)), links: b.links.filter(l => left.has(l.b) && (left.has(l.a) || l.a === 'slide')) }; if (b.cards.length) { b = await (await mine!.press()).settle(key, b); b = arrange(b, sizeIn(b), freshSize(doc.page(key).own), 'columns') } }
-      return b === of || !b.cards.length ? b : (await mine!.press()).settle(key, b)
+      if (b !== of && b.cards.length) b = await (await mine!.press()).settle(key, b)
+      // The handwriting on a note goes wherever that note has gone, and comes back with one that was shut.
+      return b === of ? { board: b, del: [], add: [] } : carried(doc, m.items(), key, of, b, id => { const c = of.cards.find(x => x.id === id); return { w: wideOf(c), h: c?.h ?? 44 } })
     })()
     shown.set(key, { of, how, made }); return made
   }
-  const items = () => m.items().filter(i => { const k = keyOf(i); return !!k && (isNotes(k) ? wish.hand && !wish.kinds : wish.ink) })
+  const items = () => { const l = [...lie.values()], out = new Set(l.flatMap(c => c.del)); return [...m.items().filter(i => !out.has(i)), ...l.flatMap(c => c.add)].filter(i => { const k = keyOf(i); return !!k && (isNotes(k) ? wish.hand && !wish.kinds : wish.ink) }) }
   /** Work out the pages again for what is chosen now. */
   async function replan(): Promise<Leaf[]> {
     if (!mine) return []
-    const want = all.filter(k => on.has(k)), keys = wish.where === 'none' ? [] : want.flatMap(s => doc.notesOf(s)), ink = new Set(items().map(keyOf))
-    for (const k of keys) mine.boards.set(k, await boardFor(k))
+    const want = all.filter(k => on.has(k)), keys = wish.where === 'none' ? [] : want.flatMap(s => doc.notesOf(s))
+    for (const k of keys) { const c = await boardFor(k); mine.boards.set(k, c.board); lie.set(k, c) }
+    const ink = new Set(items().map(keyOf))
     // What is typed on the pages themselves is part of them, as it is now rather than when it was last saved.
     for (const k of want) if (mine.typable(k)) mine.boards.set(k, doc.boardOf(k))
-    const parts = want.map(slide => { const p = mine!.page(slide); return { slide, w: p.w, h: p.h, notes: wish.where === 'none' ? [] : doc.notesOf(slide).filter(k => mine!.boardOf(k).cards.length || ink.has(k)).map(key => { const n = mine!.page(key); return { key, w: n.w, h: n.h } }) } })
+    const marks = items(), parts = want.map(slide => { const p = mine!.whole(marks, slide); return { slide, w: p.w, h: p.h, notes: wish.where === 'none' ? [] : doc.notesOf(slide).filter(k => mine!.boardOf(k).cards.length || ink.has(k)).map(key => { const n = mine!.whole(marks, key); return { key, w: n.w, h: n.h } }) } })
     return plan(parts, wish)
   }
 
@@ -108,10 +111,10 @@ export function maker(m: Making) {
     if (!l) { const p = await (await mine!.press()).picture_(frontHtml(), frontSize().w, frontSize().h, z); if (p && t === turn) g.drawImage(p, 0, 0); return }
     for (const b of l.boxes) {
       if (!b.key) { ruled(b, (x1, y1, x2, y2) => { g.strokeStyle = '#b9cfe9'; g.lineWidth = 0.8 * z; g.beginPath(); g.moveTo(x1 * z, y1 * z); g.lineTo(x2 * z, y2 * z); g.stroke() }); continue }
-      const p = await pictureOf(b.key, Math.min(4, (b.w * z) / mine!.page(b.key).w)); if (t !== turn) return
+      const all = mine!.whole(items(), b.key), p = await pictureOf(b.key, Math.min(4, (b.w * z) / all.w)); if (t !== turn) return
       g.drawImage(p, b.x * z, b.y * z, b.w * z, b.h * z)
       if (l.boxes.length > 1 || wish.paper === 'a4') { g.strokeStyle = '#c3ccd9'; g.lineWidth = 0.6 * z; g.strokeRect(b.x * z, b.y * z, b.w * z, b.h * z) }
-      if (!isNotes(b.key)) { const own = mine!.page(b.key), k = b.w / own.w; for (const q of pinned(b.key)) { const x = (b.x + q.spot.x * own.own.w * k) * z, y = (b.y + q.spot.y * own.own.h * k) * z, r = 8.5 * k * z * (own.w / 842); g.beginPath(); g.arc(x, y, r + 1.4 * k * z, 0, 7); g.fillStyle = '#fff'; g.fill(); g.beginPath(); g.arc(x, y, r, 0, 7); g.fillStyle = q.c; g.fill(); g.fillStyle = '#fff'; g.font = `700 ${r * 1.25}px "Anek Latin Variable", sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(String(q.n), x, y + r * 0.08) } }
+      if (!isNotes(b.key)) { const own = mine!.page(b.key), k = b.w / all.w; for (const q of pinned(b.key)) { const x = (b.x + (all.x + q.spot.x * own.own.w) * k) * z, y = (b.y + (all.y + q.spot.y * own.own.h) * k) * z, r = 8.5 * k * z * (own.w / 842); g.beginPath(); g.arc(x, y, r + 1.4 * k * z, 0, 7); g.fillStyle = '#fff'; g.fill(); g.beginPath(); g.arc(x, y, r, 0, 7); g.fillStyle = q.c; g.fill(); g.fillStyle = '#fff'; g.font = `700 ${r * 1.25}px "Anek Latin Variable", sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(String(q.n), x, y + r * 0.08) } }
     }
     g.fillStyle = '#59617d'; g.textBaseline = 'alphabetic'
     if (wish.title) { g.textAlign = 'left'; g.font = `600 ${11 * z}px "Eczar Variable", "Tiro Telugu", serif`; g.fillText(name, headX(l) * z, headY() * z) }
@@ -150,7 +153,7 @@ export function maker(m: Making) {
   async function bytes(): Promise<Uint8Array> {
     const l = await replan(), d = mine!, ink = items(), keys = [...new Set(l.flatMap(x => x.boxes.map(b => b.key)).filter((k): k is string => !!k))], light = new Set<string>()
     if (wish.light) for (const k of keys) if (await isBlack(k)) light.add(k)
-    const part = await PDFDocument.load(await d.toPdf(ink, keys)), at = new Map(keys.map((k, i) => [k, i])), out = await PDFDocument.create()
+    const part = await PDFDocument.load(await d.toPdf(ink, keys, false)), at = new Map(keys.map((k, i) => [k, i])), out = await PDFDocument.create()
     out.setTitle(name); out.setCreator('Kalam')
     const bold = await out.embedFont(StandardFonts.HelveticaBold), plain = await out.embedFont(StandardFonts.Helvetica), stamps = new Map<string, PDFImage>()
     const hex = (c: string) => { const v = parseInt(c.slice(1), 16); return rgb((v >> 16) / 255, ((v >> 8) & 255) / 255, (v & 255) / 255) }
@@ -166,7 +169,7 @@ export function maker(m: Making) {
         const y = x.h - b.y - b.h
         if (!b.key) { ruled(b, (x1, y1, x2, y2) => page.drawLine({ start: { x: x1, y: x.h - y1 }, end: { x: x2, y: x.h - y2 }, thickness: 0.7, color: rgb(0.73, 0.81, 0.91) })); continue }
         if (!whole) {
-          if (light.has(b.key)) page.drawImage(await out.embedJpg(await (await blobOf(await inLight(d, ink, b.key, Math.min(4, 2000 / d.page(b.key).w), true), 'image/jpeg', 0.9)).arrayBuffer()), { x: b.x, y, width: b.w, height: b.h })
+          if (light.has(b.key)) page.drawImage(await out.embedJpg(await (await blobOf(await inLight(d, ink, b.key, Math.min(4, 2000 / d.whole(ink, b.key).w), true), 'image/jpeg', 0.9)).arrayBuffer()), { x: b.x, y, width: b.w, height: b.h })
           else {
             const from = part.getPage(at.get(b.key)!), r = ((from.getRotation().angle % 360) + 360) % 360, c = from.getCropBox()
             let f = forms.get(b.key); if (!f) forms.set(b.key, (f = await out.embedPage(from, { left: c.x, bottom: c.y, right: c.x + c.width, top: c.y + c.height })))
@@ -175,7 +178,7 @@ export function maker(m: Making) {
           }
           if (x.boxes.length > 1 || wish.paper === 'a4') page.drawRectangle({ x: b.x, y, width: b.w, height: b.h, borderColor: rgb(0.76, 0.8, 0.85), borderWidth: 0.6 })
         }
-        if (!isNotes(b.key)) { const own = d.page(b.key), k = b.w / own.w, r = 8.5 * k * (own.w / 842), turned = whole && page.getRotation().angle % 360; if (!turned) for (const q of pinned(b.key)) { const cx = b.x + q.spot.x * own.own.w * k, cy = x.h - (b.y + q.spot.y * own.own.h * k), s = String(q.n), size = r * 1.3; page.drawCircle({ x: cx, y: cy, size: r + 1.4 * k, color: rgb(1, 1, 1) }); page.drawCircle({ x: cx, y: cy, size: r, color: hex(q.c) }); page.drawText(s, { x: cx - bold.widthOfTextAtSize(s, size) / 2, y: cy - size * 0.35, size, font: bold, color: rgb(1, 1, 1) }) } }
+        if (!isNotes(b.key)) { const own = d.page(b.key), all = d.whole(ink, b.key), k = b.w / all.w, r = 8.5 * k * (own.w / 842), turned = whole && page.getRotation().angle % 360, box = page.getCropBox(), o = whole ? box : { x: 0, y: 0 }; if (!turned) for (const q of pinned(b.key)) { const cx = o.x + b.x + (all.x + q.spot.x * own.own.w) * k, cy = o.y + x.h - (b.y + (all.y + q.spot.y * own.own.h) * k), s = String(q.n), size = r * 1.3; page.drawCircle({ x: cx, y: cy, size: r + 1.4 * k, color: rgb(1, 1, 1) }); page.drawCircle({ x: cx, y: cy, size: r, color: hex(q.c) }); page.drawText(s, { x: cx - bold.widthOfTextAtSize(s, size) / 2, y: cy - size * 0.35, size, font: bold, color: rgb(1, 1, 1) }) } }
       }
       if (wish.title) { const s = await words(name, 11); page.drawImage(s, { x: headX(x), y: x.h - headY() - 4.4, width: s.width / 4, height: s.height / 4 }) }
       if (wish.numbers) { const s = String(i + 1 + (wish.front ? 1 : 0)); page.drawText(s, { x: x.w / 2 - plain.widthOfTextAtSize(s, 9.5) / 2, y: footY(), size: 9.5, font: plain, color: rgb(0.35, 0.38, 0.49) }) }

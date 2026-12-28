@@ -61,7 +61,7 @@ test('slides that turn, fold away and unroll are all left lying flat', async () 
   await c.setFiles([{ name: 'Counters.pdf', mimeType: 'application/pdf', buffer: Buffer.from(await deck('Digital Logic', ['One', 'Two', 'Three', 'Four'])) }]); await pause(1500)
   const f = await inner(p), flat = async (what: string) => { await pause(700); assert.deepEqual(await f.evaluate(() => { const s = document.querySelector<HTMLElement>('.sheet.now')!, c = getComputedStyle(s); return { n: s.dataset.n, moving: s.getAnimations().filter(x => x.playState === 'running').length, clip: c.clipPath, scale: c.scale, opacity: c.opacity, left: document.querySelectorAll('#flourish > *').length } }), { n: what, moving: 0, clip: 'none', scale: 'none', opacity: '1', left: 0 }) }
   await f.locator('#next').click(); await flat('2')
-  await p.keyboard.press('x'); await flat('2'); assert.equal(await f.locator('#total').textContent(), '/ 3')
+  await p.keyboard.press('x'); await pause(150); await p.keyboard.press('x'); await flat('2'); assert.equal(await f.locator('#total').textContent(), '/ 3')
   await f.getByRole('button', { name: 'Undo', exact: true }).last().click(); await flat('2'); assert.equal(await f.locator('#total').textContent(), '/ 4')
   await f.locator('#rail').getByRole('button', { name: /Add a page/ }).click(); await f.locator('.papers').getByRole('button', { name: 'Muggu' }).click(); await flat('3')
   // In one long scroll, a border with the page's number lies between each pair.

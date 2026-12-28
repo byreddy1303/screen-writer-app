@@ -549,6 +549,8 @@ function keys(e: KeyboardEvent) {
   // By its place on the keyboard, because with Option held the letter is another one.
   if (e.altKey && !mod && !e.ctrlKey && !e.shiftKey && e.code === 'KeyR') { e.preventDefault(); e.stopPropagation(); if (!e.repeat) void rough(); return }
   if (e.ctrlKey && e.metaKey && k === 's') { e.preventDefault(); return void foldSide() }
+  // With a PDF or a notebook open this key belongs to its notes. It used to fold the side as well.
+  if (k === '\\' && on && !/^(safe-)?(note|day):/.test(on.id)) return
   if (!mod || e.altKey) return
   const does: Record<string, () => void> = {
     n: () => (e.shiftKey ? bookDialog() : void addNote()), o: () => void choosePdf(), j: () => openTab(pageFor(dayId(dayOf()))), w: () => { if (on) void closeTab(on); else window.close() }, ',': () => void go({ at: 'settings' }), '1': () => void go({ at: 'library' }), '2': () => void go({ at: 'revise' }), '3': () => void go({ at: 'calendar' }), '4': () => void go({ at: 'journal' }), '5': () => void go({ at: 'tijori' }), '6': () => void go({ at: 'guide' }), '\\': () => void foldSide(),

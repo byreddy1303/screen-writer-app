@@ -1,20 +1,21 @@
-import { degrees, PDFDocument, rgb, type PDFPage } from 'pdf-lib'
+import { degrees, PDFDocument, rgb, type PDFEmbeddedPage, type PDFPage } from 'pdf-lib'
 import * as pdfjs from 'pdfjs-dist'
 import { loadPictures, setPictures } from '../core/paint'
-import { transform } from '../core/geometry'
+import { bounds, transform } from '../core/geometry'
 import { isLine } from '../core/shapes'
 import type { Item, SavedInk } from '../core/types'
 import { lightFigures, tonesOf } from '../core/dark'
-import { isMarker } from '../core/paint'
+import { isMarker, luminance } from '../core/paint'
 import { blobOf, drawInk, judge, type Placed } from '../export/compose'
-import { inkOnPage, paperPage, roomOnPage, type Matrix } from '../export/inkpdf'
+import { inkOnPage, paperPage, roomOnPage, skirtOnPage, type Matrix } from '../export/inkpdf'
 import { files, kv } from '../platform/kv'
 import { getMeta, inkKey, metaKey, putMeta, type Added, type Meta, type Paper, type Room } from '../platform/library'
-import { drawPaper, PAGE } from './paper'
+import { backdrop, drawPaper, PAGE } from './paper'
 import { ACROSS, copyOut, EMPTY, freshSize, sheetFor, sizeIn, type Board } from '../notes/graph'
 import { boardKey, loadBoards, wordsOf } from '../notes/keep'
 import { longer } from '../notes/onpage'
 import { said, type Seen } from '../platform/seen'
+import { isNotes, keyOf, pathOf } from './keys'
 import { layLines } from './lines'
 
 pdfjs.GlobalWorkerOptions.workerSrc = 'pdf.worker.min.mjs'
@@ -39,7 +40,7 @@ export interface Page {
   view?: Matrix
   paper?: Paper
   /** `bare` leaves out what is typed on it, for a place where that is laid over it as it can be changed. */
-  paint(c: Ctx, scale: number, bare?: boolean): Promise<void>
+  paint(c: Ctx, scale: number, bare?: boolean, stop?: AbortSignal): Promise<void>
   words?(box: HTMLElement): Promise<void>
   /** What it says, printed or read off the picture it is. */
   text?(): Promise<string>
@@ -52,15 +53,24 @@ export interface Page {
   /** Where the corner it began with lies, on a note slide that has grown to the left or upwards. */
   shift?: { x: number; y: number }
 }
+/** Paper round a page, under what was written past its edges: how far on each side, in the page's own units. */
+export interface Skirt { l: number; t: number; r: number; b: number; tone: string }
+/** A page as it is saved: how big it is with that paper, and where the page itself lies on it. */
+export interface Whole { w: number; h: number; x: number; y: number; skirt: Skirt | null }
+/** White paper, unless what is written on it wouldn't show there. Then dark, or something between the two where there is both pale ink and deep. */
+function under(inks: Map<string, number>): string {
+  const total = [...inks.values()].reduce((a, b) => a + b, 0), l = [...inks].filter(([, much]) => much > total * 0.04).map(([c]) => luminance(c))
+  const least = (tone: string) => { const t = luminance(tone); return Math.min(21, ...l.map(v => (Math.max(v, t) + 0.05) / (Math.min(v, t) + 0.05))) }
+  const tones = ['#ffffff', '#14181f', '#7d899f']
+  return tones.find(t => least(t) >= 2.1) ?? tones.reduce((a, b) => (least(b) > least(a) ? b : a))
+}
 /** Lays out what is on note slides, which takes a page to do. */
 export interface Artist {
   /** How tall everything on a changed note slide turns out, with room made for it. */ settle(key: string, b: Board): Promise<Board>
   /** A page written as HTML, drawn as a picture. */ picture_(html: string, w: number, h: number, scale: number): Promise<OffscreenCanvas | null>
-  /** A note slide written out as HTML. */ html(key: string): Promise<string>; /** Loose notes, one after another on A4. */ sheet(title: string, parts: string[]): Promise<string>; face(key: string, scale: number): Promise<CanvasImageSource | null>; print(keys: string[], scale: number): Promise<Uint8Array | null> }
+  /** A note slide written out as HTML. */ html(key: string): Promise<string>; /** Loose notes, one after another on A4. */ sheet(title: string, parts: string[]): Promise<string>; face(key: string, scale: number): Promise<CanvasImageSource | null>; print(keys: string[], scale: number): AsyncIterable<{ keys: string[]; bytes: Uint8Array }> }
 
-export const pathOf = (key: string) => `[data-sheet="${key}"]`
-export const keyOf = (i: Item) => i.anchor?.path.match(/^\[data-sheet="(.+)"\]$/)?.[1]
-export const isNotes = (key: string) => key.startsWith('+notes-')
+export { isNotes, keyOf, pathOf }
 export const isPdf = (b: Uint8Array) => new TextDecoder('latin1').decode(b.slice(0, 1024)).includes('%PDF')
 const newId = () => crypto.randomUUID().slice(0, 13)
 
@@ -296,7 +306,10 @@ export class Doc {
     this.pages.set(key, this.roomy(key, () => { const v = at(1); return { w: v.width, h: v.height } }, {
       from: { file, page: n },
       get view() { return at(1).transform as Matrix },
-      async paint(c, scale) { await page.render({ canvas: null, canvasContext: c as CanvasRenderingContext2D, viewport: at(scale) }).promise },
+      async paint(c, scale, _, stop) {
+        const t = page.render({ canvas: null, canvasContext: c as CanvasRenderingContext2D, viewport: at(scale) }), end = () => t.cancel()
+        stop?.addEventListener('abort', end); try { await t.promise } finally { stop?.removeEventListener('abort', end) }
+      },
       words: async box => {
         await new pdfjs.TextLayer({ textContentSource: page.streamTextContent(), container: box, viewport: at(1) }).render()
         const v = page.getViewport({ scale: 1 })
@@ -344,20 +357,20 @@ export class Doc {
     Object.defineProperties(made, {
       own: { get: size, enumerable: true }, w: { get: () => size().w + (room()?.right ?? 0), enumerable: true }, h: { get: () => size().h + below(), enumerable: true },
     })
-    made.paint = async (c, scale, bare) => {
-      await ground(c, scale)
+    made.paint = async (c, scale, bare, stop) => {
+      await ground(c, scale, bare, stop)
       if (bare || !doc.typedOn(key)) return
       const pic = await (await doc.press()).face(key, scale).catch(() => null)
       if (pic) { c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.drawImage(pic, 0, 0, made.w * scale, made.h * scale); c.restore() }
     }
-    const ground: Page['paint'] = async (c, scale) => {
+    const ground: Page['paint'] = async (c, scale, bare, stop) => {
       const r = room(), s = size(), on = below()
-      if (!r?.right && !r?.below) return on && made.paper ? drawPaper(c, made.paper, scale, { w: s.w, h: s.h + on }, undefined, s.h) : base(c, scale)
+      if (!r?.right && !r?.below) return on && made.paper ? drawPaper(c, made.paper, scale, { w: s.w, h: s.h + on }, undefined, s.h) : base(c, scale, bare, stop)
       drawPaper(c, r.paper, scale, { w: s.w + (r.right ?? 0), h: s.h + on }, { x: s.w, y: s.h, right: r.right ?? 0 }, s.h + (r.below ?? 0))
       // Drawn apart first, because a PDF page clears whatever is behind it.
       const own = new OffscreenCanvas(Math.max(1, Math.round(s.w * scale)), Math.max(1, Math.round(s.h * scale))), g = own.getContext('2d')!
       g.fillStyle = '#fff'; g.fillRect(0, 0, own.width, own.height)
-      await base(g, scale)
+      await base(g, scale, bare, stop)
       c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.drawImage(own, 0, 0); c.restore()
     }
     return made
@@ -412,30 +425,75 @@ export class Doc {
       return { item, tf: { s: k, dx: -a.x * k + (p.shift?.x ?? 0), dy: -a.y * k + (p.shift?.y ?? 0) } }
     })
   }
+  /**
+   * There is often more room beside and under a slide than on it, and what is
+   * written there is as much a part of the notes as the rest. So the page gets
+   * paper under it, on screen and in everything that is saved. The end of a
+   * highlighter that slipped over the edge isn't worth any.
+   */
+  skirt(items: readonly Item[], key: string): Skirt | null {
+    const p = this.page(key), out = { l: 0, t: 0, r: 0, b: 0 }, margin = p.w * 0.022
+    const inks = new Map<string, number>()
+    for (const { item, tf } of this.inkFor(items, key)) {
+      const q = bounds(item), x = q.x * tf.s + tf.dx, y = q.y * tf.s + tf.dy, w = q.w * tf.s, h = q.h * tf.s, past = { l: -x, t: -y, r: x + w - p.w, b: y + h - p.h }, most = Math.max(past.l, past.t, past.r, past.b)
+      if (!(most > 0)) continue
+      const inside = x + w / 2 > 0 && x + w / 2 < p.w && y + h / 2 > 0 && y + h / 2 < p.h
+      if (inside && most <= p.w * (isMarker(item) ? 0.05 : 0.009)) continue
+      for (const k of ['l', 't', 'r', 'b'] as const) if (past[k] > 0) out[k] = Math.max(out[k], Math.ceil((past[k] + margin) / 10) * 10)
+      if (item.type !== 'image' && !isMarker(item)) inks.set(item.color, (inks.get(item.color) ?? 0) + w + h)
+    }
+    if (!out.l && !out.t && !out.r && !out.b) return null
+    return { ...out, tone: p.about ? '#ffffff' : p.paper ? backdrop(p.paper) : under(inks) }
+  }
+  whole(items: readonly Item[], key: string): Whole { const p = this.page(key), skirt = this.skirt(items, key); return skirt ? { w: p.w + skirt.l + skirt.r, h: p.h + skirt.t + skirt.b, x: skirt.l, y: skirt.t, skirt } : { w: p.w, h: p.h, x: 0, y: 0, skirt: null } }
+  /** The ink on a page, measured from the corner of the paper round it. */
+  inkOn(items: readonly Item[], key: string, all: Whole): Placed[] { const l = this.inkFor(items, key); return all.x || all.y ? l.map(q => ({ ...q, tf: { ...q.tf, dx: q.tf.dx + all.x, dy: q.tf.dy + all.y } })) : l }
   /** Pages with something of yours: ink, typing, or a note slide with anything on it. */
   written(items: readonly Item[]) {
     const inked = new Set(items.map(keyOf)), has = (k: string) => inked.has(k) || this.boardOf(k).cards.length > 0
     return this.order.filter(k => has(k) || (!isNotes(k) && this.notesOf(k).some(has)))
   }
 
-  async picture(items: readonly Item[], key: string, scale: number, withInk: boolean) {
+  /** A page as a picture, or all of it with the paper round it, where that is given. */
+  async picture(items: readonly Item[], key: string, scale: number, withInk: boolean, all?: Whole) {
     if (withInk) await loadPictures(items)
-    const p = this.page(key), c = new OffscreenCanvas(Math.round(p.w * scale), Math.round(p.h * scale)), ctx = c.getContext('2d')!
-    ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height)
-    await p.paint(ctx, scale)
-    if (withInk) drawInk(ctx, judge(this.inkFor(items, key), c, scale), scale)
+    const p = this.page(key), size = all ?? p, c = new OffscreenCanvas(Math.max(1, Math.round(size.w * scale)), Math.max(1, Math.round(size.h * scale))), ctx = c.getContext('2d')!
+    ctx.fillStyle = all?.skirt?.tone ?? '#fff'; ctx.fillRect(0, 0, c.width, c.height)
+    if (all?.skirt) {
+      // Drawn apart first, because a page clears whatever is behind it.
+      const own = new OffscreenCanvas(Math.max(1, Math.round(p.w * scale)), Math.max(1, Math.round(p.h * scale))), g = own.getContext('2d')!
+      g.fillStyle = '#fff'; g.fillRect(0, 0, own.width, own.height); await p.paint(g, scale); ctx.drawImage(own, Math.round(all.x * scale), Math.round(all.y * scale))
+    } else await p.paint(ctx, scale)
+    if (withInk) drawInk(ctx, judge(all ? this.inkOn(items, key, all) : this.inkFor(items, key), c, scale), scale)
     return c
   }
   /** The ink on a page, with its highlighter told whether it lies on something dark there. */
-  private async settled(items: readonly Item[], key: string): Promise<Placed[]> {
+  private async settled(items: readonly Item[], key: string, all: Whole): Promise<Placed[]> {
     const ink = this.inkFor(items, key)
     if (!ink.some(p => isMarker(p.item))) return ink
-    const p = this.page(key), c = await this.picture([], key, 60 / p.w, false)
-    return judge(ink, tonesOf(c, c.width, c.height), 1, p)
+    const c = await this.picture([], key, 60 / all.w, false, all), told = judge(this.inkOn(items, key, all), tonesOf(c, c.width, c.height), 1, all)
+    return ink.map((q, i) => ({ ...q, item: told[i].item }))
   }
 
-  /** Save these pages with their ink. */
-  async toPdf(items: readonly Item[], keys: string[]): Promise<Uint8Array> {
+  /**
+   * This document as it goes into something saved. Notes that are shrunk or
+   * folded away on screen are open there, with their handwriting back on them:
+   * a PDF has nothing to press, so what isn't on its pages is as good as lost.
+   */
+  async spread(items: readonly Item[], keys: string[]): Promise<{ doc: Doc; items: readonly Item[] }> {
+    const shut = keys.filter(k => this.boardOf(k).cards.some(c => c.min || c.fold))
+    if (!shut.length) return { doc: this, items }
+    const { spread } = await import('../notes/carry'), press = await this.press(), d = new Doc(this.meta)
+    d.original = this.original; d.pdfs = this.pdfs; d.seen = this.seen; d.order = this.order
+    for (const [k, b] of this.boards) d.boards.set(k, b)
+    let ink = [...items]
+    for (const k of shut) { const c = await spread(this, press, ink, k), out = new Set(c.del); d.boards.set(k, c.board); ink = [...ink.filter(i => !out.has(i)), ...c.add] }
+    for (const k of new Set(keys.flatMap(k => [this.slideOf(k), k]))) { if (k.startsWith('+')) await d.extraPage(k); else if (this.meta.kind === 'book') d.bookPage(+k); else await d.pdfPage(k, this.meta.id, +k) }
+    return { doc: d, items: ink }
+  }
+  /** Save these pages with their ink. `open` is for notes to come out open, unless that has been seen to already. */
+  async toPdf(items: readonly Item[], keys: string[], open = true): Promise<Uint8Array> {
+    if (open) { const s = await this.spread(items, keys); if (s.doc !== this) return s.doc.toPdf(s.items, keys, false) }
     await loadPictures(items)
     const from = new Map<string, PDFDocument>()
     try {
@@ -444,7 +502,7 @@ export class Doc {
       // Locked PDFs can't be edited, so save pictures of the pages instead.
       const out = await PDFDocument.create()
       for (const k of keys) {
-        const p = this.page(k), jpg = await out.embedJpg(await (await blobOf(await this.picture(items, k, Math.min(3, 2200 / p.w), true), 'image/jpeg', 0.92)).arrayBuffer())
+        const p = this.whole(items, k), jpg = await out.embedJpg(await (await blobOf(await this.picture(items, k, Math.min(3, 2200 / p.w), true, p), 'image/jpeg', 0.92)).arrayBuffer())
         out.addPage([p.w, p.h]).drawImage(jpg, { x: 0, y: 0, width: p.w, height: p.h })
       }
       return out.save()
@@ -455,7 +513,13 @@ export class Doc {
       if (turn) page.setRotation(degrees((page.getRotation().angle + 90 * turn) % 360))
       const r = this.meta.room?.[k]
       if (r) roomOnPage(page, p.view!, p.own, r)
-      await inkOnPage(pdf, page, p.view!, await this.settled(items, k))
+      await write(pdf, page, p.view!, k)
+    }
+    /** What was written on it, with paper under anything that ran past its edges. */
+    const write = async (pdf: PDFDocument, page: PDFPage, view: Matrix, k: string) => {
+      const all = this.whole(items, k)
+      if (all.skirt) skirtOnPage(page, view, this.page(k), all.skirt)
+      await inkOnPage(pdf, page, view, await this.settled(items, k, all))
     }
     const every = this.originals(), main = this.original && from.get(this.meta.id) // Nothing moved, removed or added: write into the PDF itself.
     if (main && keys.length === every.length && keys.every((k, i) => k === every[i])) {
@@ -467,20 +531,20 @@ export class Doc {
     out.setTitle(this.meta.title); out.setCreator('Kalam')
     const copies = new Map<string, PDFPage>(), noted = keys.filter(k => isNotes(k) && this.boardOf(k).cards.length)
     // Note slides are laid out as real words where that is possible, and as pictures where it isn't.
-    const own = this.original ? 1 : 0.75, printed = noted.length ? await (await this.press()).print(noted, own).catch(() => null) : null
-    if (printed) { const pdf = await PDFDocument.load(printed); if (pdf.getPageCount() === noted.length) (await out.copyPages(pdf, noted.map((_, i) => i))).forEach((p, i) => copies.set(noted[i], p)) }
+    const own = this.original ? 1 : 0.75
+    if (noted.length) for await (const { keys: some, bytes } of (await this.press()).print(noted, own)) { const pdf = await PDFDocument.load(bytes); if (pdf.getPageCount() === some.length) (await out.copyPages(pdf, some.map((_, i) => i))).forEach((p, i) => copies.set(some[i], p)) }
     // What is typed on a page of paper lies over it, between the paper and the ink.
-    const typed = keys.filter(k => this.typedOn(k)), over = typed.length ? await (await this.press()).print(typed, own).catch(() => null) : null
-    const laid = new Map((over ? await out.embedPdf(over, typed.map((_, i) => i)).catch(() => []) : []).map((f, i) => [typed[i], f] as const))
+    const typed = keys.filter(k => this.typedOn(k)), laid = new Map<string, PDFEmbeddedPage>()
+    if (typed.length) for await (const { keys: some, bytes } of (await this.press()).print(typed, own)) { const l = await out.embedPdf(bytes, some.map((_, i) => i)).catch(() => []); if (l.length === some.length) l.forEach((f, i) => laid.set(some[i], f)) }
     for (const [file, pdf] of from) { const mine = keys.filter(k => this.page(k).from?.file === file); (await out.copyPages(pdf, mine.map(k => this.page(k).from!.page - 1))).forEach((p, i) => copies.set(mine[i], p)) }
     for (const k of keys) {
       const p = this.page(k), copy = copies.get(k), a = this.meta.added?.[k]
       if (copy && !p.about) { await finish(out, out.addPage(copy), k); continue }
       if (p.about) {
         // The printer may round a page up a hair, so ink is measured from its top edge.
-        const page = out.addPage(copy ?? [p.w * own, p.h * own]), view: Matrix = [own, 0, 0, -own, 0, page.getHeight()]
+        const page = out.addPage(copy ?? [p.w * own, p.h * own]), view: Matrix = [1 / own, 0, 0, -1 / own, 0, page.getHeight() / own]
         if (!copy && noted.includes(k)) { const png = await out.embedPng(await (await blobOf(await this.picture([], k, Math.min(4, 2600 / p.w), false))).arrayBuffer()); page.drawImage(png, { x: 0, y: 0, width: p.w * own, height: p.h * own }) }
-        await inkOnPage(out, page, view, await this.settled(items, k)); continue
+        await write(out, page, view, k); continue
       }
       // A page grown longer by its typing goes on as it began. With room made beside or beneath it, the room does.
       const scale = own, r = this.meta.room?.[k], tall = r ? p.own.h : p.h, { page, view } = paperPage(out, p.paper ?? 'plain', { w: p.own.w, h: tall }, scale, p.own.h)
@@ -491,7 +555,7 @@ export class Doc {
         if (f) page.drawPage(f, { x: 0, y: tall * scale - f.height, width: f.width, height: f.height })
         else { const z = Math.min(4, 2600 / p.w), c = await (await this.press()).face(k, z); if (c) page.drawImage(await out.embedPng(await (await blobOf(c as OffscreenCanvas)).arrayBuffer()), { x: 0, y: (tall - p.h) * scale, width: p.w * scale, height: p.h * scale }) }
       }
-      await inkOnPage(out, page, view, await this.settled(items, k))
+      await write(out, page, view, k)
     }
     return out.save()
   }
@@ -559,8 +623,8 @@ export async function asInTab(doc: Doc, have: readonly Item[], from: string): Pr
  * Several pages on each A4 sheet. Dark pages are turned light, since printing
  * a black slide empties the ink.
  */
-export async function handout(doc: Doc, items: readonly Item[], keys: string[]): Promise<Uint8Array> {
-  const pdf = await PDFDocument.create(), part = await PDFDocument.load(await doc.toPdf(items, keys))
+export async function handout(whole: Doc, all: readonly Item[], keys: string[]): Promise<Uint8Array> {
+  const { doc, items } = await whole.spread(all, keys), pdf = await PDFDocument.create(), part = await PDFDocument.load(await doc.toPdf(items, keys, false))
   pdf.setTitle(`${doc.meta.title}, handout`); pdf.setCreator('Kalam')
   const shapes = await pdf.embedPages(part.getPages())
   const first = doc.page(keys[0]), wide = first.w > first.h, [W, H] = wide ? [595.28, 841.89] : [841.89, 595.28]
@@ -568,13 +632,13 @@ export async function handout(doc: Doc, items: readonly Item[], keys: string[]):
   const cw = (W - 2 * edge - (cols - 1) * gap) / cols, ch = (H - 2 * edge - (rows - 1) * gap) / rows
   for (const [i, shape] of shapes.entries()) {
     const n = i % (rows * cols), page = n ? pdf.getPage(pdf.getPageCount() - 1) : pdf.addPage([W, H])
-    const p = doc.page(keys[i]), turned = Math.abs(shape.width / shape.height - p.w / p.h) > 0.02 && Math.abs(shape.height / shape.width - p.w / p.h) < 0.02
+    const p = doc.whole(items, keys[i]), turned = Math.abs(shape.width / shape.height - p.w / p.h) > 0.02 && Math.abs(shape.height / shape.width - p.w / p.h) < 0.02
     // A rotated page is embedded lying down; its picture is used instead so it stands up.
     const k = Math.min(cw / p.w, ch / p.h), w = p.w * k, h = p.h * k
     const x = edge + (n % cols) * (cw + gap) + (cw - w) / 2, y = H - edge - Math.floor(n / cols) * (ch + gap) - (ch - h) / 2 - h
     const dark = await isDark(doc, keys[i])
     if (turned || dark) {
-      const c = await inLight(doc, items, keys[i], Math.min(4, 1900 / p.w), dark)
+      const c = await inLight(doc, items, keys[i], Math.min(4, 1900 / p.w), dark, p)
       const jpg = await pdf.embedJpg(await (await blobOf(c, 'image/jpeg', 0.9)).arrayBuffer())
       page.drawImage(jpg, { x, y, width: w, height: h })
     } else page.drawPage(shape, { x, y, width: w, height: h })
@@ -583,15 +647,16 @@ export async function handout(doc: Doc, items: readonly Item[], keys: string[]):
   return pdf.save()
 }
 /** A page with its ink as a picture, and if it is dark, turned light so that printing it doesn't empty the ink. */
-export async function inLight(doc: Doc, items: readonly Item[], key: string, scale: number, dark: boolean): Promise<OffscreenCanvas> {
-  const c = await doc.picture(dark ? items.filter(i => !isMarker(i)) : items, key, scale, true)
+export async function inLight(doc: Doc, items: readonly Item[], key: string, scale: number, dark: boolean, all = doc.whole(items, key)): Promise<OffscreenCanvas> {
+  const c = await doc.picture(dark ? items.filter(i => !isMarker(i)) : items, key, scale, true, all)
   if (!dark) return c
   // Swap light for dark but keep each colour's hue, so yellow text is still yellow. Highlighter goes on after that, as on any light page.
   const light = new OffscreenCanvas(c.width, c.height), g = light.getContext('2d')!
   g.filter = 'invert(1) hue-rotate(180deg)'; g.drawImage(c, 0, 0); g.filter = 'none'
   // A white figure pasted on a black slide is as it should be already. Found on the slide itself, before there was any ink on it.
-  for (const r of lightFigures(await doc.picture([], key, scale, false))) g.drawImage(c, r.x, r.y, r.w, r.h, r.x, r.y, r.w, r.h)
-  drawInk(g, judge(doc.inkFor(items.filter(isMarker), key), c, scale), scale)
+  const at = { x: Math.round(all.x * scale), y: Math.round(all.y * scale) }
+  for (const r of lightFigures(await doc.picture([], key, scale, false)).map(q => ({ ...q, x: q.x + at.x, y: q.y + at.y }))) g.drawImage(c, r.x, r.y, r.w, r.h, r.x, r.y, r.w, r.h)
+  drawInk(g, judge(doc.inkOn(items.filter(isMarker), key, all), c, scale), scale)
   return light
 }
 export async function isDark(doc: Doc, key: string) {

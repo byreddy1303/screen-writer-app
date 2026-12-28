@@ -89,7 +89,7 @@ test('editable copy can be brought back', async () => {
 test('a PDF opens in the reader; ink scales with zoom and is saved as part of the PDF', async () => {
   const p = await r.ctx.newPage()
   await p.goto(`chrome-extension://${r.id}/sheet.html?src=${encodeURIComponent(r.base + 'lecture.pdf')}`)
-  await p.locator('[data-sheet="1"] canvas').waitFor(); await p.getByRole('toolbar', { name: 'Screen Writer tools' }).waitFor(); await pause(500)
+  await p.locator('[data-sheet="1"] canvas').first().waitFor(); await p.getByRole('toolbar', { name: 'Screen Writer tools' }).waitFor(); await pause(500)
   const at = async (n: number) => (await p.locator(`[data-sheet="${n}"]`).boundingBox())!
   const a = await at(1), k = a.width / 595
   await tool(p, 'Highlighter'); await stroke(p, [[a.x + 60 * k, a.y + (842 - 714) * k], [a.x + 300 * k, a.y + (842 - 714) * k]], 20)
@@ -108,7 +108,7 @@ test('a PDF opens in the reader; ink scales with zoom and is saved as part of th
   await writeFile(`${OUT}/lecture-ink.pdf`, out)
   assert.equal((await PDFDocument.load(out)).getPageCount(), 3)
   await pause(600); await p.reload(); await p.getByRole('toolbar', { name: 'Screen Writer tools' }).waitFor()
-  await p.locator('[data-sheet="1"] canvas').waitFor(); await pause(800)
+  await p.locator('[data-sheet="1"] canvas').first().waitFor(); await pause(800)
   await p.screenshot({ path: `${OUT}/reader-again.png` })
   await p.close()
 })

@@ -5,7 +5,7 @@ export interface KV {
   set(entries: Record<string, unknown>): Promise<void>
   del(keys: string[]): Promise<void>
   keys(prefix: string): Promise<string[]>
-  /** Called when another tab or window changes the key. */
+  /** Called when another tab or window changes the key. What this page has written itself is no news to it. */
   watch<T>(key: string, cb: (value: T | undefined) => void): () => void
 }
 
@@ -27,8 +27,9 @@ function carriedKV(): KV {
 
 function chromeKV(): KV {
   const area = chrome.storage.local
-  // This tab hears its own writes too, so remember them and skip the echo.
-  const mine = new Map<string, string>()
+  // This tab hears its own writes too, so remember them and skip the echo. Several may be on their way at once, and
+  // taking the first of them for news would undo what has been changed since.
+  const mine = new Map<string, string[]>()
   const alive = () => {
     if (!chrome.runtime?.id) throw new Error('Screen Writer was updated. Reload this page to keep writing.')
   }
@@ -37,7 +38,7 @@ function chromeKV(): KV {
     async getMany<T>(keys: string[]) { alive(); return (await area.get(keys)) as Record<string, T> },
     async set(entries) {
       alive()
-      for (const [k, v] of Object.entries(entries)) mine.set(k, JSON.stringify(v))
+      for (const [k, v] of Object.entries(entries)) mine.set(k, [...(mine.get(k) ?? []).slice(-9), signOf(v)])
       await area.set(entries)
     },
     async del(keys) { alive(); await area.remove(keys) },
@@ -50,10 +51,7 @@ function chromeKV(): KV {
       const f = (c: Record<string, chrome.storage.StorageChange>) => {
         if (!(key in c)) return
         const v = c[key].newValue
-        const own = mine.get(key)
-        // Chrome hands objects back with keys in a different order, so compare by its mark where there is one.
-        if (own !== undefined && v !== undefined && same(own, v)) return
-        cb(v as never)
+        if (v === undefined || !mine.get(key)?.includes(signOf(v))) cb(v as never)
       }
       area.onChanged.addListener(f)
       return () => { try { area.onChanged.removeListener(f) } catch { /* extension was reloaded */ } }
@@ -61,10 +59,10 @@ function chromeKV(): KV {
   }
 }
 
-function same(own: string, v: unknown) {
-  const markOf = (x: unknown) => { const o = x as { mark?: unknown; stamp?: unknown } | null, m = o?.mark ?? o?.stamp; return typeof m === 'string' ? m : undefined }
-  const mark = markOf(v)
-  return mark ? markOf(JSON.parse(own)) === mark : own === JSON.stringify(v)
+/** What tells one value from another. Chrome hands objects back with keys in a different order, so they are known by their mark where there is one. */
+function signOf(v: unknown): string {
+  const o = v as { mark?: unknown; stamp?: unknown } | null, m = o?.mark ?? o?.stamp
+  return typeof m === 'string' ? m : JSON.stringify(v)
 }
 
 const wait = <T>(r: IDBRequest<T>) => new Promise<T>((ok, no) => { r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error) })
@@ -77,8 +75,11 @@ const db = () => (opened ??= new Promise((ok, no) => {
 const store = async (name: 'kv' | 'files', mode: IDBTransactionMode = 'readonly') => (await db()).transaction(name, mode).objectStore(name)
 
 function idbKV(): KV {
+  // A page that both speaks and listens on a channel hears itself. Read back while more was being written, its own
+  // news was old already, and took the pen just picked up, or the last stroke, away again.
+  const me = crypto.randomUUID()
   let chan: BroadcastChannel | undefined
-  const tell = (keys: string[]) => (chan ??= new BroadcastChannel('screen-writer')).postMessage(keys)
+  const tell = (keys: string[]) => (chan ??= new BroadcastChannel('screen-writer')).postMessage({ from: me, keys })
   return {
     async get<T>(k: string) { return (await wait((await store('kv')).get(k))) as T | undefined },
     async getMany<T>(keys: string[]) {
@@ -97,7 +98,7 @@ function idbKV(): KV {
     async keys(prefix) { return ((await wait((await store('kv')).getAllKeys())) as string[]).filter(k => k.startsWith(prefix)) },
     watch(key, cb) {
       const c = new BroadcastChannel('screen-writer')
-      c.onmessage = async e => { if ((e.data as string[]).includes(key)) cb(await this.get(key)) }
+      c.onmessage = async e => { const { from, keys } = e.data as { from: string; keys: string[] }; if (from !== me && keys.includes(key)) cb(await this.get(key)) }
       return () => c.close()
     },
   }

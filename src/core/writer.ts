@@ -1,16 +1,16 @@
-import { chooseHome, darkAt, homesOf, keepOnly, locate, lookAgain, makeAnchor, pathTo, refind, relearn, scrollerAt, sheetUnder, stale, thingOf, viewOf } from './anchor'
+import { chooseHome, darkAt, homesOf, keepOnly, locate, lookAgain, makeAnchor, markedAt, pathTo, refind, relearn, scrollerAt, sheetUnder, stale, thingOf, viewOf } from './anchor'
 import { InkDoc } from './doc'
 import { above, foreign, innerDoc, meet, rectOf, setCovered, windowOf } from './frames'
 import { bounds, dist, inPolygon, layText, lettering, overlaps, piece, rub, sag, samples, segDist, needs, noteFont, textFont, textWidth, touches, transform, union, LINE, NOTE_FONT, NOTE_PAD } from './geometry'
 import { Bars, BLEND, elementFor, Layer, makeHost, STILL, TOP, type Sight, type Tf } from './layers'
 import { Steady } from './steady'
 import { shape, type Sample } from './hand'
-import { mostly } from './dark'
+import { darkSpot, mostly, type Tones } from './dark'
 import { finishOf, ownColours, pictureOf, spread as reach, standIn, styleOf } from './finish'
 import { atNight, brightInk, isMarker, isWriting, loadFace, loadPictures, luminance, paint, paintStroke, strokeShape } from './paint'
 import { boxOf, dotsOf, endsOf, isFormed, lookUnder, refit, restyled, type Dot } from './fit'
 import { arrow, isScribble, meant, perfect, region, wavy, type Mark } from './recognise'
-import { between, bow, dense, drawn, edges, flat3, gap, isLine, isWave, make, pairs, type Looks, type XY } from './shapes'
+import { between, bow, dense, drawn, edges, flat3, gap, hasInside, isLine, isWave, make, pairs, type Looks, type XY } from './shapes'
 import { DEFAULT_PREFS, isPen, mergePrefs } from './types'
 import type { Stamp, Tape, Cover, Anchor, FontKind, Item, LayerKey, Note, PenKind, PenStyle, Prefs, Pt, Rect, SavedInk, Shape, Stroke, TextItem, Tool } from './types'
 import { hear, latest, plan, typeset } from './convert'
@@ -72,6 +72,8 @@ export interface Env {
   suits?(): boolean
   /** For a typed note: its paper is dark now, so ink meant for white paper is shown pale. */
   night?(): boolean
+  /** What a page of our own looks like from far off, dark and light. Null while that isn't known yet, and nothing at all for one that has no picture, as a white slide hasn't. */
+  tones?(page: Element): Tones | null | undefined
   /** This place has typing of its own, with more to it than a plain box among the ink. True if it has taken it over. `wide` is how far the pen was dragged. */
   type?(at: Pt, wide: number): boolean
   /** Words that are being typed there just now. What the tray's text tool is set to goes for them as well. */
@@ -151,6 +153,8 @@ export class Writer {
   private washed = false
   readonly bar: Toolbar
   private gesture: Gesture | null = null
+  /** The pen is down. What it is writing on must not be taken away from under it. */
+  get penDown() { return !!this.gesture }
   private pointer: Pt | null = null
   private laser: { x: number; y: number; t: number }[] = []
   private fading: { layer: Layer; item: Stroke; t: number }[] = []
@@ -163,7 +167,7 @@ export class Writer {
   get busy() { return !!this.editor || (this.prefs.tool === 'text' && !!this.env.typed?.on()) }
   /** Go back to typing after something else had the keys, such as a slider. */
   resume() { if (this.editor) this.editor.el.focus(); else if (this.busy) this.env.typed!.resume() }
-  private lastAnchor: { a: Anchor | undefined; box: Rect; t: number; layer: LayerKey } | null = null
+  private lastAnchor: { a: Anchor | undefined; /** Around all that shares it, and around the last of that. */ box: Rect; one: Rect; t: number; layer: LayerKey } | null = null
   private queued = false
   private liveQueued = false
   private saveTimer = 0
@@ -516,9 +520,13 @@ export class Writer {
   setHidden(hidden: boolean) {
     this.hidden = hidden
     for (const h of [this.glow, this.hl, this.ink]) h.host.style.display = hidden ? 'none' : ''
+    this.showPages(!hidden)
     if (!hidden) this.relayoutSoon()
     this.emit()
   }
+
+  /** The ink that lies in pages of our own is shown or put out of sight all at once. */
+  private showPages(on: boolean) { if (this.env.kind !== 'sheet') return; if (on) document.documentElement.style.removeProperty('--ink-shown'); else document.documentElement.style.setProperty('--ink-shown', 'none') }
 
   showBar(show: boolean) { this.bar.show(show); if (!show) this.setMode('browse'); this.stage() }
   toast(msg: string, action?: { label: string; run(): void }, stay?: number, picks?: { label: string; run(): void }[]) { this.bar.toast(msg, action, stay, picks); this.stage() }
@@ -538,11 +546,11 @@ export class Writer {
     this.editor?.done()
     const hide = inkToo ? this.hosts : [this.ui, this.liveHost]
     const was = hide.map(h => h.host.style.display)
-    hide.forEach(h => (h.host.style.display = 'none'))
+    hide.forEach(h => (h.host.style.display = 'none')); if (inkToo) this.showPages(false)
     try {
       await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))
       return await f()
-    } finally { hide.forEach((h, i) => (h.host.style.display = was[i])) }
+    } finally { hide.forEach((h, i) => (h.host.style.display = was[i])); if (inkToo) this.showPages(!this.hidden) }
   }
 
   /* ---------- saving ---------- */
@@ -556,7 +564,7 @@ export class Writer {
     clearTimeout(this.saveTimer)
     if (!this.doc.unsaved) return
     const ids = this.doc.dirtyIds
-    await this.env.saveInk(this.doc.takeForSave()).catch(err => {
+    await this.env.saveInk(this.doc.takeForSave()).then(() => this.doc.saved(ids), err => {
       this.doc.retry(ids)
       this.toast(String((err as Error)?.message ?? err))
     })
@@ -610,7 +618,7 @@ export class Writer {
     this.spread()
     for (const l of this.layers.values()) l.measure()
     this.look(false)
-    for (const l of this.layers.values()) if (!l.sync()) l.redraw()
+    for (const l of this.layers.values()) l.redraw()
     this.editor?.place(); this.drawLiveSoon(); this.emit()
   }
 
@@ -671,12 +679,11 @@ export class Writer {
     for (const l of all()) {
       if (once && !fresh && !l.stirred()) continue
       const again = back ? l.measure() : l.glance()
-      const anew = l.sync()
-      if (!anew && again) l.redraw()
+      l.sync()
       if (!l.moved()) continue
       any = true
       const { shift } = l.about()
-      this.moves.push([Math.round(performance.now()), anew || again ? 'painted' : 'shifted', Math.round(shift.x), Math.round(shift.y), Math.round(l.el?.scrollTop ?? scrollY), l.el?.scrollHeight ?? 0])
+      this.moves.push([Math.round(performance.now()), again ? 'painted' : 'shifted', Math.round(shift.x), Math.round(shift.y), Math.round(l.el?.scrollTop ?? scrollY), l.el?.scrollHeight ?? 0])
       if (this.moves.length > 60) this.moves.shift()
     }
     this.bars.cut(all())
@@ -794,13 +801,13 @@ export class Writer {
     const one = step.add.length === 1 && !step.del.length ? step.add[0] : null
     if (one && one.type !== 'cover' && this.visible(one) && one.z >= this.doc.topZ) {
       const l = this.on(one)
-      const moved = l?.measure(one)
+      l?.measure(one)
       // Highlighter over pale ink on a dark slide changes that ink, so then everything is painted again.
-      if (l && !l.sync()) { if (moved || (isMarker(one) && this.sight.lit(one))) l.redraw(); else l.draw(one) }
+      if (l) { const lit = isMarker(one) && this.sight.lit(one); if (!lit) l.draw(one); l.sync(lit ? [one] : undefined) }
     } else {
       for (const l of this.layers.values()) l.measure()
-      this.look(false)
-      for (const l of this.layers.values()) if (!l.sync()) l.redraw()
+      const all = [...step.del, ...step.add, ...this.look(false)]
+      for (const l of this.layers.values()) l.sync(all)
     }
     this.drawLiveSoon(); this.emit()
   }
@@ -812,7 +819,7 @@ export class Writer {
   }
   relayout() {
     this.spread()
-    for (const l of this.layers.values()) { const moved = l.measure(); if (!l.sync() && moved) l.redraw() }
+    for (const l of this.layers.values()) { l.measure(); l.sync() }
     this.editor?.place(); this.drawLiveSoon()
   }
   private bars = new Bars()
@@ -826,7 +833,7 @@ export class Writer {
     for (const l of this.layers.values()) {
       // Ink that isn't carried by this box but is glued to something in it has to be moved by hand.
       const stuck = box && l.el !== box && !(l.el && box.contains(l.el)) && l.items.some(i => { const t = i.anchor && thingOf(i.anchor); return t && t !== box && box.contains(t) })
-      if (!l.sync() && stuck && l.measure()) l.redraw()
+      l.sync(); if (stuck && l.measure()) l.sync()
     }
     this.bars.cut([...this.layers.values()])
     this.editor?.place(); this.drawLiveSoon()
@@ -854,6 +861,25 @@ export class Writer {
     lit: i => this.lit.get(i.id) ?? (!isMarker(i) || ((!!i.glow || this.night) && this.sure)),
     night: () => this.night,
     glass: () => this.glassOnly,
+    housed: i => this.env.kind === 'sheet' && !!i.anchor?.path.startsWith('[data-sheet="'),
+  }
+  /**
+   * A page of our own has just been drawn, or has been put away: its ink comes
+   * and goes with it, in the same moment.
+   */
+  tend(el?: Element) {
+    for (const l of this.layers.values()) {
+      // What the highlighter lies on can be told from the page's own picture, before any of it is in view.
+      if (el) for (const i of l.items) if (isMarker(i) && l.pageOf(i) === el) { const is = this.onPage(i, el); if (is !== null) this.lit.set(i.id, is) }
+      l.tend()
+    }
+  }
+  /** Whether a highlighter stroke lies on something dark in the picture of its page. Null if the page has none. */
+  private onPage(i: Item, el: Element): boolean | null {
+    const t = this.env.tones?.(el), a = i.anchor!, k = a.w ? 1 / a.w : 0, r = el.getBoundingClientRect()
+    if (t === undefined || !k || !r.width) return null
+    const all = { x: 0, y: 0, w: 1, h: r.height / r.width }
+    return !!t && !!mostly(lookUnder(i as Stroke), (x, y) => { const px = (x - a.x) * k, py = (y - a.y) * k; return px < 0 || py < 0 || px > 1 || py > all.h ? null : darkSpot(t, all, px, py) })
   }
   /** Writing over other apps, with no board behind the ink. */
   private get glassOnly() { return this.env.kind === 'mac' && !document.body.className }
@@ -861,6 +887,8 @@ export class Writer {
   relight() { this.lit.clear(); this.sure = false; this.refresh() }
 
   private onDark(l: Layer, i: Item | number[], t: Tf = STILL): boolean | null {
+    const page = Array.isArray(i) || !isMarker(i) ? null : l.pageOf(i), known = page && this.onPage(i as Item, page)
+    if (known !== null) return known
     const o = l.origin(), b = Array.isArray(i) || isMarker(i) ? null : bounds(i), pts = Array.isArray(i) ? i : isMarker(i) ? lookUnder(i) : [b!.x + b!.w / 2, b!.y + b!.h / 2, 0]
     return this.under(() => mostly(pts, (px, py) => {
       const x = px * t.s + t.dx + o.x, y = py * t.s + t.dy + o.y
@@ -879,8 +907,8 @@ export class Writer {
    * turned over, or it shows a black bar, and what is beneath can change:
    * slides load late, sites have a day and a night, videos move on.
    */
-  private look(repaint = true, onlyNew = false) {
-    if (this.gesture || document.hidden) return
+  private look(repaint = true, onlyNew = false): Item[] {
+    if (this.gesture || document.hidden) return []
     const seen: [Layer, Item, Tf][] = [], { night } = this
     for (const l of this.layers.values()) {
       const o = l.origin()
@@ -891,22 +919,23 @@ export class Writer {
       }
     }
     // Everything new, and a few of the rest in turn, so a page full of highlighter costs no more than a page with a little.
-    const fresh = seen.filter(([, i]) => !this.lit.has(i.id)), changed = new Set<Layer>(), before = this.sure
-    if (onlyNew && !fresh.length) return
+    const fresh = seen.filter(([, i]) => !this.lit.has(i.id)), changed: Item[] = [], before = this.sure
+    if (onlyNew && !fresh.length) return changed
     const known = onlyNew ? [] : seen.filter(([, i]) => this.lit.has(i.id)), some = known.length > 8 ? Array.from({ length: 8 }, (_, k) => known[(this.from + k) % known.length]) : known
     if (!onlyNew) this.from += 8
     for (const [l, i, t] of [...fresh, ...some]) {
       const is = this.onDark(l, i, t)
       if (is === null) continue
-      if (is !== this.sight.lit(i)) changed.add(l)
+      if (is !== this.sight.lit(i)) changed.push(i)
       this.lit.set(i.id, is)
     }
     const met = this.doc.items.filter(i => this.lit.has(i.id) && isMarker(i) && (i.glow || night))
     this.sure = met.length > 0 && met.every(i => this.lit.get(i.id))
-    if (this.sure !== before) for (const l of this.layers.values()) if (l.items.some(i => isMarker(i) && !this.lit.has(i.id))) changed.add(l)
-    if (repaint) for (const l of changed) l.redraw()
+    if (this.sure !== before) for (const l of this.layers.values()) changed.push(...l.items.filter(i => isMarker(i) && !this.lit.has(i.id)))
+    if (repaint && changed.length) for (const l of this.layers.values()) { const mine = changed.filter(i => l.items.includes(i)); if (mine.length) l.sync(mine) }
     // A slide that should be dark and isn't is probably still being drawn.
     if (seen.some(([, i]) => isMarker(i) && i.glow && this.lit.get(i.id) === false)) { if (this.retries++ < 30) this.lookSoon(150) } else this.retries = 0
+    return changed
   }
 
   /** After something is moved: is it on something dark now? */
@@ -942,46 +971,46 @@ export class Writer {
    * the layer it was drawn on. Returns what to store with it, and how far to
    * shift it if it ends up somewhere else.
    */
-  private settle(from: Layer, box: Rect, own = false): { layer: LayerKey; anchor?: Anchor; dx: number; dy: number } {
+  private settle(from: Layer, box: Rect, own = false, round = false): { layer: LayerKey; anchor?: Anchor; dx: number; dy: number } {
     if (this.glassy) return { layer: 'screen', dx: 0, dy: 0 }
     const o = from.origin(), win: Rect = { x: o.x + box.x, y: o.y + box.y, w: box.w, h: box.h }
     const fat: Rect = { x: win.x - 2, y: win.y - 2, w: win.w + 4, h: win.h + 4 }
     const share = (r: Rect) => { const m = meet(fat, r); return (m.w * m.h) / (fat.w * fat.h) }
+    // An underline or a ring belongs to the printed words it marks; anything else to what is behind its middle.
+    const flat = win.w > 40 && win.h < win.w / 4, on = (flat || round) && !this.env.homeAt ? this.under(() => markedAt(win, flat ? 'flat' : 'round')) : null
     // Letters of one word must move as one, so writing close in time and place shares its home and anchor.
-    // What marks the words it lies on (`own`) goes with those, unless it touches the last thing made.
-    const last = this.lastAnchor, now = performance.now(), near = own ? 0 : 90, was = last && this.layers.get(last.layer)
+    // What marks the words it lies on goes with those, unless it touches the last thing made.
+    const alone = own || !!on, last = this.lastAnchor, now = performance.now(), near = alone ? 0 : 90, was = last && this.layers.get(last.layer)
     if (last && was && now - last.t < 5000) {
       // The page may have moved on between two letters, so the second is placed as if it hadn't.
       const q = was.origin(), at = last.a && locate(last.a, q, was.el), still = !last.a || (at && (!last.a.w || !at.w || Math.abs(at.w / last.a.w - 1) < 1e-3))
-      const p = at ? { x: q.x + at.x - last.a!.x, y: q.y + at.y - last.a!.y } : q, here: Rect = { ...win, x: win.x - p.x, y: win.y - p.y }
-      if (still && here.x < last.box.x + last.box.w + near && here.x + here.w > last.box.x - near &&
-        here.y < last.box.y + last.box.h + near / 2 && here.y + here.h > last.box.y - near / 2 &&
+      const p = at ? { x: q.x + at.x - last.a!.x, y: q.y + at.y - last.a!.y } : q, here: Rect = { ...win, x: win.x - p.x, y: win.y - p.y }, to = alone ? last.one : last.box
+      if (still && here.x < to.x + to.w + near && here.x + here.w > to.x - near && here.y < to.y + to.h + near / 2 && here.y + here.h > to.y - near / 2 &&
         (was.how !== 'in' || share(viewOf(was.el!)) >= 0.6)) {
-        last.t = now; last.box = union(last.box, here)
+        last.t = now; last.box = union(last.box, here); last.one = here
         return { layer: last.layer, anchor: last.a, dx: o.x - p.x, dy: o.y - p.y }
       }
     }
-    // An underline belongs to the words above its start; anything else to what is behind its middle.
-    const flat = win.w > 40 && win.h < win.w / 4
-    const x = clamp(win.x + (flat ? Math.min(14, win.w / 2) : win.w / 2), 1, innerWidth - 2)
-    const y = clamp(win.y + (flat ? win.h / 2 - 4 : win.h / 2), 1, innerHeight - 2)
+    const x = clamp(on?.x ?? win.x + (flat ? Math.min(14, win.w / 2) : win.w / 2), 1, innerWidth - 2)
+    const y = clamp(on?.y ?? win.y + (flat ? win.h / 2 - 4 : win.h / 2), 1, innerHeight - 2)
     return this.under(() => {
       const own = this.env.homeAt?.(x, y)
       const { home, around } = this.env.homeAt ? { home: own ? { how: 'in' as const, el: own } : null, around: null } : this.env.kind === 'note' ? { home: null, around: null } : chooseHome(x, y, share)
       const to = (home && this.layer(`${home.how}:${pathTo(home.el)}`, home.el)) ?? this.layer('page')!, p = to.origin()
-      const a = makeAnchor(x, y, p, this.slide !== null, around, to.how === 'in' ? to.el : null)
+      const a = makeAnchor(x, y, p, this.slide !== null, around, to.how === 'in' ? to.el : null, alone ? { r: win, line: flat && on ? on.y : null } : null)
       if (a && !around) {
         const el = thingOf(a, to.el), seen = el && windowOf(el, false, to.el)
         if (seen && share(seen) >= 0.92) a.within = true
       }
-      this.lastAnchor = { a, box: { ...win, x: win.x - p.x, y: win.y - p.y }, t: now, layer: to.key }
+      const here = { ...win, x: win.x - p.x, y: win.y - p.y }
+      this.lastAnchor = { a, box: here, one: here, t: now, layer: to.key }
       return { layer: to.key, anchor: a, dx: o.x - p.x, dy: o.y - p.y }
     })
   }
 
   /** Finish a new item drawn on `from`: give it a place in the pile, and a home. */
   private home<T extends Item>(from: Layer, item: T, box: Rect = bounds(item)): T {
-    const { layer, anchor, dx, dy } = this.settle(from, box, item.type === 'stroke' && (item.pen === 'marker' || isWave(item.kind)))
+    const { layer, anchor, dx, dy } = this.settle(from, box, item.type === 'stroke' && (item.pen === 'marker' || isWave(item.kind)), item.type === 'stroke' && isRing(item, box))
     const at = dx || dy ? transform(item, p => ({ x: p.x + dx, y: p.y + dy }), 1) : item
     const made = { ...at, id: uid(), z: this.doc.topZ + 1, layer, anchor }
     if (!anchor) delete made.anchor
@@ -1819,7 +1848,7 @@ export class Writer {
     const layer = this.on(item)!, isNew = !item.id, { words } = this.prefs
     // Words that stand on a line of their own are done with when Return is pressed.
     const single = !isNew && item.type === 'text' && (item.font === 'hand' || (item.font === words.font && item.face === words.face)) && !item.w && !item.text.includes('\n')
-    const swap = (id: string) => { this.editing = id; this.spread(); if (!layer.sync()) layer.redraw() }
+    const swap = (id: string) => { this.editing = id; this.spread(); layer.redraw() }
     const el = document.createElement('textarea')
     el.className = `editor ${item.type}`
     if (item.type === 'text' && item.w) el.classList.add('wraps')
@@ -2114,6 +2143,13 @@ export class Writer {
 
 const KEYS: Record<string, Tool | 'pen'> = {
   p: 'pen', h: 'marker', a: 'area', e: 'eraser', b: 'stamp', s: 'select', g: 'shape', t: 'text', n: 'note', c: 'cover', l: 'laser', f: 'fade', o: 'spot',
+}
+/** Whether a stroke goes round something: it ends about where it began, or is a shape that does. */
+const isRing = (s: Stroke, { w, h }: Rect) => {
+  if (w < 24 || h < 14) return false
+  if (s.kind && s.kind !== 'cut') return s.kind === 'poly' || hasInside(s.kind)
+  const { pts } = s, n = pts.length
+  return n > 12 && Math.hypot(pts[n - 3] - pts[0], pts[n - 2] - pts[1]) < Math.max(w, h) * 0.35
 }
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v))
 const round = (v: number) => Math.round(v * 10) / 10

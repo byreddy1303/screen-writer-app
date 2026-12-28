@@ -25,8 +25,10 @@ export interface Setting {
 }
 /** What words are picked out in on dark paper, where the usual colour wouldn't show. */
 export const CHALK = '#ffd98a'
-/** Whether writing in this colour can be read on this paper. */
-export const shows = (s: Setting, ink: string) => Math.abs(luminance(ink) - (s.dark ? 0.05 : 1)) > 0.3
+/** Whether writing in this colour can be read on this paper, or on a white slide. */
+export const shows = (s: Setting | null, ink: string) => Math.abs(luminance(ink) - (s?.dark ? 0.05 : 1)) > 0.3
+/** How large writing on a white slide is. */
+export const TYPE = 16
 /** From the edge of a card to its writing. */
 export const PAD = { x: 17, y: 8 }
 
@@ -76,8 +78,10 @@ export const startAt = (s: Setting, c: Pick<Card, 'size' | 'font'>, p: { x: numb
 /** How wide something may be that begins at `x`. */
 export const roomAt = (s: Setting, x: number) => Math.max(110, Math.round(s.w - x - 14))
 
-/** Whether a card is shown as a card, for having a mark, a box or others joined to it, or is only words on the page. */
-export const boxed = (t: Tree, c: Card) => !!(c.box || c.mark || c.min || c.fold || t.kids.get(c.id)?.length) || (t.parent.get(c.id) ?? SLIDE) !== SLIDE
+/** Whether a card has to be shown as one, for having a mark or others joined to it, whatever is wanted. */
+export const framed = (t: Tree, c: Card) => !!(c.mark || c.min || c.fold || t.kids.get(c.id)?.length) || (t.parent.get(c.id) ?? SLIDE) !== SLIDE
+/** Whether a card is shown as a card or is only words. On paper it is words until it is given a box; on a white slide it is a card until its box is taken away. */
+export const boxed = (t: Tree, c: Card, white = false) => framed(t, c) || (white ? c.box !== false : !!c.box)
 
 /** Nothing on a page may lie outside it, except below, where it can grow. */
 export function within(s: Setting, b: Board): Board {
