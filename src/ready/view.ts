@@ -20,6 +20,8 @@ export interface Place {
   twin(): void
   /** The pointer has taken hold of it, to move it about the page. Left out where it has no place of its own there. */
   haul?(e: PointerEvent): void
+  /** It stands in the text of a white slide. This takes it out, to be moved about there. */
+  out?(): (() => void) | null
 }
 const tidy = (k: Kept): Kept => Object.fromEntries(Object.entries(k).filter(([, v]) => v && Object.keys(v).length))
 export const usualOf = (fig: string, kept: Kept = {}) => { const { w, h: tall } = toSvg(compose(fig, kept)); return { w, h: tall } }
@@ -36,7 +38,9 @@ export class View {
   private tried: Kept | null = null
   /** Tried out, and not kept yet. Until it is, nothing on the page makes way for it, so that undoing it puts everything back. */
   private get draft() { return this.tried }
-  private set draft(k: Kept | null) { this.tried = k; this.el.classList.toggle('trying', !!k) }
+  private set draft(k: Kept | null) { if (k && !this.tried) this.stir(); this.tried = k; this.el.classList.toggle('trying', !!k) }
+  /** About to look different. Whoever has to move what is written round it can still see where all of that is. */
+  private stir() { this.el.dispatchEvent(new Event('stir', { bubbles: true })) }
   private box: HTMLInputElement | null = null
   private at: string | null = null
   private queued = 0
@@ -86,8 +90,8 @@ export class View {
 
   /** Show what it would be with this in it. Nothing is kept until `keep`. */
   attempt(k: Kept) { this.draft = tidy(k); this.draw() }
-  keep(k: Kept = this.kept) { const next = tidy(k); this.draft = null; if (JSON.stringify(next) !== JSON.stringify(this.made.kept)) { this.made = { ...this.made, kept: next }; this.draw(); this.place.keep({ kept: next }) } }
-  set(m: Partial<Made>) { this.made = { ...this.made, ...m }; this.draw(); this.place.keep(m) }
+  keep(k: Kept = this.kept) { const next = tidy(k); if (!this.draft) this.stir(); this.draft = null; if (JSON.stringify(next) !== JSON.stringify(this.made.kept)) { this.made = { ...this.made, kept: next }; this.draw(); this.place.keep({ kept: next }) } }
+  set(m: Partial<Made>) { this.stir(); this.made = { ...this.made, ...m }; this.draw(); this.place.keep(m) }
 
   /** There is something to work out from what is in it. */
   get solves() { return !!this.figure?.answers && (this.scene.parts.some(p => p.ans || (p.t === 'slot' && p.answer !== undefined)) || this.scene.says.some(s => s.ans)) }
@@ -197,6 +201,7 @@ export class View {
     const r = this.frame.getBoundingClientRect(), z = r.width / this.frame.offsetWidth || 1, both = getComputedStyle(this.el).justifyItems === 'center' ? 2 : 1
     let k = r.width / z / this.pic.w
     const from = r.width
+    this.stir()
     this.follow(e, x => { k = Math.max(0.35, Math.min(3, (from + x * both) / z / this.pic.w)); this.size(k); this.onshow?.() }, far => { if (far) this.set({ k: Math.round(k * 100) / 100 }) })
   }
   /** A step larger or smaller, for a pen that can't reach the edge. */

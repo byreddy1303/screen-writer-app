@@ -53,6 +53,19 @@ export class InkDoc {
     else this.alongside(also)
   }
 
+  /** It came to nothing, so there is nothing to undo. */
+  forget(also: Also) { this.past = this.past.filter(s => s.also !== also) }
+  /** What was done last, if it was done elsewhere. */
+  get last(): Also | undefined { return this.past.at(-1)?.also }
+  /** A change made elsewhere goes on, and takes more ink along. It is still one step. */
+  extend(also: Also | null | undefined, del: Item[], add: Item[]) {
+    if (!del.length && !add.length) return
+    const s = also && this.past.findLast(x => x.also === also)
+    if (!s) return this.amend(add)
+    for (const d of del) { const i = s.add.findIndex(a => a.id === d.id); if (i >= 0) s.add.splice(i, 1); else s.del.push(d) }
+    s.add.push(...add); this.put({ del, add })
+  }
+
   change(del: Item[], add: Item[]) {
     if (!del.length && !add.length) return
     this.put({ del, add })

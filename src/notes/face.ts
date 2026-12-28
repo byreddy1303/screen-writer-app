@@ -1,4 +1,5 @@
 import { Editor } from '@tiptap/core'
+import { PDFDocument } from 'pdf-lib'
 import { blocks, type Host } from '../app/blocks'
 import { native } from '../app/native'
 import { h } from '../app/ui'
@@ -19,7 +20,8 @@ const edges = () => { const live = getComputedStyle(document.documentElement); r
 const AT_ONCE = 12, AS_LONG = 16e6
 
 /** What is needed to show a note slide somewhere else: its own page, with nothing on it that is only there to be pressed. */
-interface Copy { html: string; w: number; h: number }
+/** `u` is how large a unit of its board is drawn. */
+interface Copy { html: string; w: number; h: number; u: number }
 
 /**
  * Lays note slides out where nobody sees them, exactly as they are on the desk,
@@ -60,7 +62,7 @@ export class Press implements Artist {
     css.replaceSync((await this.styles()).rest); root.adoptedStyleSheets = [css]; root.append(el); document.body.append(apart)
     const host: Host = { white: true, openDoc() {}, editMath() {}, takePen() {}, borderMenu() {}, picture: src => { const url = this.picture(src); waits.push(url); return url } }
     const hand: Hand = {
-      boardOf: k => doc.boardOf(k), scaleOf: () => u, picked: () => ({ cards: new Set(), line: null }), pins: () => pins, setting: () => set, list: false, quiet() {}, press() {},
+      boardOf: k => doc.boardOf(k), scaleOf: () => u, picked: () => ({ cards: new Set(), line: null }), pins: () => pins, setting: () => set, list: false, still: true, quiet() {}, press() {},
       editor: () => ({ extensions: blocks(host, () => '') }) as Partial<ConstructorParameters<typeof Editor>[0]>,
     }
     const s = new NoteSlide(key, el, hand)
@@ -78,7 +80,7 @@ export class Press implements Artist {
       out.querySelectorAll('[contenteditable], [tabindex]').forEach(x => { x.removeAttribute('contenteditable'); x.removeAttribute('tabindex') })
       out.querySelectorAll('.card[hidden]').forEach(x => x.remove()); out.querySelectorAll('[data-type=details]').forEach(x => x.classList.add('is-open')); out.querySelectorAll('[data-type=detailsContent]').forEach(x => x.removeAttribute('hidden'))
       out.style.cssText = `width:${size.w}px;height:${size.h}px`; if (set) dress(out, set)
-      return { html: new XMLSerializer().serializeToString(out), ...size }
+      return { u, html: new XMLSerializer().serializeToString(out), ...size }
     } finally { s.destroy(); apart.remove() }
   }
 
@@ -109,7 +111,7 @@ export class Press implements Artist {
     const { doc } = this, p = doc.page(key), set = this.setting(key), apart = h('div', { style: 'position:fixed;left:-30000px;top:0', 'aria-hidden': 'true' }), root = apart.attachShadow({ mode: 'open' }), css = new CSSStyleSheet(), el = h('section', { class: 'sheet noted', style: `width:${p.w}px;height:${p.h}px` })
     css.replaceSync((await this.styles()).rest); root.adoptedStyleSheets = [css]; root.append(el); document.body.append(apart)
     const host: Host = { white: true, openDoc() {}, editMath() {}, takePen() {}, borderMenu() {}, picture: this.picture }
-    const s: NoteSlide = new NoteSlide(key, el, { boardOf: () => now, scaleOf: () => 1, picked: () => ({ cards: new Set(), line: null }), pins: () => [], setting: () => set, list: false, quiet: (_k, x) => { now = x }, press() {}, editor: () => ({ extensions: blocks(host, () => '') }) as Partial<ConstructorParameters<typeof Editor>[0]> })
+    const s: NoteSlide = new NoteSlide(key, el, { boardOf: () => now, scaleOf: () => 1, picked: () => ({ cards: new Set(), line: null }), pins: () => [], setting: () => set, list: false, still: true, quiet: (_k, x) => { now = x }, press() {}, editor: () => ({ extensions: blocks(host, () => '') }) as Partial<ConstructorParameters<typeof Editor>[0]> })
     s.fit({ w: ACROSS, h: ACROSS }, { x: 0, y: 0 }, 1)
     try {
       await document.fonts.ready; await arrived(el)
@@ -134,12 +136,17 @@ export class Press implements Artist {
     const b = await out(); if (b) yield b
   }
   private async press_(list: Copy[], scale: number, clear: boolean): Promise<Uint8Array> {
-    const k = scale * (96 / 72)
-    const page = `<!doctype html><html lang="en" class="plainly"><meta charset="utf-8"><base href="${new URL('.', location.href).href}"><link rel="stylesheet" href="faces.css"><link rel="stylesheet" href="sheet.css"><style>${list.map((c, i) => `@page n${i}{size:${(c.w * scale).toFixed(2)}pt ${(c.h * scale).toFixed(2)}pt;margin:0}`).join('')}
-      html,body{background:${clear ? 'none' : '#fff'}!important;margin:0;padding:0;min-height:0} .leafed{break-after:page;break-inside:avoid;overflow:hidden;position:relative} .leafed:last-child{break-after:auto} .leafed>.sheet{box-shadow:none!important;display:block!important;zoom:${k}} .card{box-shadow:none!important;outline:1px solid color-mix(in srgb,var(--c) 30%,#fff)} .card.wordy{outline:0}${edges()}${await clothsIn(list.map(c => c.html).join(''))}</style>
-      <body>${list.map((c, i) => `<div class="leafed" style="page:n${i};width:${(c.w * k).toFixed(2)}px;height:${(c.h * k - 0.5).toFixed(2)}px">${cutOut(c.html)}</div>`).join('')}</body></html>`
+    // Paper is cut where things were laid out, not where they are drawn. So nothing may be drawn smaller than that: such a page is printed larger, and brought to its size afterwards.
+    const k = scale * (96 / 72), up = list.map(c => Math.max(1, 1 / (c.u * k)))
+    const page = `<!doctype html><html lang="en" class="plainly"><meta charset="utf-8"><base href="${new URL('.', location.href).href}"><link rel="stylesheet" href="faces.css"><link rel="stylesheet" href="sheet.css"><style>${list.map((c, i) => `@page n${i}{size:${(c.w * scale * up[i]).toFixed(2)}pt ${(c.h * scale * up[i]).toFixed(2)}pt;margin:0}`).join('')}
+      html,body{background:${clear ? 'none' : '#fff'}!important;margin:0;padding:0;min-height:0} .leafed{break-after:page;break-inside:avoid;overflow:hidden;position:relative} .leafed:last-child{break-after:auto} .leafed>.sheet{box-shadow:none!important;display:block!important;transform-origin:0 0;transform:scale(var(--k))} .card{box-shadow:none!important;outline:1px solid color-mix(in srgb,var(--c) 30%,#fff)} .card.wordy{outline:0}${edges()}${await clothsIn(list.map(c => c.html).join(''))}</style>
+      <body>${list.map((c, i) => `<div class="leafed" style="page:n${i};--k:${k * up[i]};width:${(c.w * k * up[i]).toFixed(2)}px;height:${(c.h * k * up[i] - 0.5).toFixed(2)}px">${cutOut(c.html)}</div>`).join('')}</body></html>`
     // The bytes belong to the window around this one, and pdf-lib only takes its own.
-    return new Uint8Array(await native.printPdf(page))
+    const bytes = new Uint8Array(await native.printPdf(page))
+    if (up.every(x => x === 1)) return bytes
+    const pdf = await PDFDocument.load(bytes)
+    pdf.getPages().forEach((p, i) => { const x = 1 / (up[i] ?? 1); p.scale(x, x) })
+    return pdf.save()
   }
 }
 

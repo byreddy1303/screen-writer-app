@@ -79,17 +79,17 @@ test('X takes a slide out only when it is pressed twice', async () => {
   await p.keyboard.press('Control+z'); await pause(500); assert.equal(await n(), was)
 })
 
-test('on a white slide a press is where typing begins, and every letter is a letter', async () => {
+test('a press on a white slide and typing goes on, every letter is a letter, and every tool for text is there', async () => {
   await go('3')
   const b = await box('#beside .sheet.noted'); await p.mouse.click(b.x + b.width * 0.55, b.y + b.height * 0.5); await pause(200)
   await p.keyboard.type('Next exam', { delay: 15 }); await pause(900)
-  let l = await cards(); assert.equal(l.length, 1); assert.match(l[0].words, /Next exam/); assert.ok(l[0].x > 300, `begins where it was pressed: ${l[0].x}`)
+  let l = await cards(); assert.deepEqual(l.map(c => c.id), ['text'], 'it is the text of the slide, and no note was made for it'); assert.match(l[0].words, /Next exam/)
   assert.equal(await f.evaluate(() => window.reader.doc.slides().length), 14, 'the x took no slide out')
   // Every tool for text that a note has is there as well.
-  for (const t of ['Text style', 'Typeface', 'Smaller', 'Larger', /^Bold/, /^Italic/, /^Underline/, /^Strike/, 'Colours and textures', 'Highlight', 'Bullets', 'Numbered list', 'Checklist', /^To which side/, /^Link/, 'Picture', 'Formula', 'Table', /^Cover/, /^Insert/]) assert.ok(await f.locator('#notebar .write').getByRole('button', { name: t }).first().isVisible(), String(t))
-  // Larger, then bold, and the keyboard is back in the note each time.
+  for (const t of ['Text style', 'Typeface', 'Smaller', 'Larger', /^Bold/, /^Italic/, /^Underline/, /^Strike/, 'Colours and textures', 'Highlight', 'Bullets', 'Numbered list', 'Checklist', /^To which side/, /^Link/, 'Picture', 'Formula', 'Table', /^Cover/, /^Insert/]) assert.ok(await f.locator('#notebar .write').getByRole('button', { name: t }).count(), `there is ${t}`)
+  // Larger, then bold, and the keyboard is back in the text each time.
   await p.keyboard.press('Control+a'); await f.locator('#notebar .write').getByRole('button', { name: 'Larger' }).click(); await p.keyboard.press('Control+b'); await pause(150); await p.keyboard.press('End'); await p.keyboard.type(' soon'); await pause(900)
-  assert.match(await f.locator('#beside .card .tiptap').first().innerHTML(), /<strong>[^<]*Next exam|<strong><span[^>]*font-size[^>]*>Next exam|<span[^>]*font-size[^>]*><strong>Next exam/)
+  assert.match(await f.locator('#beside .flow .tiptap').first().innerHTML(), /<strong>[^<]*Next exam|<strong><span[^>]*font-size[^>]*>Next exam|<span[^>]*font-size[^>]*><strong>Next exam/)
   l = await cards(); assert.match(l[0].words, /soon/); await p.keyboard.press('Escape'); await p.keyboard.press('Escape')
 })
 
@@ -183,8 +183,8 @@ test('long handwriting under a note goes from page to page in its PDF', async ()
 })
 
 test('a pen just picked up stays in hand, and saving never touches what is written', async () => {
-  // The notes made meanwhile are in front of the slides.
-  await p.getByRole('tab', { name: /Counters/ }).click(); await pause(500); await go('4', false); await pen(true)
+  const tab = p.locator('[role=tab]', { hasText: 'Counters' }).first(); if (await tab.getAttribute('aria-selected') !== 'true') { await tab.click(); await pause(700) } f = await inner(p)
+  await go('4', false); await pen(true)
   // Two tools, one soon after the other: the first is still being saved when the second is taken.
   const held = await f.evaluate(async () => {
     const w = window.reader.w as any, out = new Set<string>(), until = (ms: number) => new Promise(r => setTimeout(r, ms))
@@ -195,4 +195,28 @@ test('a pen just picked up stays in hand, and saving never touches what is writt
   const b = await box('.sheet[data-sheet="4"]'); await stroke(p, wave(b.x + 60, b.y + 120, 120)); await pause(120)
   const same = await f.evaluate(async () => { const { doc } = window.reader.w as any, was = [...doc.items]; let news = 0; const f = doc.onchange; doc.onchange = (s: unknown) => { news++; f(s) }; await new Promise(r => setTimeout(r, 1200)); doc.onchange = f; return { unsaved: doc.unsaved, news, same: doc.items.every((i: unknown, n: number) => i === was[n]) } })
   assert.deepEqual(same, { unsaved: false, news: 0, same: true }, 'it is saved, and nothing on the page was as much as painted again for that')
+})
+
+test('ink at the left edge of a slide, and past it, is seen whole wherever the tray stands', async () => {
+  const inked = async (x: number, y: number, w: number, h: number) => p.evaluate(async ([shot, x, y, w, h, ink]) => {
+    const i = new Image(); i.src = shot as string; await i.decode(); const c = new OffscreenCanvas(i.width, i.height).getContext('2d')!; c.drawImage(i, 0, 0)
+    const d = c.getImageData(x as number, y as number, w as number, h as number).data, [r, g, b] = [1, 3, 5].map(n => parseInt((ink as string).slice(n, n + 2), 16)); let n = 0
+    for (let k = 0; k < d.length; k += 4) if (Math.abs(d[k] - r) + Math.abs(d[k + 1] - g) + Math.abs(d[k + 2] - b) < 120) n++
+    return n
+  }, [`data:image/png;base64,${(await p.screenshot({ scale: 'css' })).toString('base64')}`, x, y, w, h, INK] as const)
+  let row = 0
+  for (const view of ['Scroll view', 'Slide view']) for (const notes of [false, true]) for (const edge of ['bottom', 'left', 'right']) {
+    const what = `${view}, ${notes ? 'notes' : 'no notes'}, tray at the ${edge}`, k = String(5 + (row % 2)), v = 0.16 + (row >> 1) * 0.12; row++
+    const other = f.getByRole('button', { name: view, exact: true }); if (await other.count()) { await other.click(); await pause(500) }
+    await go(k, notes); await pen(true); await f.evaluate(e => { const w = window.reader.w as any; w.setPrefs({ dock: { edge: e, pos: 0.5 } }); w.bar.layout() }, edge); await pause(500)
+    const at = await f.evaluate(k => { const r = document.querySelector(`#stage .sheet[data-sheet="${k}"]`)!.getBoundingClientRect(), t = (window.reader.w as any).bar.el.getBoundingClientRect(), s = document.scrollingElement!; return { l: r.x, r: r.right, tl: t.x, tr: t.right, over: s.scrollWidth - s.clientWidth } }, k)
+    if (edge !== 'bottom') assert.ok(at.tr <= at.l || at.tl >= at.r, `${what}: it covers none of the slide: ${JSON.stringify(at)}`)
+    assert.ok(at.over <= 0, `${what}: nothing to scroll sideways while the slide fits`)
+    // One stroke well inside, and straight after it another from outside the slide to inside.
+    const b = await box(`#stage .sheet[data-sheet="${k}"]`), y = b.y + b.height * v
+    await stroke(p, wave(b.x + 40, y, 60)); await stroke(p, wave(b.x - 14, y + 12, 50)); await pause(300)
+    const out = () => inked(b.x - 15, y - 2, 14, 30), inside = () => inked(b.x + 1, y - 10, 30, 40)
+    assert.ok(await out() > 12, `${what}: seen outside the slide: ${await out()}`); assert.ok(await inside() > 25, `${what}: and on its edge: ${await inside()}`)
+    await pause(700); assert.ok(await out() > 12, `${what}: and still there once it is saved`)
+  }
 })

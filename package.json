@@ -20,7 +20,7 @@
     "test:mac": "npm run build && node --test --import tsx test/e2e/mac.test.ts",
     "chrome:reader": "npm run build && node scripts/chrome.mjs",
     "icons": "node scripts/icons.mjs",
-    "test:app": "npm run build && node --test --test-concurrency=1 --import tsx test/e2e/app.test.ts test/e2e/culture.test.ts test/e2e/dark.test.ts test/e2e/tools.test.ts test/e2e/convert.test.ts test/e2e/colours.test.ts test/e2e/notes.test.ts test/e2e/rooms.test.ts test/e2e/revise.test.ts test/e2e/write.test.ts test/e2e/eyes.test.ts test/e2e/roughapp.test.ts test/e2e/onpage.test.ts test/e2e/side.test.ts test/e2e/sums.test.ts test/e2e/solid.test.ts test/e2e/ready.test.ts"
+    "test:app": "npm run build && node --test --test-concurrency=1 --import tsx test/e2e/app.test.ts test/e2e/culture.test.ts test/e2e/dark.test.ts test/e2e/tools.test.ts test/e2e/convert.test.ts test/e2e/colours.test.ts test/e2e/notes.test.ts test/e2e/rooms.test.ts test/e2e/revise.test.ts test/e2e/write.test.ts test/e2e/eyes.test.ts test/e2e/roughapp.test.ts test/e2e/onpage.test.ts test/e2e/side.test.ts test/e2e/sums.test.ts test/e2e/solid.test.ts test/e2e/flow.test.ts test/e2e/ready.test.ts"
   },
   "devDependencies": {
     "@fontsource-variable/anek-latin": "^5.3.1",

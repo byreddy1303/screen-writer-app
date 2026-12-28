@@ -64,14 +64,16 @@ interface Around {
   addFile(b: Blob): Promise<string>
   /** The colour pair new borders start with. */
   way(): number
-  /** Whether there are spaces for the pen between paragraphs. */
-  hand?: boolean
+  /** Whether there can be spaces for the pen between paragraphs just now. */
+  hand?(): boolean
   /** Pages of the document itself that can be linked to. */
   pages?(): { page: string; label: string }[]
   /** Nothing is being typed just now, such as while the pen is out. */
   busy?(): boolean
   /** Take back the last thing done, or do it again, where there is more than typing to undo. */
   undo?(forth: boolean): void
+  /** One more thing that can be done with the words that are selected. */
+  more?: { icon: Icon; label: string; when(): boolean; run(): void }
 }
 
 /**
@@ -94,11 +96,13 @@ export class Typing {
     this.insert = this.inserts()
     const b = (i: keyof typeof I, label: string, run: (at: HTMLElement) => void) => { const x = iconButton(i, label, () => run(x)); x.addEventListener('pointerdown', y => y.preventDefault()); return x }
     this.float.append(b('bold', 'Bold', () => this.do(c => c.toggleBold())), b('italic', 'Italic', () => this.do(c => c.toggleItalic())), b('strike', 'Strike through', () => this.do(c => c.toggleStrike())), b('code', 'Code', () => this.do(c => c.toggleCode())), b('mark', 'Highlight', this.mark), b('dye', 'Colours and textures', this.tint), b('size', 'Size', this.sizes), b('font', 'Typeface', this.faces), b('link', 'Link', () => void this.editLink()), b('hide', 'Cover, to test yourself', () => this.do(c => c.toggleHide())))
+    if (o.more) { this.also = b(o.more.icon as keyof typeof I, o.more.label, () => o.more!.run()); this.float.append(this.also) }
     document.body.append(this.float, this.context)
     addEventListener('pointerdown', x => { if ((x.target as HTMLElement).closest?.('.tiptap')) this.dragging = true }, true)
     addEventListener('pointerup', () => { if (this.dragging) { this.dragging = false; setTimeout(() => this.around()) } }, true)
   }
 
+  private also: HTMLButtonElement | null = null
   /** Change what is selected, and go on typing. The keyboard is given back at once: the editor by itself waits for the next frame, and a key pressed before that would go to the page behind. */
   do(f: (c: ReturnType<Editor['chain']>) => ReturnType<Editor['chain']>) { if (!this.e) return; this.e.view.focus(); f(this.e.chain().focus()).run() }
 
@@ -139,7 +143,7 @@ export class Typing {
     if (!p || e.isDestroyed) return
     e.state.doc.descendants((n, pos) => {
       if (n.type.name !== 'webCard' || n.attrs.url !== url || n.attrs.title) return true
-      e.view.dispatch(e.state.tr.setNodeMarkup(pos, undefined, { ...n.attrs, title: p.title ?? '', site: p.site ?? '', about: p.about ?? '', src })); return false
+      e.view.dispatch(e.state.tr.setNodeMarkup(pos, undefined, { ...n.attrs, title: p.title ?? '', site: p.site ?? '', about: p.about ?? '', src }).setMeta('addToHistory', false)); return false
     })
   }
   private async askCard() { const url = await askLink(undefined); if (url) await this.putCard(url) }
@@ -165,7 +169,10 @@ export class Typing {
 
   /* ---------- things to insert ---------- */
 
-  readonly insert: Pick[]
+  private readonly insert: Pick[]
+  private space: Pick = { label: 'Space to write by hand', hint: 'For your pen. Grows as you fill it', icon: 'hand', words: 'handwriting draw sketch pen ink', run: (ed, r) => { ed.view.focus(); ed.chain().focus().deleteRange(r).addHand().run() } }
+  /** What there is to insert where the cursor stands now. */
+  private get offers() { return this.o.hand?.() ? this.insert : this.insert.filter(p => p !== this.space) }
   private inserts(): Pick[] {
     const put = (f: (c: ReturnType<Editor['chain']>) => ReturnType<Editor['chain']>) => (ed: Editor, r: Range) => { ed.view.focus(); f(ed.chain().focus().deleteRange(r)).run() }
     const ask = (f: () => void) => (ed: Editor, r: Range) => { ed.view.focus(); ed.chain().focus().deleteRange(r).run(); f() }
@@ -175,7 +182,7 @@ export class Typing {
       { label: 'Checklist', hint: 'Boxes to tick', icon: 'check', words: 'todo task', run: put(c => c.toggleTaskList()) },
       { label: 'Bullets', icon: 'bullet', words: 'list unordered', run: put(c => c.toggleBulletList()) },
       { label: 'Numbered list', icon: 'number', words: 'ordered steps', run: put(c => c.toggleOrderedList()) },
-      ...(this.o.hand ? [{ label: 'Space to write by hand', hint: 'For your pen. Grows as you fill it', icon: 'hand', words: 'handwriting draw sketch pen ink', run: put(c => c.addHand()) } as Pick] : []),
+      this.space,
       { label: 'Picture', hint: 'You can write on top of it', icon: 'picture', words: 'image photo', run: ask(() => void this.pickPicture()) },
       { label: 'Ready-made drawing', hint: 'K-maps, schedules, trees. Or type its name after /', icon: 'frames', words: 'kmap table figure template gate syllabus frame', run: ask(() => void this.addReady()) },
       { label: 'Diagram', hint: 'From code, such as ChatGPT’s', icon: 'graph', words: 'flowchart mermaid graph automaton tree mindmap chart draw', run: ask(() => void this.addDiagram()) },
@@ -194,13 +201,13 @@ export class Typing {
   }
   findInsert = async (q: string): Promise<Pick[]> => {
     const s = q.toLowerCase()
-    // After a space only a name that begins just so will do, or every sentence with a slash in it would open the list.
+    // After a space it has to answer to every word, or a sentence with a slash in it would open the list.
     if (/^\s|\s$/.test(s)) return []
-    const long = /\s/.test(s), own = this.insert.filter(p => (long ? p.label.toLowerCase().startsWith(s) : !s || `${p.label} ${p.words ?? ''}`.toLowerCase().split(/\s+/).some(x => x.startsWith(s)) || p.label.toLowerCase().includes(s)))
+    const long = /\s/.test(s), own = this.offers.filter(p => (long ? p.label.toLowerCase().startsWith(s) : !s || `${p.label} ${p.words ?? ''}`.toLowerCase().split(/\s+/).some(x => x.startsWith(s)) || p.label.toLowerCase().includes(s)))
     if (s.length < 2) return own
     // Every ready-made drawing answers to its name here as well.
-    const { begins, find } = await import('../ready/shelf')
-    return [...own, ...(long ? begins(s) : find(s, 9)).map((f): Pick => ({ label: f.name, hint: 'Ready-made drawing', icon: 'frames', run: (ed, r) => { ed.chain().focus().deleteRange(r).run(); this.putReady(f, ed) } }))]
+    const { named, find } = await import('../ready/shelf')
+    return [...own, ...(long ? named(s) : find(s, 9)).map((f): Pick => ({ label: f.name, hint: 'Ready-made drawing', icon: 'frames', run: (ed, r) => { ed.chain().focus().deleteRange(r).run(); this.putReady(f, ed) } }))]
   }
 
   /** "[[flip 16" finds "Flipflop Conversion" and links to its slide 16. Within a PDF, "[[16" is its own slide 16. */
@@ -275,7 +282,7 @@ export class Typing {
   faces = (at: HTMLElement) => {
     faceMenu(at, this.e?.getAttributes('textStyle').fontFamily ?? undefined, css => this.do(c => (css ? c.setFontFamily(css) : c.unsetFontFamily())))
   }
-  insertMenu = (at: HTMLElement) => { const { e } = this, s = e?.state.selection; if (e && s) menu(at, this.insert.map(p => ({ label: p.label, hint: p.hint, icon: p.icon, run: () => p.run(e, { from: s.from, to: s.from }, '') }))) }
+  insertMenu = (at: HTMLElement) => { const { e } = this, s = e?.state.selection; if (e && s) menu(at, this.offers.map(p => ({ label: p.label, hint: p.hint, icon: p.icon, run: () => p.run(e, { from: s.from, to: s.from }, '') }))) }
 
   /** The usual row of buttons, in groups. It is the same wherever there is typing, and takes a second line where there isn't room for one. */
   row(): HTMLElement[] {
@@ -305,6 +312,7 @@ export class Typing {
     if (!e || e.isDestroyed) return this.rest()
     const s = e.state.selection, free = e.isEditable && !this.o.busy?.(), words = free && !s.empty && s.$from.parent.isTextblock && !e.isActive('codeBlock') && document.hasFocus() && e.isFocused
     f.hidden = !words || this.dragging
+    if (this.also) this.also.hidden = !this.o.more!.when()
     if (!f.hidden) {
       const a = e.view.coordsAtPos(s.from), b = e.view.coordsAtPos(s.to), r = f.getBoundingClientRect(), y = Math.min(a.top, b.top) - r.height - 10
       f.style.left = `${Math.max(8, Math.min(innerWidth - r.width - 8, (a.left + (b.top > a.bottom ? e.view.dom.getBoundingClientRect().right : b.right)) / 2 - r.width / 2))}px`

@@ -257,6 +257,8 @@ export class Toolbar {
     const m = 14
     this.cramped = false
     if (side && margin.top) el.style.maxHeight = `calc(100vh - ${off.top + m}px)`
+    // Beside a list of pages there is less room for it than the whole window, and what runs off the edge can't be reached.
+    if (!side && margin.left) el.style.maxWidth = `calc(100vw - ${off.left + m}px)`
     el.classList.toggle('small', this.w.prefs.small); el.classList.remove('tight')
     if (side && el.scrollHeight > el.clientHeight + 1) { this.cramped = true; el.classList.add('small') }
     // Where one row can't hold it, everything stands a little closer before a second is begun.
@@ -449,7 +451,6 @@ export class Toolbar {
           slider('Thickness', 1, kind === 'marker' ? 60 : 40, 0.5, s.size, v => w.setSize(v), v => `${v}`),
           slider('Strength', 0.1, 1, 0.05, s.alpha, v => { s.alpha = v; w.setPrefs({}) }, pc),
           slider('Smoothing', 0, 1, 0.05, p.smooth, v => w.setPrefs({ smooth: v }), pc),
-          ...(kind === 'marker' ? [] : [slider('Neaten', 0, 1, 0.05, p.neat, v => w.setPrefs({ neat: v }), v => (v ? pc(v) : 'Off'))]),
           ...(kind === 'marker' ? [] : [toggle('Pen pressure', p.pressure, v => w.setPrefs({ pressure: v }), 'Press harder for a wider line')]),
           ...(kind !== 'marker' && p.pressure ? [slider('Light touch', 0, 1, 0.05, p.touch, v => w.setPrefs({ touch: v }), pc)] : []))
         break

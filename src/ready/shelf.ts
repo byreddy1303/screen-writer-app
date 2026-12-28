@@ -18,19 +18,22 @@ function worth(f: Figure, q: string[]): number {
   for (const w of q) {
     const one = k.name.startsWith(` ${w}`) ? 12 : k.name.includes(` ${w}`) ? 8 : k.words.includes(` ${w}`) ? 4 : k.name.includes(w) ? 2 : k.words.includes(w) && w.length > 2 ? 1 : 0
     if (!one) return 0
-    n += one
+    n += one + (` ${k.name} `.includes(` ${w} `) ? 2 : 0)
   }
   return n + (q.join(' ') === k.name.trim() ? 20 : 0)
 }
+/** Words that say little about which one is meant. Where nothing answers to all that was typed, they are left out. */
+const LITTLE = /^(algorithms?|diagrams?|charts?|tables?|methods?|problems?|questions?|examples?|drawings?|formulas?|of|the|an?|and|or|in|on|to|for|from|with|by|s)$/
+const asked = (s: string) => { const q = flat(s).split(/\s+/).filter(Boolean), some = q.filter(w => !LITTLE.test(w)); return some.length && some.length < q.length && !FIGURES.some(f => worth(f, q)) ? some : q }
 /** Drawings by name, by what else they are called, or by subject. The best come first. */
 export function find(s: string, most = 60, late: readonly string[] = []): Figure[] {
-  const q = flat(s).split(/\s+/).filter(Boolean)
+  const q = asked(s)
   if (!q.length) return late.map(figureOf).filter((f): f is Figure => !!f).slice(0, most)
-  return FIGURES.map(f => ({ f, n: worth(f, q) + (late.includes(f.id) ? 0.5 : 0) })).filter(x => x.n >= 1).sort((a, b) => b.n - a.n).slice(0, most).map(x => x.f)
+  return FIGURES.map(f => ({ f, n: worth(f, q) + (late.includes(f.id) ? 0.5 : 0) })).filter(x => x.n >= 1).sort((a, b) => b.n - a.n || a.f.name.length - b.f.name.length).slice(0, most).map(x => x.f)
 }
 
-/** Those whose names begin just like this. */
-export const begins = (s: string) => { const q = flat(s).replace(/\s+/g, ' ').trim(); return FIGURES.filter(f => known.get(f)!.name.replace(/\s+/g, ' ').startsWith(` ${q}`)).slice(0, 9) }
+/** For several words typed in the middle of a text: each of them has to begin a word of its name, or of what else it is called. */
+export const named = (s: string) => { const q = asked(s); return find(s).filter(f => { const k = known.get(f)!; return q.every(w => k.name.includes(` ${w}`) || k.words.includes(` ${w}`)) }).slice(0, 9) }
 /** What was used lately, latest first. */
 export const lately = async () => (await kv.get<{ late?: string[] }>('ready'))?.late ?? []
 export const used = async (id: string) => { await kv.set({ ready: { late: [id, ...(await lately()).filter(x => x !== id)].slice(0, 12) } }) }

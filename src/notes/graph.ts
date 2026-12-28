@@ -68,6 +68,16 @@ export interface Box extends Size { x: number; y: number }
 export const SLIDE = 'slide'
 export const EMPTY: Board = { v: 1, cards: [], links: [] }
 export const ACROSS = 800, EDGE = 26, CARD = 236, OUT = 66, APART = 20
+/**
+ * What is written straight on a white slide, from side to side, as in any note.
+ * It is kept as a card by this name, so that whatever reads, prints or searches
+ * the cards has it too. But it is no node: nothing hangs from it, and it isn't
+ * picked or moved. A slide has one at most, and it comes before all the others.
+ */
+export const TEXT = 'text'
+export const textOf = (b: Board): Card | undefined => (b.cards[0]?.id === TEXT ? b.cards[0] : b.cards.find(c => c.id === TEXT))
+/** Everything else on it. */
+export const nodesOf = (b: Board): Card[] => (textOf(b) ? b.cards.filter(c => c.id !== TEXT) : b.cards)
 /** A fresh note slide: the shape of its slide. */
 export const freshSize = (slide: Size): Size => ({ w: ACROSS, h: Math.round((ACROSS * slide.h) / slide.w) })
 
@@ -119,8 +129,11 @@ export function treeOf(b: Board): Tree {
     }
   }
   reach(SLIDE)
+  const text = textOf(b)
+  if (text) seen.add(TEXT)
   for (const c of b.cards) if (!seen.has(c.id)) { seen.add(c.id); loose.push(c.id); reach(c.id) }
-  const order: Tree['order'] = [], hue = new Map<string, number>(), own = new Map(b.cards.map(c => [c.id, c.hue]))
+  // What is written on the slide itself is read before the nodes.
+  const order: Tree['order'] = text ? [{ id: TEXT, deep: 0 }] : [], hue = new Map<string, number>(), own = new Map(b.cards.map(c => [c.id, c.hue]))
   const walk = (id: string, deep: number, h: number) => { const mine = own.get(id) ?? h; hue.set(id, mine); order.push({ id, deep }); for (const k of kids.get(id) ?? []) walk(k, deep + 1, mine) }
   ;[...(kids.get(SLIDE) ?? []), ...loose].forEach((id, i) => walk(id, 0, i % HUES.length))
   return { parent, kids, order, loose, hue }
@@ -211,13 +224,13 @@ export const shift = (b: Board, ids: Set<string>, x: number, y: number): Board =
 export const settled = (b: Board, ids?: Set<string>): Board => ({ ...b, cards: b.cards.map(c => (c.was && (!ids || ids.has(c.id)) ? { ...c, was: undefined } : c)) })
 /** The whole graph shrunk to its titles and packed together, remembering where everything was. */
 export function shrunk(b: Board, base: Size): Board {
-  const small = { ...b, cards: b.cards.map(c => ({ ...c, min: true, h: 40 })) }, packed = b.cards.length > 1 ? arrange(small, sizeIn(small), base, 'right') : small
+  const small = { ...b, cards: b.cards.map(c => (c.id === TEXT ? c : { ...c, min: true, h: 40 })) }, packed = nodesOf(b).length > 1 ? arrange(small, sizeIn(small), base, 'right') : small
   // One shrunk earlier, on its own, has no height of its own to remember.
-  return { ...packed, more: b.more, cards: packed.cards.map((c, i) => { const o = b.cards[i]; return { ...c, was: o.was ?? { x: o.x, y: o.y, h: o.min ? undefined : o.h } } }) }
+  return { ...packed, more: b.more, cards: packed.cards.map((c, i) => { const o = b.cards[i]; return c.id === TEXT ? c : { ...c, was: o.was ?? { x: o.x, y: o.y, h: o.min ? undefined : o.h } } }) }
 }
 /** And opened again: everything back where it was. `lost` are those that have no such place, for being new or moved to another branch meanwhile. */
 export function opened(b: Board): { board: Board; lost: string[] } {
-  return { board: { ...b, cards: b.cards.map(c => { const { was, min, ...rest } = c; return was ? { ...rest, x: was.x, y: was.y, h: was.h ?? c.h } : rest }) }, lost: b.cards.filter(c => !c.was && b.cards.length > 1).map(c => c.id) }
+  return { board: { ...b, cards: b.cards.map(c => { const { was, min, ...rest } = c; return was ? { ...rest, x: was.x, y: was.y, h: was.h ?? c.h } : rest }) }, lost: nodesOf(b).filter((c, _, l) => !c.was && l.length > 1).map(c => c.id) }
 }
 /** The free place nearest to where something is to go, so that nothing lands on top of a note. */
 export function clearOf(b: Board, size: (id: string) => Size, at: { x: number; y: number }, s: Size): { x: number; y: number } {
@@ -239,11 +252,18 @@ export function roomFor(b: Board, ids: string[], size: (id: string) => Size, bas
 }
 /** A copy of some cards and the lines between them, with new names, ready to put on this or another page. `whole` is for all of them together, which also keeps where they go back to once opened. */
 export function copyOut(b: Board, ids: Iterable<string>, whole = false): Board {
-  const pick = new Set(ids), name = new Map([...pick].map(i => [i, newId()]))
+  // The text of a slide stays that in a copy of the whole of it.
+  const pick = new Set(ids), name = new Map([...pick].map(i => [i, whole && i === TEXT ? TEXT : newId()]))
   return { v: 1, cards: b.cards.filter(c => pick.has(c.id)).map(c => ({ ...structuredClone(c), ...(!whole && { was: undefined }), id: name.get(c.id)! })), links: b.links.filter(l => pick.has(l.b) && (pick.has(l.a) || l.a === SLIDE)).map(l => ({ ...structuredClone(l), id: newId(), a: name.get(l.a) ?? l.a, b: name.get(l.b)! })) }
 }
 /** Put copied cards down. Those with nothing above them are joined to `on`. */
 export function copyIn(b: Board, add: Board, by: { x: number; y: number }, on: string | null): Board {
+  const text = textOf(add), had = textOf(b)
+  if (text) {
+    // A slide has one text, so a second goes on where the first one ends.
+    b = had ? amend(b, TEXT, { doc: { type: 'doc', content: [...(had.doc?.content ?? []), ...(text.doc?.content ?? [])] } }) : { ...b, cards: [text, ...b.cards] }
+    add = { ...add, cards: nodesOf(add) }
+  }
   const inner = new Set(add.links.filter(l => l.a !== SLIDE).map(l => l.b)), keep = add.links.filter(l => l.a !== SLIDE || on === SLIDE)
   const tied = new Set(keep.map(l => l.b)), more = on ? add.cards.filter(c => !inner.has(c.id) && !tied.has(c.id)).map(c => ({ id: newId(), a: on, b: c.id })) : []
   return { ...b, cards: [...b.cards, ...add.cards.map(c => ({ ...c, x: c.x + by.x, y: c.y + by.y }))], links: [...b.links, ...keep, ...more] }
@@ -267,7 +287,7 @@ export const sizeIn = (b: Board) => (id: string): Size => { const c = cardOf(b, 
 export function footOf(b: Board): number { const gone = folded(b), size = sizeIn(b); return b.cards.reduce((m, c) => (gone.has(c.id) ? m : Math.max(m, c.y + size(c.id).h)), 0) }
 /** How big the white slide has to be to hold everything, growing a little at a time in any direction and never smaller than it began. */
 export function sheetFor(b: Board, size: (id: string) => Size, base: Size): Box {
-  const own = b.more ?? {}, gone = folded(b), a = b.cards.length ? around(b.cards.filter(c => !gone.has(c.id)).map(c => boxOf(c, size))) : { x: EDGE, y: EDGE, w: 0, h: 0 }
+  const own = b.more ?? {}, gone = folded(b), at = (c: Card) => (c.id === TEXT ? { ...boxOf(c, size), x: EDGE, w: ACROSS - EDGE * 2 } : boxOf(c, size)), a = b.cards.length ? around(b.cards.filter(c => !gone.has(c.id)).map(at)) : { x: EDGE, y: EDGE, w: 0, h: 0 }
   const need = (v: number, least = 0) => Math.max(least, Math.ceil(Math.max(0, v) / 20) * 20), l = need(EDGE - a.x, own.l), t = need(EDGE - a.y, own.t)
   return { x: 0 - l, y: 0 - t, w: l + base.w + need(a.x + a.w + EDGE - base.w, own.r), h: t + base.h + need(a.y + a.h + EDGE - base.h, own.b) }
 }
@@ -284,6 +304,12 @@ interface Block extends Size { at: Map<string, { x: number; y: number }> }
  * separate branches lie side by side while there is room across the slide.
  */
 export function arrange(b: Board, size: (id: string) => Size, base: Size, way: Way = 'auto'): Board {
+  const text = textOf(b)
+  if (text) {
+    // The nodes go under what is written on the slide.
+    const all = arrange({ ...b, cards: nodesOf(b) }, size, base, way), at = new Map(all.cards.map(c => [c.id, c])), by = all.cards.length ? text.y + size(TEXT).h + APART * 1.5 - around(all.cards.map(c => boxOf(c, size))).y : 0
+    return { ...b, cards: b.cards.map(c => { const p = at.get(c.id); return p ? { ...c, x: p.x, y: Math.round(p.y + by) } : c }) }
+  }
   const t = treeOf(b), gone = folded(b, t), to = new Map<string, { x: number; y: number }>(), kids = (id: string) => (t.kids.get(id) ?? []).filter(k => !gone.has(k))
   const first = [...kids(SLIDE), ...t.loose], total = (l: number[], gap: number) => l.reduce((a, v) => a + v, 0) + Math.max(0, l.length - 1) * gap
   if (way === 'auto') {
@@ -377,14 +403,14 @@ export function placeOn(b: Board, size: (id: string) => Size, page: { w: number;
   return { x: Math.round(page.left), y: Math.round(Math.max(0, foot, ...boxes.map(o => o.y + o.h)) + (foot || boxes.length ? 10 : 0)) }
 }
 
-/** A card grew: whatever it now covers moves down out of its way, and so on from there. `land` says where one may come to rest. */
-export function makeWay(b: Board, size: (id: string) => Size, id: string, land: (id: string, y: number) => number = (_, y) => y): Board {
+/** A card grew: whatever it now covers moves down out of its way, and so on from there. `land` says where one may come to rest, and `stay` which are meant to lie where they do. */
+export function makeWay(b: Board, size: (id: string) => Size, id: string, land: (id: string, y: number) => number = (_, y) => y, stay?: ReadonlySet<string>): Board {
   const gone = folded(b), at = new Map(b.cards.filter(c => !gone.has(c.id)).map(c => [c.id, boxOf(c, size)])), me = at.get(id), queue = [id]
   if (!me) return b
   let moved = false
   for (let i = 0; queue.length && i < 400; i++) {
     const from = queue.shift()!, a = at.get(from)!
-    for (const [k, o] of at) if (k !== from && k !== id && meets(a, o, 4) && o.y + o.h / 2 > a.y + Math.min(a.h / 2, 40)) { o.y = land(k, a.y + a.h + APART); moved = true; queue.push(k) }
+    for (const [k, o] of at) if (k !== from && k !== id && !stay?.has(k) && meets(a, o, 4) && o.y + o.h / 2 > a.y + Math.min(a.h / 2, 40)) { o.y = land(k, a.y + a.h + APART); moved = true; queue.push(k) }
   }
   return moved ? { ...b, cards: b.cards.map(c => { const o = at.get(c.id); return o && o.y !== c.y ? { ...c, y: Math.round(o.y) } : c }) } : b
 }

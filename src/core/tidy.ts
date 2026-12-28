@@ -9,8 +9,6 @@ import type { Pt, Rect, Stroke } from './types'
 export interface Rules {
   /** Where a printed line lies nearest this height, if the page has lines. */
   line?(y: number): number | null
-  /** Leave words where they are along the line. Used while writing, when the next word is about to land. */
-  still?: boolean
 }
 
 export interface Word { strokes: number[]; box: Rect; base: number; /** Heights of the letter tops above the line, and the usual one. */ ups: number[]; tall: number; slant: number; sure: boolean }
@@ -222,9 +220,9 @@ export function lines(paths: number[][], bare = false): { rows: Row[]; tall: num
  * change, to 1, as neat as this gets.
  */
 export function tidy(strokes: readonly Pick<Stroke, 'pts' | 'made'>[], amount: number, rules?: Rules): number[][] {
-  const paths = strokes.map(s => (s.made ? trace(s.pts, 2.5) : s.pts)), out = strokes.map(s => s.pts.slice())
-  if (!strokes.length || amount <= 0) return out
-  const { rows, tall } = lines(paths), slant = median(rows.flatMap(r => r.words.filter(w => w.sure)).map(w => w.slant).filter(v => !Number.isNaN(v)))
+  const every = strokes.map(s => (s.made ? trace(s.pts, 2.5) : s.pts)), kept = strokes.map(s => s.pts.slice()), marks = drawn(every), at = every.flatMap((_, i) => (marks.has(i) ? [] : [i]))
+  if (!at.length || amount <= 0) return kept
+  const paths = at.map(i => every[i]), out = at.map(i => kept[i]), { rows, tall } = lines(paths), slant = median(rows.flatMap(r => r.words.filter(w => w.sure)).map(w => w.slant).filter(v => !Number.isNaN(v)))
   const k = clamp(amount, 0, 1)
   for (const row of rows) {
     const sure = row.words.filter(w => w.sure), base = median((sure.length ? sure : row.words).map(w => w.base))
@@ -240,8 +238,7 @@ export function tidy(strokes: readonly Pick<Stroke, 'pts' | 'made'>[], amount: n
     const trim = even.length ? clamp(grown / even.length, -usual * 0.3, usual * 0.3) : 0
     let left = row.words[0].box.x
     row.words.forEach((w, n) => {
-      if (rules?.still) left = w.box.x
-      else if (n) left += row.words[n - 1].box.w * sizes[n - 1] + even[n - 1] - trim
+      if (n) left += row.words[n - 1].box.w * sizes[n - 1] + even[n - 1] - trim
       const own = w.sure ? w.base : base, size = sizes[n], start = left
       const push = !Number.isNaN(slant) && !Number.isNaN(w.slant) ? clamp((slant - w.slant) * k * 0.8, -0.3, 0.3) : 0
       const foot = own + (level - own) * k
@@ -256,5 +253,36 @@ export function tidy(strokes: readonly Pick<Stroke, 'pts' | 'made'>[], amount: n
       }
     })
   }
+  return kept
+}
+
+/**
+ * Strokes that aren't writing: arrows, underlines, rings, brackets, boxes and
+ * whatever else is much larger than a letter. They point at things and go
+ * round them, so they are right only where they were drawn.
+ */
+export function drawn(paths: readonly number[][]): Set<number> {
+  const boxes = paths.map(boxOf), out = new Set<number>(), small = letter(paths)
+  const flat = (b: Rect) => b.h < small * 0.6 && b.h < b.w * 0.22, over = (a: Rect, b: Rect) => Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)
+  boxes.forEach((b, i) => {
+    const p = paths[i], n = p.length, others = boxes.filter((_, j) => j !== i)
+    // The bar of a t is long and flat too, but it crosses a letter.
+    if (b.w > small * 2.2 && flat(b)) { if (!others.some(o => !flat(o) && over(o, b) > Math.min(o.w, b.w) * 0.4 && o.y < b.y + b.h && o.y + o.h > b.y + b.h + small * 0.25)) out.add(i); return }
+    // A straight stroke longer than any letter, whichever way it runs.
+    let far = 0; for (let k = 3; k < n; k += 3) far += Math.hypot(p[k] - p[k - 3], p[k + 1] - p[k - 2])
+    if (far > small * 3.4 && Math.hypot(p[0] - p[n - 3], p[1] - p[n - 2]) > far * 0.93) { out.add(i); return }
+    if (b.h > small * 5.5 || b.w > small * 24 || (b.h > small * 3.4 && b.w > small * 9)) { out.add(i); return }
+    // A ring ends about where it began, and has something in it, or is larger than any letter.
+    const shut = Math.hypot(p[0] - p[n - 3], p[1] - p[n - 2]) < 0.35 * Math.max(b.w, b.h)
+    if (shut && (b.w > small * 4 || b.h > small * 3.4)) out.add(i)
+    else if (shut && b.h > small * 1.9 && others.some(o => o.x > b.x && o.x + o.w < b.x + b.w && o.y > b.y && o.y + o.h < b.y + b.h)) out.add(i)
+  })
+  // The head of an arrow goes with its shaft, unless it is in the middle of a word.
+  const shafts = [...out]
+  boxes.forEach((b, i) => {
+    if (out.has(i) || b.w > small * 3 || b.h > small * 3) return
+    const tip = shafts.some(k => { const p = paths[k], n = p.length; return [[p[0], p[1]], [p[n - 3], p[n - 2]]].some(([x, y]) => x > b.x - small * 0.7 && x < b.x + b.w + small * 0.7 && y > b.y - small * 0.7 && y < b.y + b.h + small * 0.7) })
+    if (tip && !boxes.some((o, j) => j !== i && !out.has(j) && over(o, { ...b, x: b.x - small * 0.8, w: b.w + small * 1.6 }) > 0 && Math.min(o.y + o.h, b.y + b.h) - Math.max(o.y, b.y) > Math.min(o.h, b.h) * 0.4)) out.add(i)
+  })
   return out
 }

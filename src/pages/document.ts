@@ -17,6 +17,9 @@ import { longer } from '../notes/onpage'
 import { said, type Seen } from '../platform/seen'
 import { isNotes, keyOf, pathOf } from './keys'
 import { layLines } from './lines'
+import { linksOnto } from './links'
+import { cutter, portion } from './parting'
+import { LONGEST, partsOf } from './plan'
 
 pdfjs.GlobalWorkerOptions.workerSrc = 'pdf.worker.min.mjs'
 const pdfOptions = { cMapUrl: 'pdf/cmaps/', cMapPacked: true, standardFontDataUrl: 'pdf/standard_fonts/', wasmUrl: 'pdf/wasm/', iccUrl: 'pdf/iccs/' }
@@ -491,9 +494,11 @@ export class Doc {
     for (const k of new Set(keys.flatMap(k => [this.slideOf(k), k]))) { if (k.startsWith('+')) await d.extraPage(k); else if (this.meta.kind === 'book') d.bookPage(+k); else await d.pdfPage(k, this.meta.id, +k) }
     return { doc: d, items: ink }
   }
+  /** How large a page of this comes out in a saved PDF: a PDF as it was, and paper at 96 to the inch. */
+  get saved() { return this.original ? 1 : 0.75 }
   /** Save these pages with their ink. `open` is for notes to come out open, unless that has been seen to already. */
   async toPdf(items: readonly Item[], keys: string[], open = true): Promise<Uint8Array> {
-    if (open) { const s = await this.spread(items, keys); if (s.doc !== this) return s.doc.toPdf(s.items, keys, false) }
+    if (open) { const s = await this.spread(items, keys); return goingOn(s.doc, s.items, keys, await s.doc.toPdf(s.items, keys, false)) }
     await loadPictures(items)
     const from = new Map<string, PDFDocument>()
     try {
@@ -531,11 +536,11 @@ export class Doc {
     out.setTitle(this.meta.title); out.setCreator('Kalam')
     const copies = new Map<string, PDFPage>(), noted = keys.filter(k => isNotes(k) && this.boardOf(k).cards.length)
     // Note slides are laid out as real words where that is possible, and as pictures where it isn't.
-    const own = this.original ? 1 : 0.75
+    const own = this.saved
     if (noted.length) for await (const { keys: some, bytes } of (await this.press()).print(noted, own)) { const pdf = await PDFDocument.load(bytes); if (pdf.getPageCount() === some.length) (await out.copyPages(pdf, some.map((_, i) => i))).forEach((p, i) => copies.set(some[i], p)) }
     // What is typed on a page of paper lies over it, between the paper and the ink.
-    const typed = keys.filter(k => this.typedOn(k)), laid = new Map<string, PDFEmbeddedPage>()
-    if (typed.length) for await (const { keys: some, bytes } of (await this.press()).print(typed, own)) { const l = await out.embedPdf(bytes, some.map((_, i) => i)).catch(() => []); if (l.length === some.length) l.forEach((f, i) => laid.set(some[i], f)) }
+    const typed = keys.filter(k => this.typedOn(k)), laid = new Map<string, PDFEmbeddedPage>(), sources = new Map<string, PDFPage>()
+    if (typed.length) for await (const { keys: some, bytes } of (await this.press()).print(typed, own)) { const pdf = await PDFDocument.load(bytes).catch(() => null); if (pdf?.getPageCount() === some.length) (await out.embedPages(pdf.getPages())).forEach((f, i) => { laid.set(some[i], f); sources.set(some[i], pdf.getPage(i)) }) }
     for (const [file, pdf] of from) { const mine = keys.filter(k => this.page(k).from?.file === file); (await out.copyPages(pdf, mine.map(k => this.page(k).from!.page - 1))).forEach((p, i) => copies.set(mine[i], p)) }
     for (const k of keys) {
       const p = this.page(k), copy = copies.get(k), a = this.meta.added?.[k]
@@ -552,13 +557,29 @@ export class Doc {
       if (r) roomOnPage(page, view, p.own, { ...r, below: p.h - p.own.h }, p.own.h + (r.below ?? 0))
       if (this.typedOn(k)) {
         const f = laid.get(k)
-        if (f) page.drawPage(f, { x: 0, y: tall * scale - f.height, width: f.width, height: f.height })
+        if (f) { const at = { x: 0, y: tall * scale - f.height }; page.drawPage(f, { ...at, width: f.width, height: f.height }); linksOnto(page, sources.get(k)!, { ...at, w: f.width }) }
         else { const z = Math.min(4, 2600 / p.w), c = await (await this.press()).face(k, z); if (c) page.drawImage(await out.embedPng(await (await blobOf(c as OffscreenCanvas)).arrayBuffer()), { x: 0, y: (tall - p.h) * scale, width: p.w * scale, height: p.h * scale }) }
       }
       await write(out, page, view, k)
     }
     return out.save()
   }
+}
+
+/** A page longer than PDF readers can be counted on to show goes on over several, with nothing cut through. */
+async function goingOn(doc: Doc, items: readonly Item[], keys: string[], bytes: Uint8Array): Promise<Uint8Array> {
+  const long = keys.filter(k => doc.whole(items, k).h * doc.saved > LONGEST)
+  if (!long.length) return bytes
+  const pdf = await PDFDocument.load(bytes), cut = await cutter(doc, items, long)
+  if (pdf.getPageCount() !== keys.length) return bytes
+  // From the last to the first, so that the numbers of those before stay as they are.
+  for (const k of long.reverse()) {
+    const i = keys.indexOf(k), page = pdf.getPage(i), c = page.getCropBox(), parts = partsOf(k, c.width, c.height, 1, LONGEST, cut, 1)
+    const shapes = await pdf.embedPages(parts.map(() => page), parts.map(p => ({ left: c.x, right: c.x + c.width, bottom: c.y + c.height * (1 - (p?.to ?? 1)), top: c.y + c.height * (1 - (p?.from ?? 0)) })))
+    shapes.forEach((s, n) => { const p = pdf.insertPage(i + 1 + n, [s.width, s.height]); p.drawPage(s, { x: 0, y: 0 }); linksOnto(p, page, { x: 0, y: 0, w: s.width }, parts[n]) })
+    pdf.removePage(i)
+  }
+  return pdf.save()
 }
 
 /** What a tab has for these slides: its ink, measured against the pages here, and the slides it leaves out. */
@@ -626,23 +647,26 @@ export async function asInTab(doc: Doc, have: readonly Item[], from: string): Pr
 export async function handout(whole: Doc, all: readonly Item[], keys: string[]): Promise<Uint8Array> {
   const { doc, items } = await whole.spread(all, keys), pdf = await PDFDocument.create(), part = await PDFDocument.load(await doc.toPdf(items, keys, false))
   pdf.setTitle(`${doc.meta.title}, handout`); pdf.setCreator('Kalam')
-  const shapes = await pdf.embedPages(part.getPages())
   const first = doc.page(keys[0]), wide = first.w > first.h, [W, H] = wide ? [595.28, 841.89] : [841.89, 595.28]
   const rows = wide ? 3 : 1, cols = wide ? 1 : 2, edge = 30, gap = 16
   const cw = (W - 2 * edge - (cols - 1) * gap) / cols, ch = (H - 2 * edge - (rows - 1) * gap) / rows
-  for (const [i, shape] of shapes.entries()) {
-    const n = i % (rows * cols), page = n ? pdf.getPage(pdf.getPageCount() - 1) : pdf.addPage([W, H])
-    const p = doc.whole(items, keys[i]), turned = Math.abs(shape.width / shape.height - p.w / p.h) > 0.02 && Math.abs(shape.height / shape.width - p.w / p.h) < 0.02
+  // A long note goes on from place to place, no smaller than the slides are.
+  const size = (k: string) => doc.whole(items, k), usual = Math.min(cw / first.w, ch / first.h), scale = (p: { w: number }) => Math.min(cw / p.w, usual), cut = await cutter(doc, items, keys.filter(k => ch / size(k).h < 0.6 * scale(size(k))))
+  const pieces = keys.flatMap((k, i) => { const p = size(k); return partsOf(k, p.w, p.h, scale(p), ch, cut).map(on => ({ k, i, p, on: on ?? { from: 0, to: 1 }, z: on ? scale(p) : Math.min(cw / p.w, ch / p.h) })) })
+  const shapes = await pdf.embedPages(pieces.map(q => part.getPage(q.i)), pieces.map(q => { const c = part.getPage(q.i).getCropBox(); return { left: c.x, right: c.x + c.width, bottom: c.y + c.height * (1 - q.on.to), top: c.y + c.height * (1 - q.on.from) } }))
+  for (const [i, { k: key, i: i0, p, on, z }] of pieces.entries()) {
+    const shape = shapes[i], n = i % (rows * cols), page = n ? pdf.getPage(pdf.getPageCount() - 1) : pdf.addPage([W, H]), tall = p.h * (on.to - on.from)
+    const turned = Math.abs(shape.width / shape.height - p.w / tall) > 0.02 && Math.abs(shape.height / shape.width - p.w / tall) < 0.02
     // A rotated page is embedded lying down; its picture is used instead so it stands up.
-    const k = Math.min(cw / p.w, ch / p.h), w = p.w * k, h = p.h * k
+    const w = p.w * z, h = tall * z
     const x = edge + (n % cols) * (cw + gap) + (cw - w) / 2, y = H - edge - Math.floor(n / cols) * (ch + gap) - (ch - h) / 2 - h
-    const dark = await isDark(doc, keys[i])
+    const dark = await isDark(doc, key)
     if (turned || dark) {
-      const c = await inLight(doc, items, keys[i], Math.min(4, 1900 / p.w), dark, p)
-      const jpg = await pdf.embedJpg(await (await blobOf(c, 'image/jpeg', 0.9)).arrayBuffer())
+      const c = portion(await inLight(doc, items, key, Math.min(4, 1900 / p.w, 30000 / p.h), dark, p), on), jpg = await pdf.embedJpg(await (await blobOf(c, 'image/jpeg', 0.9)).arrayBuffer())
       page.drawImage(jpg, { x, y, width: w, height: h })
     } else page.drawPage(shape, { x, y, width: w, height: h })
     page.drawRectangle({ x, y, width: w, height: h, borderColor: rgb(0.7, 0.75, 0.82), borderWidth: 0.6 })
+    linksOnto(page, part.getPage(i0), { x, y, w }, on)
   }
   return pdf.save()
 }

@@ -92,16 +92,16 @@ function openMain(then?: [string, unknown]) {
   w.once('ready-to-show', () => { if (at.full) w.setFullScreen(true); w.show(); if (isMac) app.focus({ steal: true }) })
   w.on('close', e => {
     try { writeFileSync(kept(), JSON.stringify({ ...w.getNormalBounds(), full: w.isFullScreen() })) } catch { /* the next window opens at its usual size */ }
-    if (!ready || settled || !unsaved) return
+    if (!ready || settled) return
     // The last words may still be on their way to the disk. Wait for them, but not for ever.
     e.preventDefault(); w.webContents.send('kalam', 'closing')
     clearTimeout(patience); patience = setTimeout(finish, 4000)
   })
-  w.on('closed', () => { main = null; ready = settled = unsaved = false })
+  w.on('closed', () => { main = null; ready = settled = false })
   guard(w)
   void w.loadURL(HOME + 'app.html')
 }
-let unsaved = false, settled = false, quitting = false, patience: NodeJS.Timeout | undefined
+let settled = false, quitting = false, patience: NodeJS.Timeout | undefined
 function finish() { clearTimeout(patience); settled = true; if (quitting) app.quit(); else main?.close() }
 function deliver() { if (ready && main) for (const m of waiting.splice(0)) main.webContents.send('kalam', ...m) }
 const ask = (what: string) => openMain(['do', what])
@@ -292,7 +292,7 @@ function wire() {
   hear('open', (what: string) => { hide(); if (/^\w+$/.test(what)) ask(what) })
   hear('keep', (png: Uint8Array) => { hide(); openMain(['picture', png]) })
   hear('overlay', () => show())
-  hear('ready', () => { ready = true; deliver() }); hear('settled', finish); hear('unsaved', (is: boolean) => { unsaved = !!is })
+  hear('ready', () => { ready = true; deliver() }); hear('settled', finish)
   answer('pick', async () => {
     const r = await dialog.showOpenDialog(main!, { title: 'Open', buttonLabel: 'Open', properties: ['openFile', 'multiSelections'], filters: [{ name: 'PDFs and Kalam copies', extensions: ['pdf', 'kalam', 'zip', 'json'] }] })
     return r.canceled ? [] : Promise.all(r.filePaths.map(async p => ({ name: basename(p), bytes: new Uint8Array(await readFile(p)) })))

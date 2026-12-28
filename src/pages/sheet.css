@@ -38,6 +38,8 @@ select { border: 0; border-radius: 7px; background: var(--page); padding: 4px 6p
 #panel li span { order: -1; font-size: 12.5px; color: var(--dim); font-variant-numeric: tabular-nums }
 #panel li button { border: 0; padding: 0; background: #fff; border-radius: 4px; overflow: hidden; box-shadow: 0 0 0 1px rgb(23 33 58 / .2); cursor: grab }
 #panel li canvas { display: block; width: 100% }
+#panel li.long canvas { mask: linear-gradient(#000 72%, transparent) }
+::highlight(found) { background: rgb(255 206 48 / .5) } ::highlight(found-now) { background: rgb(255 138 20 / .72) }
 #panel li.inked span::after { content: ""; display: block; width: 6px; height: 6px; border-radius: 50%; background: #e0445a; margin-top: 2px }
 /* A white slide sits in under its page, a little smaller. */
 #panel li.mine { padding: 0 0 7px; grid-template-columns: 58px 1fr } #panel li.mine button { box-shadow: 0 0 0 1px rgb(23 33 58 / .16) } #panel li.mine::after { content: ""; position: absolute; left: 40px; top: -5px; bottom: 50%; width: 10px; border: solid var(--rule); border-width: 0 0 2px 2px; border-radius: 0 0 0 6px }
@@ -47,12 +49,12 @@ select { border: 0; border-radius: 7px; background: var(--page); padding: 4px 6p
 #panel li.above::before, #panel li.below::after { content: ""; position: absolute; left: 26px; right: 0; height: 3px; border-radius: 2px; background: var(--blue) }
 #panel li.above::before { top: -1.5px } #panel li.below::after { bottom: -1.5px }
 
-#stage { isolation: isolate; display: flex; flex-direction: column; align-items: center; gap: 22px; padding: 68px 76px 150px 32px; width: fit-content; min-width: 100% }
+#stage { isolation: isolate; display: flex; flex-direction: column; align-items: center; gap: 22px; padding: 68px calc(76px + var(--tray-right, 0px)) 150px calc(32px + var(--tray-left, 0px)); width: fit-content; min-width: 100% }
 .sheet { position: relative; scroll-margin-top: 66px; background: #fff var(--far, none) 0 0 / 100% 100% no-repeat; box-shadow: 0 0 0 1px rgb(23 33 58 / .08), 0 8px 26px -10px rgb(23 33 58 / .5); flex: none; overflow: clip }
 /* Paper under what was written past the edge of a page. */
 .skirt { position: absolute; z-index: -1; border-radius: 3px; box-shadow: 0 0 0 1px rgb(23 33 58 / .08), 0 12px 30px -16px rgb(23 33 58 / .5); pointer-events: none; animation: skirt .25s ease-out } @keyframes skirt { from { opacity: 0 } }
 .sheet canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block }
-.paneled #stage { padding-left: 228px }
+.paneled #stage { padding-left: calc(228px + var(--tray-left, 0px)) }
 .slides #stage { padding: calc(62px + var(--tray-top, 0px)) calc(76px + var(--tray-right, 0px)) 100px calc(32px + var(--tray-left, 0px)) }
 .slides.paneled #stage { padding-left: calc(228px + var(--tray-left, 0px)) }
 .slides #stage > .sheet:not(.now) { display: none }

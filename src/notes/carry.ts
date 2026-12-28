@@ -2,7 +2,7 @@ import { bounds, transform } from '../core/geometry'
 import type { Item } from '../core/types'
 import type { Artist, Doc } from '../pages/document'
 import { keyOf, pathOf } from '../pages/keys'
-import { ACROSS, amend, APART, around, boxOf, cardOf, folded, meets, wideOf, type Board, type Box, type Card, type Size } from './graph'
+import { ACROSS, amend, APART, around, boxOf, cardOf, folded, meets, TEXT, wideOf, type Board, type Box, type Card, type Size } from './graph'
 
 /**
  * Handwriting belongs to the card it lies on. It goes wherever that card goes,
@@ -44,12 +44,18 @@ function piecesOf(i: Item): Box[] {
   end(0, 0)
   return out
 }
-export function patches(doc: Doc, items: readonly Item[], key: string, b: Board, size: (id: string) => Size): Patch[] {
-  const p = doc.page(key), u = p.own.w / ACROSS, at = p.shift ?? { x: 0, y: 0 }, gone = folded(b), cards = b.cards.filter(c => !gone.has(c.id)).map(c => boxOf(c, size))
+/** Where each stroke by itself lies on the board. */
+export function boxesOf(doc: Doc, items: readonly Item[], key: string): { item: Item; box: Box }[] {
+  const p = doc.page(key), u = p.own.w / ACROSS, at = p.shift ?? { x: 0, y: 0 }
+  return doc.inkFor(items, key).map(({ item, tf }) => { const k = bounds(item); return { item, box: { x: (k.x * tf.s + tf.dx - at.x) / u, y: (k.y * tf.s + tf.dy - at.y) / u, w: (k.w * tf.s) / u, h: (k.h * tf.s) / u } } })
+}
+/** `upon` asks for the other kind: what lies on that card. What lies on a node in the text of a slide belongs to the node, not to that text. */
+export function patches(doc: Doc, items: readonly Item[], key: string, b: Board, size: (id: string) => Size, upon?: string): Patch[] {
+  const p = doc.page(key), u = p.own.w / ACROSS, at = p.shift ?? { x: 0, y: 0 }, gone = folded(b), it = upon && cardOf(b, upon), inside = it && boxOf(it, size), cards = b.cards.filter(c => !gone.has(c.id) && (!upon || (upon === TEXT && c.id !== TEXT))).map(c => boxOf(c, size))
   let out: Omit<Patch, 'id'>[] = []
   for (const { item, tf } of doc.inkFor(items, key)) {
     const on = (k: Box): Box => ({ x: (k.x * tf.s + tf.dx - at.x) / u, y: (k.y * tf.s + tf.dy - at.y) / u, w: (k.w * tf.s) / u, h: (k.h * tf.s) / u }), one = on(bounds(item)), x = one.x + one.w / 2, y = one.y + one.h / 2
-    if (cards.some(o => x > o.x && x < o.x + o.w && y > o.y && y < o.y + o.h)) continue
+    if (cards.some(o => x > o.x && x < o.x + o.w && y > o.y && y < o.y + o.h) || (inside && !(x > inside.x && x < inside.x + inside.w && y > inside.y && y < inside.y + inside.h))) continue
     const parts = piecesOf(item).map(on), near = out.filter(o => meets(one, o, 12) && o.parts.some(a => parts.some(b => meets(a, b, 12))))
     out = out.filter(o => !near.includes(o))
     out.push({ ...around([one, ...near]), items: [item, ...near.flatMap(o => o.items)], parts: [...parts, ...near.flatMap(o => o.parts)] })
@@ -58,9 +64,10 @@ export function patches(doc: Doc, items: readonly Item[], key: string, b: Board,
 }
 /**
  * A card has grown: whatever it now covers goes down out of its way, and so on from there. Handwriting goes together, all of it by as much, so
- * that its lines keep their distance. The patches given are moved themselves; `land` says where a card may come to rest.
+ * that its lines keep their distance. The patches given are moved themselves; `land` says where a card may come to rest,
+ * and `stay` which are meant to lie where they do.
  */
-export function makeRoom(b: Board, id: string, size: (id: string) => Size, ink: Patch[], land: (id: string, y: number) => number = (_, y) => y): Board {
+export function makeRoom(b: Board, id: string, size: (id: string) => Size, ink: Patch[], land: (id: string, y: number) => number = (_, y) => y, stay?: ReadonlySet<string>): Board {
   const gone = folded(b), at = new Map(b.cards.filter(c => !gone.has(c.id)).map(c => [c.id, boxOf(c, size)])), me = at.get(id), queue: Box[] = me ? [me] : [], under = (a: Box, o: Box) => meets(a, o, 4) && o.y + o.h / 2 > a.y + Math.min(a.h / 2, 40)
   let moved = false
   for (let i = 0; queue.length && i < 400; i++) {
@@ -70,7 +77,7 @@ export function makeRoom(b: Board, id: string, size: (id: string) => Size, ink: 
       for (let more = true; more;) { more = false; for (const p of ink) if (p !== a && !all.has(p) && [...all].some(q => meets({ ...q, y: q.y + by }, p, 4))) { all.add(p); more = true } }
       for (const p of all) { p.y += by; queue.push(p) }
     }
-    for (const [k, o] of at) if (k !== id && o !== a && under(a, o)) { o.y = land(k, a.y + a.h + APART); moved = true; queue.push(o) }
+    for (const [k, o] of at) if (k !== id && o !== a && !stay?.has(k) && under(a, o)) { o.y = land(k, a.y + a.h + APART); moved = true; queue.push(o) }
   }
   return moved ? { ...b, cards: b.cards.map(c => { const o = at.get(c.id); return o && o.y !== c.y ? { ...c, y: Math.round(o.y) } : c }) } : b
 }

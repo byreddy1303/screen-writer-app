@@ -251,7 +251,7 @@ In an online test use the one in Chrome. A test can notice when you click on ano
 In Chrome, **⌥W** takes the pens out and **⌥Q** switches between writing and using the page.
 
 - Hold Shift for squares, circles and straight angles.
-- Click the pen you're holding to change its thickness, smoothing, pressure, and how much to neaten your handwriting.
+- Click the pen you're holding to change its thickness, smoothing and pressure. **Neaten the handwriting here**, under More, levels words and evens out their size when you ask for it; nothing you write is ever moved by itself.
 - Eighteen block prints and twelve woven borders can be stamped anywhere, from a mango to a Bathukamma.
 - Right-click, or the second button on your pen, erases while held.
 

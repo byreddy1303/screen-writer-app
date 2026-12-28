@@ -228,6 +228,8 @@ export class Pad {
       this.say('This sheet isn’t being saved. Your ink is still here, so keep this page open.')
     }
   }
+  /** Everything on the disk, before the window goes. */
+  leave() { return this.flush(true) }
   /** Everything, times included. */
   private async flush(closing = false) {
     this.board.settle()

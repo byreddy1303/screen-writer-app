@@ -13,6 +13,7 @@ import { blobOf, html, type HtmlPage, judge } from '../export/compose'
 import { inExtension, kv } from '../platform/kv'
 import { files } from '../platform/kv'
 import { backup, dated, fileName, getMeta, inkKey, loadInk, loadPrefs, putMeta, saveInk, savePrefs, watchPrefs, type Added, type Meta, type Paper } from '../platform/library'
+import { markPlaces, placesOf } from './found'
 import { bring, Doc, handout, isNotes, isPdf, keepPdf, keyOf, type Page } from './document'
 import { choosePages } from './choose'
 import { Easel } from './easel'
@@ -110,7 +111,9 @@ const paired = () => document.body.classList.contains('pair')
 /** What lies on the desk itself. With notes open beside it, their slides are over there instead. */
 const laid = () => (paired() ? doc.slides() : doc.order)
 const wide = () => Math.round(alone ? innerWidth - side() : Math.max(320, Math.min(innerWidth - side() - 220, (innerWidth - side()) * part)))
-const zoomOf = (k: string) => (isNotes(k) && paired() ? (mag * (wide() - 44)) / doc.page(k).own.w : zoom)
+/** What is beside a note slide in its pane: the margins, and the bar it is scrolled by. With a hair less, it could be scrolled sideways too. */
+const EDGES = 46
+const zoomOf = (k: string) => (isNotes(k) && paired() ? (mag * (wide() - EDGES)) / doc.page(k).own.w : zoom)
 
 const reader: Reader = {
   get doc() { return doc }, get meta() { return meta }, get w() { return w },
@@ -143,7 +146,7 @@ const notes = () => (opening ??= Promise.all([import('../notes/desk'), import('.
       if (!paired()) { if (k === 'fit' || k === 'all') { custom = false; refit() } else { custom = true; setZoom(zoom * k) } return }
       auto = k === 'fit' || k === 'all'; whole = k === 'all' ? key : ''
       if (k === 'fit') mag = p.own.w / p.w
-      else if (k === 'all') { const z = Math.min((wide() - 44) / p.w, (innerHeight - beside.getBoundingClientRect().top - 78) / p.h); mag = z / ((wide() - 44) / p.own.w) } else mag = Math.max(0.15, Math.min(6, mag * k))
+      else if (k === 'all') { const z = Math.min((wide() - EDGES) / p.w, (innerHeight - beside.getBoundingClientRect().top - 78) / p.h); mag = z / ((wide() - EDGES) / p.own.w) } else mag = Math.max(0.15, Math.min(6, mag * k))
       zoomPane(was)
       if (k === 'all' || k === 'fit') elOf(key).scrollIntoView({ block: 'start', inline: 'center', behavior: 'instant' })
     },
@@ -198,14 +201,14 @@ async function pair(on: boolean, quiet = false) {
 }
 /** The tray keeps clear of the bar at the top, the list of pages, and the buttons at the side of the page. */
 const RAIL = 50, clearings = () => { w?.inset(full() ? 0 : HEAD, side(), full() ? 0 : RAIL + (paired() ? wide() : 0)); makeWay() }
-/** A slide shown by itself is laid out in what the tray leaves free, wherever that stands. */
+/** Slides are laid out in what the tray leaves free. Standing at a side it would hide that side of all of them; at the foot, only of one shown by itself. */
 let way = { top: 0, bottom: 0, left: 0, right: 0 }
 function makeWay() {
-  const at = w && slides() && !paired() && !full() ? w.bar.place : null, next = { top: 0, bottom: 0, left: 0, right: 0, ...(at && { [at.edge]: at.deep }) }
+  const at = w && !full() ? w.bar.place : null, next = { top: 0, bottom: 0, left: 0, right: 0, ...(at && ((slides() && !paired()) || /left|right/.test(at.edge)) && { [at.edge]: at.deep }) }
   if (Object.entries(next).every(([k, v]) => way[k as keyof typeof way] === v)) return
   way = next
   for (const [k, v] of Object.entries(way)) if (k !== 'bottom') document.body.style.setProperty(`--tray-${k}`, `${v}px`)
-  if (slides() && !custom && els.get(doc.order[now])?.parentElement === stage) refit()
+  if (!custom && els.get(doc.order[now])?.parentElement === stage) refit()
 }
 /** Share the window out again. */
 function fitPair() {
@@ -482,6 +485,15 @@ function shuffle(next: string[], land?: string, was = doc.slides()) {
 }
 const many = (n: number) => `${n} ${slides() ? 'slide' : 'page'}${n === 1 ? '' : 's'}`
 
+/** Where the words looked for are on the page gone to, and which of them it is at. */
+let hunt: Range[] = [], nth = 0
+function lookThere() {
+  const r = hunt[nth]
+  markPlaces(hunt, r); if (!r) return
+  const b = r.getBoundingClientRect(), pane = beside.contains(r.startContainer) ? beside : null, v = pane?.getBoundingClientRect() ?? { top: HEAD, height: innerHeight - HEAD, left: side(), width: innerWidth - side() }
+  const down = b.top < v.top + 24 || b.bottom > v.top + v.height - 120 ? b.top - v.top - v.height * 0.35 : 0, across = b.left < v.left + 12 || b.right > v.left + v.width - 24 ? b.left - v.left - v.width * 0.3 : 0, at = pane ?? document.scrollingElement!
+  if (down || across) at.scrollTo({ top: at.scrollTop + down, left: at.scrollLeft + across, behavior: 'smooth' })
+}
 export const pages = {
   order: () => doc.order, now: () => now, page: (k: string) => doc.page(k), go,
   inkFor: (k: string) => doc.inkFor(items(), k),
@@ -514,6 +526,14 @@ export const pages = {
     shuffle([...order.slice(0, before).filter(not), ...order.filter(k => keys.includes(k)), ...order.slice(before).filter(not)])
   },
   insert(after: string, at?: HTMLElement) { addMenu(at ?? $('rail'), after) },
+  at: (k: string) => doc.slideOf(k) === doc.slideOf(doc.order[now]),
+  async place(k: string, want: string, d: number) {
+    const p = doc.page(k), el = elOf(k)
+    if (p.words && !el.querySelector('.textLayer')) { await show(p); await layWords(p) }
+    hunt = placesOf(el, want); nth = d < 0 ? hunt.length - 1 : 0; lookThere()
+  },
+  more(want: string, d: number) { if (!want || !hunt[nth + d]?.startContainer.isConnected) return false; nth += d; lookThere(); return true },
+  light(want: string) { hunt = []; nth = 0; const k = doc.slideOf(doc.order[now]); markPlaces(want ? [k, ...doc.notesOf(k)].flatMap(k => placesOf(elOf(k), want)) : []) },
   starred: (k: string) => !!meta.stars?.includes(k),
   star(keys: string[]) {
     const now = new Set(meta.stars), all = keys.every(k => now.has(k))

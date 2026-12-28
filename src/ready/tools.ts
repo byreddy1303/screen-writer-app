@@ -170,12 +170,12 @@ export function answer(v: View) {
 /* ---------- the bar ---------- */
 
 export function more(v: View): (Choice | '-')[] {
-  const { t, at } = v.kept
+  const { t, at } = v.kept, out = v.place.out?.()
   return [
     { label: 'Larger', icon: 'plus', run: () => v.grow(1.15) }, { label: 'Smaller', icon: 'minus', run: () => v.grow(1 / 1.15) }, ...(v.made.k && v.made.k !== 1 ? [{ label: 'Its usual size', icon: 'size', run: () => v.set({ k: 1 }) } as Choice] : []),
     ...(v.solves ? ['-' as const, { label: v.made.open ? 'Hide the answer' : 'Keep the answer in sight', icon: v.made.open ? 'hide' : 'eye', run: () => v.set({ open: !v.made.open }) } as Choice] : []),
     ...(t ? [{ label: 'Clear what I filled in', icon: 'close', run: () => v.keep({ ...v.kept, t: undefined }) } as Choice] : []), ...(at ? [{ label: 'Put the nodes back', icon: 'back', run: () => v.keep({ ...v.kept, at: undefined }) } as Choice] : []),
-    '-', { label: 'Another like it', icon: 'copy', run: () => v.place.twin() }, { label: 'Take it away', icon: 'trash', danger: true, run: () => v.place.drop() },
+    '-', ...(out ? [{ label: 'Take it out of the text, to move it about', icon: 'graph', run: out } as Choice] : []), { label: 'Another like it', icon: 'copy', run: () => v.place.twin() }, { label: 'Take it away', icon: 'trash', danger: true, run: () => v.place.drop() },
   ]
 }
 const wordy = (i: 'tune' | 'eye' | 'hide', label: string, title: string, run: () => void) => h('button', { type: 'button', class: 'wordy', title, html: `${I[i]}<span>${label}</span>`, onclick: run })
@@ -187,7 +187,7 @@ function show(v: View) {
   over = v
   const { figure } = v, open = v.made.open
   if (!bar) { bar = h('div', { class: 'float rbar', role: 'toolbar', 'aria-label': 'This drawing' }); bar.addEventListener('pointerdown', e => e.preventDefault()); document.body.append(bar) }
-  const grip = v.place.haul && v.el.closest('.noted') && h('button', { type: 'button', class: 'hold', title: 'Drag to move it, with what is written on it', 'aria-label': 'Move', html: I.grip, onpointerdown: (e: Event) => { const at = e as PointerEvent; hide(); v.place.haul!(at) } })
+  const grip = v.place.haul && v.el.closest('.noted .card') && h('button', { type: 'button', class: 'hold', title: 'Drag to move it, with what is written on it', 'aria-label': 'Move', html: I.grip, onpointerdown: (e: Event) => { const at = e as PointerEvent; hide(); v.place.haul!(at) } })
   bar.replaceChildren(...(grip ? [grip] : []), ...(figure?.asks?.length ? [wordy('tune', 'Change', 'Put in what the question gives', () => change(v))] : []), ...(figure?.answers ? [wordy(open ? 'hide' : 'eye', open ? 'Hide the answer' : 'Answer', open ? 'Take the answer out again' : 'See what it comes to', () => answer(v))] : []), iconButton('more', 'More', e => { const at = e.currentTarget as HTMLElement; menu(at, more(v)) }))
   bar.hidden = false; seat()
 }

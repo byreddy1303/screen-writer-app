@@ -72,7 +72,18 @@ const db = () => (opened ??= new Promise((ok, no) => {
   r.onupgradeneeded = () => { r.result.createObjectStore('kv'); r.result.createObjectStore('files') }
   r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error)
 }))
-const store = async (name: 'kv' | 'files', mode: IDBTransactionMode = 'readonly') => (await db()).transaction(name, mode).objectStore(name)
+const store = async (name: 'kv' | 'files') => (await db()).transaction(name, 'readonly').objectStore(name)
+/**
+ * Write, and come back only when it is sure to last. A single request says it
+ * has worked before that: if the page goes away just then, as when a tab is
+ * closed right after the last word, everything it wrote is taken back.
+ */
+async function write(name: 'kv' | 'files', f: (s: IDBObjectStore) => void): Promise<void> {
+  const t = (await db()).transaction(name, 'readwrite')
+  const done = new Promise<void>((ok, no) => { t.oncomplete = () => ok(); t.onabort = () => no(t.error ?? new Error('The disk may be full.')) })
+  f(t.objectStore(name)); t.commit()
+  await done
+}
 
 function idbKV(): KV {
   // A page that both speaks and listens on a channel hears itself. Read back while more was being written, its own
@@ -87,13 +98,11 @@ function idbKV(): KV {
       return Object.fromEntries(keys.map((k, i) => [k, vals[i]]).filter(e => e[1] !== undefined)) as Record<string, T>
     },
     async set(entries) {
-      const s = await store('kv', 'readwrite')
-      await Promise.all(Object.entries(entries).map(([k, v]) => wait(s.put(v, k))))
+      await write('kv', s => { for (const [k, v] of Object.entries(entries)) s.put(v, k) })
       tell(Object.keys(entries))
     },
     async del(keys) {
-      const s = await store('kv', 'readwrite')
-      await Promise.all(keys.map(k => wait(s.delete(k)))); tell(keys)
+      await write('kv', s => { for (const k of keys) s.delete(k) }); tell(keys)
     },
     async keys(prefix) { return ((await wait((await store('kv')).getAllKeys())) as string[]).filter(k => k.startsWith(prefix)) },
     watch(key, cb) {
@@ -109,7 +118,7 @@ export const kv: KV = !inExtension ? idbKV() : chrome.storage?.local ? chromeKV(
 /** PDFs the person opened, kept so the library can reopen them. Extension and Mac app pages only. */
 export const files = {
   async get(id: string) { return (await wait((await store('files')).get(id))) as Blob | undefined },
-  async put(id: string, b: Blob) { await wait((await store('files', 'readwrite')).put(b, id)) },
-  async del(id: string) { await wait((await store('files', 'readwrite')).delete(id)) },
+  put: (id: string, b: Blob) => write('files', s => { s.put(b, id) }),
+  del: (id: string) => write('files', s => { s.delete(id) }),
   async keys(prefix = '') { return ((await wait((await store('files')).getAllKeys())) as string[]).filter(k => k.startsWith(prefix)) },
 }

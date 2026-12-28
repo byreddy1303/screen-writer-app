@@ -1,7 +1,7 @@
 import { luminance } from '../core/paint'
 import { backdrop, isDark, topOf } from '../pages/paper'
 import type { Paper } from '../platform/library'
-import { ACROSS, footOf, SLIDE, treeOf, type Board, type Card, type Size, type Tree } from './graph'
+import { ACROSS, footOf, SLIDE, TEXT, treeOf, type Board, type Card, type Size, type Tree } from './graph'
 
 /**
  * Typing straight on a page of paper, in among the handwriting. The page has a
@@ -81,7 +81,7 @@ export const roomAt = (s: Setting, x: number) => Math.max(110, Math.round(s.w - 
 /** Whether a card has to be shown as one, for having a mark or others joined to it, whatever is wanted. */
 export const framed = (t: Tree, c: Card) => !!(c.mark || c.min || c.fold || t.kids.get(c.id)?.length) || (t.parent.get(c.id) ?? SLIDE) !== SLIDE
 /** Whether a card is shown as a card or is only words. On paper it is words until it is given a box; on a white slide it is a card until its box is taken away. */
-export const boxed = (t: Tree, c: Card, white = false) => framed(t, c) || (white ? c.box !== false : !!c.box)
+export const boxed = (t: Tree, c: Card, white = false) => c.id !== TEXT && (framed(t, c) || (white ? c.box !== false : !!c.box))
 
 /** Nothing on a page may lie outside it, except below, where it can grow. */
 export function within(s: Setting, b: Board): Board {

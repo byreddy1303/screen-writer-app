@@ -16,7 +16,8 @@ export function suggest(name: string, char: string, find: (query: string) => Pic
         editor: this.editor, char, pluginKey: new PluginKey(name), allowSpaces: o.spaces ?? false, allowedPrefixes: null,
         items: ({ query }) => find(query),
         command: ({ editor, range, props }) => props.run(editor, range, ''),
-        allow: ({ state, range }) => { const at = state.doc.resolve(range.from); return at.parent.type.name !== 'codeBlock' },
+        // A slash in the middle of a word belongs to it, as in I/O, km/h or n/2.
+        allow: ({ state, range }) => { const at = state.doc.resolve(range.from); return at.parent.type.name !== 'codeBlock' && !(char === '/' && /[\p{L}\p{M}\p{N})\]}%°]$/u.test(at.nodeBefore?.text ?? '')) },
         render: () => {
           let box: HTMLElement | null = null, items: Pick[] = [], on = 0, go: SuggestionProps<Pick, Pick>['command']
           const choose = (i: number) => { on = (i + items.length) % items.length; box?.querySelectorAll('button').forEach((b, n) => { b.classList.toggle('on', n === on); if (n === on) b.scrollIntoView({ block: 'nearest' }) }) }

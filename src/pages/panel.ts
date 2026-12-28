@@ -12,8 +12,18 @@ interface Pages {
   /** Changes whenever what is on a page does, apart from ink. */
   stamp(key: string): unknown
   starred(key: string): boolean; menu(key: string, at: { x: number; y: number }, picked: string[]): void
+  /** Whether this page, or the one it holds notes for, is the one being looked at. */
+  at(key: string): boolean
+  /** Go to where these words are on a page: the first of them, or the last when coming from behind. */
+  place(key: string, want: string, d: number): Promise<void>
+  /** On to the next of them on the same page. False when there is none. */
+  more(want: string, d: number): boolean
+  /** Mark them on what is in the window, or nothing at all. */
+  light(want: string): void
 }
 const WIDE = 300
+/** A note of many pages is shown by how it begins. */
+const tallOf = (p: Page) => Math.round(Math.min((WIDE * p.h) / p.w, WIDE * 1.5))
 
 /** The strip of small pages at the side: jump, pick several, drag into order, remove. */
 export class Panel {
@@ -46,12 +56,11 @@ export class Panel {
     this.box.addEventListener('input', () => void this.search())
     this.box.addEventListener('keydown', e => {
       e.stopPropagation()
+      // Looking again while in it: what is there is written over.
+      if ((e.metaKey || e.ctrlKey) && /^[fg]$/i.test(e.key)) { e.preventDefault(); if (e.key.toLowerCase() === 'f') this.find(); else void this.step(e.shiftKey ? -1 : 1) }
       if (e.key === 'Escape') { this.box.value = ''; void this.search(); this.box.blur() }
       if (e.key === 'Enter') {
-        // Step through the pages that match.
-        const hits = this.p.order().map((k, i) => ({ k, i })).filter(x => !this.rows.get(x.k)?.hidden), at = this.p.now()
-        const next = e.shiftKey ? hits.findLast(h => h.i < at) ?? hits.at(-1) : hits.find(h => h.i > at) ?? hits[0]
-        if (this.box.value && next) void this.p.go(next.i)
+        void this.step(e.shiftKey ? -1 : 1)
       }
     })
     this.list.addEventListener('keydown', this.key)
@@ -61,27 +70,60 @@ export class Panel {
   }
 
   has(t: EventTarget | undefined) { return t instanceof Node && this.el.contains(t) }
-  toggle() { this.open = !this.open; this.el.hidden = !this.open; if (this.open) { this.render(); this.mark() } }
+  toggle() { this.open = !this.open; this.el.hidden = !this.open; if (this.open) { this.render(); this.mark() } else this.p.light('') }
   find() { this.box.focus(); this.box.select() }
   /** How many pages the Mac is still reading. Whatever is being looked for may be on the ones just read. */
   private reading = 0
   read(left: number) { this.reading = left; if (this.open && this.box.value.trim()) void this.search() }
 
+  /** Pages looked on so far, and those with the words on them. It begins at the page on show, so that what comes next is known first. */
+  private done = new Set<string>()
+  private yes = new Set<string>()
+  private looking = false
+  private waiting: (() => void)[] = []
+  private hit: string | null = null
+  private sought = ''
+  private steps = 0
+
   /** Show only the pages with these words on them. */
   private async search() {
-    const want = this.box.value.trim().toLowerCase().replace(/\s+/g, ' '), mine = ++this.asked
-    let hits = 0, any = false
-    for (const k of this.p.order()) {
+    const want = this.box.value.trim().toLowerCase().replace(/\s+/g, ' '), mine = ++this.asked, order = this.p.order(), from = this.p.now(), t0 = performance.now()
+    if (want !== this.sought) { this.sought = want; this.hit = null; this.p.light(want.length > 1 ? want : '') }
+    const on = () => this.waiting.splice(0).forEach(f => f())
+    let any = false
+    this.done.clear(); this.yes.clear(); this.looking = true
+    for (const k of [...order.slice(from), ...order.slice(0, from)]) {
       const text = want ? ((await this.p.page(k).text?.()) ?? '').toLowerCase() : ''
       if (mine !== this.asked) return
       any ||= !!text.trim()
-      const yes = (!want || text.includes(want)) && (!this.stars || this.p.starred(k))
-      if (yes) hits++
-      const li = this.rows.get(k)
+      const yes = (!want || text.includes(want)) && (!this.stars || this.p.starred(k)), li = this.rows.get(k)
+      // The first time, a long PDF takes a while to read. What hasn't been looked on yet isn't shown as if it had them.
+      if (!this.done.size) for (const [x, r] of this.rows) if (x !== k) r.hidden = !!want
+      this.done.add(k); if (yes) this.yes.add(k)
       if (li) li.hidden = !yes
+      if (want && performance.now() - t0 > 400) this.note.textContent = `Looking… ${this.yes.size ? `On ${this.yes.size} so far.` : ''}`
+      on()
     }
-    const more = this.reading ? ` ${this.reading} still to be read.` : ''
+    const hits = this.yes.size, more = this.reading ? ` ${this.reading} still to be read.` : ''
+    this.looking = false; on()
     this.note.textContent = !want ? '' : (!any && !hits && !more ? 'These pages are pictures, so there is no text to find.' : hits ? `On ${hits} page${hits === 1 ? '' : 's'}.` : 'Not on any page.') + more
+  }
+
+  /** On to the next place with these words: the next on this page, and after the last of them the next page that has any. */
+  private async step(d: number) {
+    const want = this.box.value.trim(), order = this.p.order(), n = order.length, mine = ++this.steps
+    if (!want) return
+    const here = this.hit !== null && this.p.at(this.hit) && order.includes(this.hit)
+    if (here && this.p.more(want, d)) return
+    // Not been to any yet: the page being looked at is the first to look on.
+    const first = here ? order.indexOf(this.hit!) + d : this.p.now(), way = order.map((_, i) => order[(((first + d * i) % n) + n) % n])
+    for (;;) {
+      const next = way.find(k => this.yes.has(k) || (this.looking && !this.done.has(k)))
+      if (!next) return
+      if (this.yes.has(next)) { this.hit = next; await this.p.go(order.indexOf(next)); return this.p.place(next, want, d) }
+      await new Promise<void>(ok => this.waiting.push(ok))
+      if (mine !== this.steps || want !== this.box.value.trim()) return
+    }
   }
 
   /** What a button acts on: the picked pages, or the current one. */
@@ -101,7 +143,7 @@ export class Panel {
       li.querySelector('span')!.textContent = mine ? '' : name
       li.querySelector('button')!.setAttribute('aria-label', mine ? `Notes for page ${name.split(' ')[0]}` : `Page ${name}`)
       if (this.list.children[i] !== li) this.list.insertBefore(li, this.list.children[i] ?? null)
-      if (fresh) { this.inks.delete(k); this.seen.unobserve(li); li.querySelector('canvas')!.height = Math.round((WIDE * this.p.page(k).h) / this.p.page(k).w) }
+      if (fresh) { this.inks.delete(k); this.seen.unobserve(li); li.querySelector('canvas')!.height = tallOf(this.p.page(k)) }
       this.seen.observe(li)
     })
     const gone = this.p.gone().length, back = this.bar.querySelector<HTMLButtonElement>('[data-do=restore]')!
@@ -117,7 +159,7 @@ export class Panel {
   private row(key: string) {
     const li = document.createElement('li'), b = document.createElement('button'), c = document.createElement('canvas'), n = document.createElement('span'), s = this.p.page(key)
     li.dataset.key = key; b.type = 'button'; b.draggable = true
-    c.width = WIDE; c.height = Math.round((WIDE * s.h) / s.w)
+    c.width = WIDE; c.height = tallOf(s)
     b.append(c); li.append(b, n)
     b.addEventListener('click', e => {
       const order = this.p.order(), i = order.indexOf(key)
@@ -169,7 +211,7 @@ export class Panel {
     const s = this.p.page(key), c = li.querySelector('canvas')!, k = WIDE / s.w
     let base = this.bases.get(key)
     if (!base) {
-      c.height = Math.round((WIDE * s.h) / s.w)
+      c.height = tallOf(s); li.classList.toggle('long', c.height < (WIDE * s.h) / s.w - 1)
       base = new OffscreenCanvas(c.width, c.height)
       await s.paint(base.getContext('2d')!, k)
       this.bases.set(key, base)
