@@ -104,6 +104,8 @@ MyScript was looked at first, because it also reads formulas. Its free licences 
 
 **Dark paper.** Colours that a finish brings along are made paler there. `onDark` is stored with the ink when it lands on a dark page. A typed note's own night is seen to as it is drawn, like all its ink.
 
+**In highlighter** words have to be read through it, so there a lighter piece takes its place (`brightOf` in `src/core/finish.ts`). The pattern stays. What is dark in it is moved up into the light end, by how light it looks (OKLab), its colours are kept strong, and gold is turned a little towards yellow, since pale gold looks like skin. The result is solid, like any other highlighter's paint, so it needs nothing new to be blended with a page or to lie on a black slide. A finish has two plain colours to stand in for it: `base` for ink and `bright` for highlighter. In a PDF the edge of the stroke stays a line that cuts out the picture, and each picture is stored once.
+
 **Typed words** are the browser's own, so there the piece is a background that shows only through the letters (`background-clip: text`). Each finish in use gets a rule in one style sheet (`src/app/cloths.ts`), and whatever is saved or printed takes the rules it needs along.
 
 **In a PDF** that mask shows a hairline round its box in every viewer that was tried. So for print each word has a box a little larger than itself, and all but the middle of that box is masked once more.
@@ -188,7 +190,7 @@ Each of the 44 arts is one text file in `culture/stories`. `src/guide/story.ts` 
 
 **Three ages by seven subjects.** A story follows its subject (how it is made, the land, women and men, who ruled, what it costs, what it changed) through *then*, *in between* and *now*, so the same page can be read one subject or one age at a time. The parts you have read are woven into a cloth on a small loom, one square each, and a question answered rightly puts gold in that row's edge. Questions come back in Practise. At the end you tell the story back in your own words and see what you left out.
 
-**Nothing is stated that wasn't read somewhere.** A small number leads to the source. A legend is marked *Told*, a dispute *Argued over*, and what could not be found out *Not known*. `npx tsx scripts/culture.ts` checks every file: each source, picture, word and experiment that is named has to exist, and the reverse. It also writes `culture/index.json`, which the app opens first.
+**Nothing is stated that wasn't read somewhere.** A small number leads to the source. A legend is marked *Told*, a dispute *Argued over*, and what could not be found out *Not known*. `npx tsx scripts/culture.ts` checks every file: each source, picture, word and experiment that is named has to exist, and the reverse. Each age needs a picture as well, because its tile near the top shows the first one. It also writes `culture/index.json`, which the app opens first.
 
 **Photographs stay with whoever took them.** The repository holds only their names on Wikimedia Commons. The Mac fetches a picture the first time it is looked at, keeps it, and shows the photographer and licence beside it (`src/mac/gallery.ts`). Commons asks for patience when too much is wanted at once, so requests go three at a time and wait when told to. Films play in YouTube's own player from the moment that matters, and nothing is loaded from it before that except a still. Where nobody has shared a photograph, `film:ID/2` puts one of YouTube's stills there instead, with a link to the film.
 

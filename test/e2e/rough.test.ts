@@ -107,6 +107,18 @@ test('ink, place and sheet survive a reload, and the next page of the same tab',
   await shut(p)
 })
 
+test('gold, chalk and cloth, for its pen and its highlighter, kept over a reload and in the PDF', async () => {
+  const p = await open('exam.html'); await press(p); await fresh(p, 700); const b = await board(p), was = await p.evaluate(() => (window as unknown as { log: { blur: number; hidden: number; key: string[] } }).log)
+  const pick = async (name: string) => { await p.locator('.pad .ink.any').click(); await pause(250); await p.locator('.pop .palette').getByRole('button', { name, exact: true }).click(); await pause(150); await p.keyboard.press('Escape'); await pause(80) }
+  await pick('Zari gold'); await line(p, squiggle(b.x + 40, b.y + 60, 200)); await pick('Chalk'); await line(p, squiggle(b.x + 40, b.y + 100, 200)); await tool(p, 'Highlighter'); await pick('Pochampally'); await line(p, [[b.x + 40, b.y + 60], [b.x + 140, b.y + 60], [b.x + 250, b.y + 60]], 0, 6)
+  const all = () => ink<{ pen: string; finish?: string }[]>(p, 'all').then(l => l.map(i => i.finish)); assert.deepEqual(await all(), ['zari', 'chalk', 'ikat'])
+  assert.deepEqual(was, await log(p), 'the page has noticed none of it')
+  await pause(600); await p.reload(); await pause(1500); assert.deepEqual(await all(), ['zari', 'chalk', 'ikat']); const c = await board(p); await tool(p, 'Highlighter'); await line(p, [[c.x + 40, c.y + 160], [c.x + 140, c.y + 160], [c.x + 250, c.y + 160]], 0, 6); assert.equal((await all()).at(-1), 'ikat', 'and still in hand')
+  await pause(300); await tool(p, 'More'); await p.locator('.pop').getByText('Save every sheet as a PDF').click(); const pdf = await saved(r, 'rough work'), { PDFDocument, PDFRawStream, PDFName } = await import('pdf-lib'), doc = await PDFDocument.load(pdf)
+  assert.match(doc.context.enumerateIndirectObjects().flatMap(([, o]) => (o instanceof PDFRawStream ? [String(o.dict.lookup(PDFName.of('Resources')) ?? '')] : [])).join(' '), /\/Cloth0/)
+  await tool(p, 'Highlighter'); await p.locator('.pad .inks [aria-label="Colour 1"]').click(); await tool(p, 'Pen'); await p.locator('.pad .inks [aria-label="Colour 2"]').click(); await shut(p)
+})
+
 test('rubbing out, shapes, scribbling, and drawings that an eraser leaves alone', async () => {
   const p = await open('article.html'); await press(p); await fresh(p, 500)
   const b = await board(p), X = b.x, Y = b.y
@@ -223,7 +235,7 @@ for (const [what, path, far] of [['the page', 'exam.html', false], ['part of the
   })
 
 test('it works together with the pens on the page', async () => {
-  const p = await open('article.html'); await press(p); await tool(p, 'Pen'); await toggle(r, p); await pause(500)
+  const p = await open('article.html'); await press(p); await tool(p, 'Pen'); if (await p.locator('.pop').count()) await tool(p, 'Pen'); await toggle(r, p); await pause(500)
   const b = await board(p), n = await ink<number>(p, 'n')
   await line(p, squiggle(b.x + 40, b.y + 60)); assert.equal(await ink(p, 'n'), n + 1, 'the pen writes on the sheet, not through it')
   await p.mouse.move(b.x + 80, b.y + 90); await p.keyboard.press('e'); assert.equal(await p.locator('.pad [aria-label="Eraser"]').getAttribute('aria-pressed'), 'true')

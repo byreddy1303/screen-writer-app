@@ -1,7 +1,7 @@
 import { find, homesOf, locate, OURS, restless, thingOf, viewOf, waits } from './anchor'
 import { above, HOUSE, meet, rectOf, stackAt, windowOf } from './frames'
 import { bounds, overlaps, union } from './geometry'
-import { atNight, colourCoat, isMarker, onMarker, paint, path2d, washOf, whiteCoat } from './paint'
+import { atNight, brightInk, colourCoat, isMarker, onMarker, paint, path2d, whiteCoat } from './paint'
 import type { Anchor, Cover, Item, LayerKey, Pt, Rect, Stroke } from './types'
 
 /** Highest z-index a page can use; the toolbar sits here and ink just below. */
@@ -247,7 +247,7 @@ function lay(ctx: CanvasRenderingContext2D, kind: Kind, i: Item, sight: Sight) {
   if (kind === 'glow') { ctx.fillStyle = '#fff'; ctx.fill(path2d(s)) }
   else if (sight.lit(s)) colourCoat(ctx, s)
   // Nothing can be blended with another app, so there the colour is pure and the whole sheet is see-through.
-  else { ctx.fillStyle = sight.glass() ? s.color : washOf(s, false); ctx.fill(path2d(s)) }
+  else { ctx.fillStyle = brightInk(ctx, s, false, sight.glass()); ctx.fill(path2d(s)) }
 }
 /** What hides an answer until it is pressed. */
 function coverFor(c: Cover, flip: () => void) {

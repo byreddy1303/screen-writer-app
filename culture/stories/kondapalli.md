@@ -36,6 +36,7 @@ In 1987 the chief minister of the day, N. T. Rama Rao, gave the makers plots of 
 In the film *Kannayya Kittayya* Rajendra Prasad sang to Shobana that she was a doll from Kondapalli. [4] [5] People say that in Telugu when somebody is very pretty. One of the makers isn’t happy with it. The films compare women with our toys, he said, and never show our work or our lives. [2]
 
 @3 2006 | The name is registered
+![cover]
 Since 2006 only toys from here may be sold as Kondapalli toys. [6] By then the best years were over. V. Venkayya, who was eighty when a reporter met him in 2017, said that it had been going downhill since the 1990s, when machines and new materials came. [2]
 
 ? What is odd about the story of King Anavema Reddy and the sixteenth century?

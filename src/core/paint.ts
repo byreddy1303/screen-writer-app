@@ -2,7 +2,7 @@ import { edgeTile, motifPath, paintTile, WAYS, type Motif } from './cloth'
 import { getStroke } from 'perfect-freehand'
 import { outline as inkEdge, trace, type Pencil } from './hand'
 import { drawnIn, filesOf, ownName, TELUGU } from './faces'
-import { clothFor, edgeOf, finishOf, ownColours } from './finish'
+import { brightFor, clothFor, edgeOf, finishOf, ownColours } from './finish'
 import { LINE, NOTE_FONT, NOTE_PAD, bounds, layText, measureAgain, needs, noteFont, wrap } from './geometry'
 import { turned } from './dark'
 import { insidePath, regionPath, ribbon } from './ribbon'
@@ -250,6 +250,7 @@ const USUAL = 0.75
 export const isMarker = (i: Item): i is Stroke => i.type === 'stroke' && i.pen === 'marker'
 
 const mixed = new Map<string, string>()
+export const strengthOf = (s: Stroke, lit: boolean) => (lit ? Math.min(1, s.alpha / USUAL) : s.alpha)
 /**
  * The colour a highlighter is painted in: solid, and paler the weaker it is.
  * Multiplying a page by a paler solid colour looks the same as multiplying it
@@ -258,7 +259,7 @@ const mixed = new Map<string, string>()
  * `lit`: it lies on something dark, where the usual strength is the full colour.
  */
 export function washOf(s: Stroke, lit: boolean): string {
-  const a = lit ? Math.min(1, s.alpha / USUAL) : s.alpha, key = s.color + a
+  const a = strengthOf(s, lit), key = s.color + a
   let c = mixed.get(key)
   if (!c) {
     const v = parseInt(s.color.slice(1, 7), 16)
@@ -267,12 +268,17 @@ export function washOf(s: Stroke, lit: boolean): string {
   }
   return c
 }
+/** What a highlighter is painted with: its colour, or the light twin of what it is made of. `glass`: there is no page to blend it with, so the whole sheet is made see-through instead. */
+export function brightInk(ctx: Ctx, s: Stroke, lit: boolean, glass = false): string | CanvasPattern {
+  const f = finishOf(s.finish)
+  return (f && brightFor(ctx, f.id, s.color, glass ? 1 : strengthOf(s, lit), HAND)) || (glass ? s.color : washOf(s, lit))
+}
 /**
  * Highlighter on something dark goes on in two coats: white that turns the
  * paper over, so black is white and white words are black, and then the colour,
  * just as on a light page. This is the second coat.
  */
-export function colourCoat(ctx: Ctx, s: Stroke, p = path2d(s)) { ctx.fillStyle = washOf(s, true); ctx.fill(p) }
+export function colourCoat(ctx: Ctx, s: Stroke, p = path2d(s)) { ctx.fillStyle = brightInk(ctx, s, true); ctx.fill(p) }
 /** The first coat, as one shape however many strokes there are, because paper turned over twice is dark again. */
 export function whiteCoat(strokes: { item: Stroke; tf: { s: number; dx: number; dy: number } }[]): Path2D {
   const all = new Path2D()
@@ -298,7 +304,7 @@ export const onMarker = (i: Item): Item | null => (!isWriting(i) ? null : lumina
 export const atNight = <T extends Item>(i: T): T => (isWriting(i) && luminance(i.color) < PALE ? dye(i) : i)
 
 /** The height of letters that a finish is made to fit, for writing whose letters nobody has measured. */
-const HAND = 30
+export const HAND = 30
 /** How strong a shape's tint is, beside its line. */
 export const TINT = 0.22
 
@@ -308,7 +314,7 @@ export function luminance(hex: string) {
 }
 
 export function paintStroke(ctx: Ctx, s: Stroke, p: Path2D) {
-  if (s.pen === 'marker') { ctx.fillStyle = washOf(s, false); return ctx.fill(p) }
+  if (s.pen === 'marker') { ctx.fillStyle = brightInk(ctx, s, false); return ctx.fill(p) }
   // One piece of cloth lies under the whole page, so it runs on from stroke to stroke.
   const f = finishOf(s.finish), cloth = f && clothFor(ctx, f.id, s.color, HAND, 0, 0, s.onDark)
   if (s.tint) { ctx.globalAlpha = s.alpha * TINT; ctx.fillStyle = cloth || s.color; ctx.fill(new Path2D(insidePath(s))) }

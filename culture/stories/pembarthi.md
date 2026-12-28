@@ -99,7 +99,9 @@ The methods are old, but the metal comes from modern mines and furnaces. [2] The
 > For a long time only men did this work. Then a daughter took up her father’s hammer.
 
 @1 1880 | Sons
-The smiths belong to the Vishwakarma, who also have carpenters, goldsmiths and sculptors among them. The craft went from father to son. ~unsure What the women of these houses did for it, nobody has recorded. Men are named in our sources. Women turn up only when they do something unheard of.
+The smiths belong to the Vishwakarma, who also have carpenters, goldsmiths and sculptors among them. The craft went from father to son.
+
+~unsure What the women of these houses did for it, nobody has recorded. Men are named in our sources. Women turn up only when they do something unheard of.
 
 @2 1978 | Eshwaramma
 That is what happened around 1978. Ayla Parameshwara Chary had died. His daughter, Ragi Eshwaramma, had been trained and had a certificate. She took up his work, the first woman in the village to do so. After her came a group of thirteen. Between 1990 and 2000 about fifteen women were trained. [1]

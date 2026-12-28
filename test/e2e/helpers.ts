@@ -27,7 +27,8 @@ export async function rig(opts: { files?: Record<string, Uint8Array>; routes?: (
   const ext = opts.ext ?? process.env.EXT ?? resolve('dist/chrome')
   const dir = await mkdtemp(join(tmpdir(), 'sw-')), ctx = await chromium.launchPersistentContext(dir, {
     channel: 'chromium', headless: true, viewport: { width: opts.width ?? 1440, height: opts.height ?? 820 }, ...(opts.sharp && { deviceScaleFactor: opts.dpr ?? 1 }),
-    acceptDownloads: true, args: [`--force-device-scale-factor=${opts.dpr ?? 1}`, `--disable-extensions-except=${ext}`, `--load-extension=${ext}`],
+    // Letters in shades of grey only. Where a machine gives them coloured edges, the tests that look for ink by its colour would take those for ink.
+    acceptDownloads: true, args: ['--disable-lcd-text', `--force-device-scale-factor=${opts.dpr ?? 1}`, `--disable-extensions-except=${ext}`, `--load-extension=${ext}`],
   })
   const sw = ctx.serviceWorkers()[0] ?? (await ctx.waitForEvent('serviceworker'))
   const id = new URL(sw.url()).host

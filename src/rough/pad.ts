@@ -1,17 +1,20 @@
 import { ICON } from '../core/art'
+import { loops, opening, PALE, Palette, sampleText, SHADES, swatch, swipe, type Colours } from '../core/colours'
+import shade from '../core/colours.css'
 import { InkDoc } from '../core/doc'
+import { finishOf, ownColours, standIn } from '../core/finish'
 import { innerDoc, OURS } from '../core/frames'
 import { bounds, union } from '../core/geometry'
 import { makeHost, TOP } from '../core/layers'
 import { alsoPictures, atNight, isMarker, loadPictures, luminance, paint } from '../core/paint'
 import css from '../core/style.css'
-import type { Item, Rect } from '../core/types'
+import type { Item, Rect, Stroke } from '../core/types'
 import { mergePrefs } from '../core/types'
 import { dressIn } from '../core/woven'
 import { kv } from '../platform/kv'
 import { loadPrefs } from '../platform/library'
 import type { Around } from './around'
-import { Board, uid, type Paper, type Style, type Tool } from './board'
+import { Board, inky, uid, type Paper, type Style, type Tool } from './board'
 import { CalcView, type CalcPlace } from './calcview'
 import { drag, h, ICONS } from './dom'
 import { FRAMES } from './frames'
@@ -41,7 +44,7 @@ interface Prefs extends Style {
   own: boolean
 }
 const USUAL: Prefs = {
-  tool: 'pen', pen: 'fountain', color: '#1d2f8f', size: 5, marker: { color: '#ffe03d', size: 20 }, eraser: { precise: false, size: 26 }, paper: 'squares', dark: false, clear: 0, shapes: true, scribble: true,
+  tool: 'pen', pen: 'fountain', color: '#1d2f8f', finish: '', size: 5, marker: { color: '#ffe03d', size: 20, finish: '' }, eraser: { precise: false, size: 26 }, paper: 'squares', dark: false, clear: 0, shapes: true, scribble: true,
   inks: ['#14181f', '#1d2f8f', '#d3233b', '#0f8a5f', '#c25a06'],
   box: { x: 1, y: 0.45, w: 514, h: 540 }, place: 'free', side: 0.42, foot: 0.46, pill: { x: 1, y: 1 }, glass: 0.85, follow: true, times: true, calc: { open: false, x: 0.4, y: 0.95, deg: true }, cols: 6, rows: 4, seen: false, own: false,
 }
@@ -49,7 +52,7 @@ const PALETTE = ['#14181f', '#59617d', '#1d2f8f', '#2f6fd6', '#0f8a5f', '#5a7d10
 const BRIGHT = ['#ffe03d', '#8ff07c', '#ff9ccb', '#86d8ff', '#ffc265', '#c9b2ff']
 const LEAST = { w: 250, h: 220 }, EDGE = 8
 
-type Pop = 'pen' | 'marker' | 'eraser' | 'sheets' | 'frames' | 'more' | 'sets' | 'keys'
+type Pop = 'color' | 'pen' | 'marker' | 'eraser' | 'sheets' | 'frames' | 'more' | 'sets' | 'keys'
 type Undo = { label: string; run(): void }
 /** A sheet that has been opened, with its undo, for as long as the page lasts. */
 interface Sheet { rec: SheetRec; doc: InkDoc; timer: number; stop(): void }
@@ -95,9 +98,15 @@ export class Pad {
   private popKind: Pop | null = null
   private popFrom: HTMLElement | null = null
   private clip: Item[] = []
+  private palette?: Palette
+  /** Among the actions for what is chosen. */
+  private colour!: HTMLElement
+  private dye = h('button', { class: 'ink any', type: 'button', 'aria-label': 'Colours and textures', onclick: () => this.toggle('color', this.dye) })
 
   /** The pointer is on the sheet, and the last press was there too. */
   private over = false
+  /** Where the pointer is on an open panel, which can reach past the sheet. */
+  private spot: { x: number; y: number } | null = null
   private mine = false
   /** Another site's frame fills the screen, so a copy of this works inside it instead. */
   private away = false
@@ -123,9 +132,9 @@ export class Pad {
     const feel = mergePrefs(theirs)
     if (!this.prefs.own) {
       // The first time, start with the pen this person writes with, so it is the same hand on the sheet as on the page.
-      const pen = feel.pen === 'ball' || feel.pen === 'pencil' ? feel.pen : 'fountain', { color, size } = feel.pens[pen]
-      Object.assign(this.prefs, { pen, size: clamp(size, 1, 12), color: luminance(color) > 0.6 ? '#14181f' : color, own: true })
-      if (!this.prefs.inks.includes(this.prefs.color)) this.prefs.inks = [...this.prefs.inks.slice(0, 4), this.prefs.color]
+      const pen = feel.pen === 'ball' || feel.pen === 'pencil' ? feel.pen : 'fountain', { color, size, finish = '' } = feel.pens[pen]
+      Object.assign(this.prefs, { pen, size: clamp(size, 1, 12), color: luminance(color) > 0.6 ? '#14181f' : color, finish, own: true })
+      if (!ownColours(finish) && !this.prefs.inks.includes(this.prefs.color)) this.prefs.inks = [...this.prefs.inks.slice(0, 4), this.prefs.color]
     }
     this.dark = this.around.dark?.() ?? (feel.theme === 'dark' || (feel.theme === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches))
     alsoPictures(picture)
@@ -323,7 +332,7 @@ export class Pad {
   }
   private build() {
     const { root, host } = this.ui
-    root.innerHTML = `<style>${css}</style><style>${look}</style>`
+    root.innerHTML = `<style>${css}</style><style>${shade}</style><style>${look}</style>`
     dressIn({}, host); host.dataset.woven = ''
     const tool = (t: Tool, label: string, key: string, html: string, pop?: Pop) => this.button(t, label, key, html, b => {
       const again = this.prefs.tool === t
@@ -355,7 +364,7 @@ export class Pad {
       group(this.button('more', 'More', undefined, ICON.more, b => this.toggle('more', b))))
     this.zoom.addEventListener('click', () => this.board.zoom(1))
     const act = (label: string, run: () => void) => h('button', { type: 'button', onclick: run }, label)
-    this.acts.append(act('Copy', () => { this.clip = this.board.chosen; this.say('Copied. Open any sheet and press Paste.', { label: 'Paste here', run: () => this.board.paste(this.clip, true) }) }), act('Delete', () => this.board.removeChosen()))
+    this.acts.append(this.colour = act('Colour', () => this.toggle('color', this.acts)), act('Copy', () => { this.clip = this.board.chosen; this.say('Copied. Open any sheet and press Paste.', { label: 'Paste here', run: () => this.board.paste(this.clip, true) }) }), act('Delete', () => this.board.removeChosen()))
     this.hint.innerHTML = '<b>Work your sums here.</b> Hold still at the end of a line or a shape to make it exact. Scribble over ink and hold still to rub it out.'
     this.mid.append(this.board.el, this.hint, this.zoom, this.acts, this.toast)
     this.pad.append(this.head, this.mid, this.tools)
@@ -570,9 +579,29 @@ export class Pad {
   private setColour(c: string) {
     // With the select tool in hand a colour is for what is chosen. Otherwise it is for the pen.
     if (this.prefs.tool === 'select' && this.board.selection.size) return this.board.recolour(c)
-    if (this.prefs.tool === 'marker') this.keep({ marker: { ...this.prefs.marker, color: c } })
-    else { this.keep({ color: c }); if (this.prefs.tool !== 'pen' && this.prefs.tool !== 'text') this.setTool('pen') }
+    if (this.prefs.tool === 'marker') this.keep({ marker: { ...this.prefs.marker, color: c, finish: tinting(this.prefs.marker.finish) } })
+    else { this.keep({ color: c, finish: tinting(this.prefs.finish) }); if (this.prefs.tool !== 'pen' && this.prefs.tool !== 'text') this.setTool('pen') }
     this.render()
+  }
+
+  /** Have the pen or highlighter in hand write in gold, chalk or cloth, or make what is chosen of it. */
+  private make(id: string | undefined) {
+    const p = this.prefs, f = finishOf(id), finish = f?.id ?? ''
+    if (this.picked.length) return this.board.dress(id)
+    if (p.tool === 'marker') this.keep({ marker: { ...p.marker, finish, ...(f && !f.tinted && { color: standIn(f, true) }) } })
+    else { this.keep({ finish, ...(f && !f.tinted && { color: f.base }) }); if (p.tool !== 'pen' && p.tool !== 'text') this.setTool('pen') }
+    this.render()
+  }
+  /** What is chosen, as far as it has a colour. */
+  private get picked() { return this.prefs.tool === 'select' ? this.board.chosen.filter(inky) : [] }
+  /** What the panel of colours and textures is about just now. */
+  private get colours(): Colours {
+    const p = this.prefs, picked = this.picked, one = picked[0], bright = one ? picked.every(isMarker) : p.tool === 'marker'
+    const base = { color: one?.color ?? (bright ? p.marker.color : p.color), finish: (one ? one.finish : bright ? p.marker.finish : p.finish) || undefined, made: true, picked: !!one }
+    if (bright) return { ...base, ...swipe(one?.type === 'stroke' ? one.size : p.marker.size), dark: false, shades: PALE }
+    const words = picked.find(i => i.type === 'text'), ink = picked.filter((i): i is Stroke => i.type === 'stroke' && !isMarker(i)), some = opening(ink)
+    const sample = words?.type === 'text' ? [sampleText(words.text, words)] : p.tool === 'text' ? [sampleText('Rough', { font: 'sans' })] : some.length ? some : [loops(p.pen, p.size)]
+    return { ...base, sample, about: words?.id ?? (some.length ? some.map(i => i.id).join() : `${p.tool} ${p.pen} ${p.size}`), dark: p.dark, turns: p.dark, shades: SHADES.slice(0, -1) }
   }
 
   /* ---------- what the buttons show ---------- */
@@ -596,8 +625,9 @@ export class Pad {
     this.showTime()
     this.zoom.hidden = Math.abs(this.board.k - 1) < 0.005; this.zoom.textContent = `${Math.round(this.board.k * 100)}%`
     this.renderInks(); this.board.cursor()
+    if (this.popKind === 'color') this.palette?.set(this.colours)
     const box = this.board.handleBox
-    this.acts.hidden = !box
+    this.acts.hidden = !box; this.colour.hidden = !this.picked.length
     if (box) {
       const a = this.acts.getBoundingClientRect(), above = box.y - a.height - 12
       this.acts.style.left = `${clamp(box.x + box.w / 2 - a.width / 2, 6, this.board.w - a.width - 6)}px`
@@ -605,10 +635,13 @@ export class Pad {
     }
   }
   private renderInks() {
-    const p = this.prefs, bright = p.tool === 'marker', list = bright ? BRIGHT.slice(0, 5) : p.inks, now = p.tool === 'select' && this.board.selection.size ? (this.board.chosen.find(i => i.type === 'stroke') ?? { color: '' }).color : bright ? p.marker.color : p.color, key = `${list}${now}${p.dark}`
+    const p = this.prefs, bright = p.tool === 'marker', list = bright ? BRIGHT.slice(0, 5) : p.inks, now = p.tool === 'select' && this.board.selection.size ? (this.picked[0] ?? { color: '' }).color : bright ? p.marker.color : p.color, f = finishOf(this.colours.finish), own = !!f && !f.tinted, key = `${list}${now}${p.dark}${f?.id}${bright}`
     if (this.inks.dataset.key === key) return
     this.inks.dataset.key = key
-    this.inks.replaceChildren(...list.map((c, i) => h('button', { class: `ink${c === now ? ' on' : ''}`, type: 'button', style: `--c:${p.dark && !bright && luminance(c) < 0.45 ? pale(c) : c}`, 'aria-label': `Colour ${i + 1}`, 'aria-pressed': c === now, onclick: () => this.setColour(c) })))
+    const other = !!now && (own || !list.includes(now)), seen = f && now ? h('canvas', { width: 36, height: 36 }) : null
+    if (seen) swatch(seen, f!.id, now, this.picked[0] ? isMarker(this.picked[0]) : bright)
+    this.dye.classList.toggle('on', other); this.dye.style.cssText = other && !own ? `--c:${now}` : ''; this.dye.replaceChildren(...(seen ? [seen] : []))
+    this.inks.replaceChildren(...list.map((c, i) => h('button', { class: `ink${c === now && !own ? ' on' : ''}`, type: 'button', style: `--c:${p.dark && !bright && luminance(c) < 0.45 ? pale(c) : c}`, 'aria-label': `Colour ${i + 1}`, 'aria-pressed': c === now && !own, onclick: () => this.setColour(c) })), this.dye)
   }
 
   say(msg: string, undo?: Undo, stay = undo ? 6000 : 3200) {
@@ -634,6 +667,7 @@ export class Pad {
   private shutPop(): boolean {
     if (!this.pop) return false
     this.pop.remove(); this.pop = null; this.popKind = null
+    if (this.spot) { const r = this.pad.getBoundingClientRect(), { x, y } = this.spot; this.spot = null; this.over = x >= r.left && x <= r.right && y >= r.top && y <= r.bottom }
     this.popFrom?.removeAttribute('aria-expanded'); this.popFrom = null
     return true
   }
@@ -646,6 +680,9 @@ export class Pad {
     this.popKind = kind; this.popFrom = from
     from.setAttribute('aria-expanded', 'true')
     this.ui.root.append(this.pop)
+    // The keys are for the sheet while the pointer is on its panel, wherever that stands.
+    const here = (e: PointerEvent) => { this.over = true; this.spot = { x: e.clientX, y: e.clientY } }
+    this.pop.addEventListener('pointerenter', here); this.pop.addEventListener('pointermove', here); this.pop.addEventListener('pointerleave', () => { this.over = false; this.spot = null })
     this.fill()
   }
   private placePop() {
@@ -672,16 +709,26 @@ export class Pad {
       return h('div', { class: 'row' }, h('span', {}, label), bar, out)
     }
     const colours = (list: string[], now: string, set: (c: string) => void) => h('div', { class: 'many' }, ...list.map(c => h('button', { class: `ink${c === now ? ' on' : ''}`, type: 'button', style: `--c:${p.dark && luminance(c) < 0.45 ? pale(c) : c}`, 'aria-label': c, 'aria-pressed': c === now, onclick: () => { set(c); again() } })))
+    /** The way to the panel of colours and textures, with what is in hand to be seen on it. */
+    const dyes = () => {
+      const now = this.colours, f = finishOf(now.finish), b = item('Colours and textures', f?.name, () => { this.popKind = 'color'; this.fill() }), dot = h('i', { class: 'dyed', style: `--c:${now.color}` })
+      if (f) { const c = h('canvas', { width: 48, height: 48 }); swatch(c, f.id, now.color, !!now.under); dot.append(c) }
+      b.append(dot); return b
+    }
     const count = (label: string, v: number, lo: number, hi: number, set: (v: number) => void) => h('div', { class: 'count' }, h('span', {}, label), h('button', { type: 'button', 'aria-label': `Fewer ${label}`, onclick: () => { set(clamp(v - 1, lo, hi)); again() } }, '−'), h('b', {}, String(v)), h('button', { type: 'button', 'aria-label': `More ${label}`, onclick: () => { set(clamp(v + 1, lo, hi)); again() } }, '+'))
 
     switch (this.popKind) {
       case 'pen':
         kids.push(choice('Pen', [['ball', 'Ballpoint'], ['fountain', 'Fountain'], ['pencil', 'Pencil']], p.pen, pen => this.keep({ pen })),
           slide('Thickness', 1, 12, 0.2, p.size, size => this.keep({ size: Math.round(size * 10) / 10 }), v => v.toFixed(1)),
-          colours(PALETTE, p.color, c => { this.keep({ color: c, inks: p.inks.includes(c) ? p.inks : [...p.inks.slice(0, 4), c] }) }))
+          dyes(), colours(PALETTE, p.color, c => { this.keep({ color: c, finish: tinting(p.finish), inks: p.inks.includes(c) ? p.inks : [...p.inks.slice(0, 4), c] }) }))
         break
       case 'marker':
-        kids.push(slide('Thickness', 6, 48, 1, p.marker.size, size => this.keep({ marker: { ...p.marker, size } }), String), colours(BRIGHT, p.marker.color, color => this.keep({ marker: { ...p.marker, color } })))
+        kids.push(slide('Thickness', 6, 48, 1, p.marker.size, size => this.keep({ marker: { ...p.marker, size } }), String), dyes(), colours(BRIGHT, p.marker.color, color => this.keep({ marker: { ...p.marker, color, finish: tinting(p.marker.finish) } })))
+        break
+      case 'color':
+        this.palette ??= new Palette({ ink: c => { if (c) this.setColour(c); this.again() }, make: id => { this.make(id); this.again() }, few: true })
+        this.palette.set(this.colours); kids.push(this.palette.el)
         break
       case 'eraser':
         kids.push(choice('Eraser', [['no', 'Whole strokes'], ['yes', 'Only where I rub']], p.eraser.precise ? 'yes' : 'no', v => this.keep({ eraser: { ...p.eraser, precise: v === 'yes' } })),
@@ -716,13 +763,15 @@ export class Pad {
       case 'sheets': void this.fillSheets(pop); break
       case 'sets': void this.fillSets(pop); break
       case 'keys':
-        kids.push(h('h2', {}, 'While the pointer is on the sheet'), h('dl', {}, ...([['P', 'Pen'], ['H', 'Highlighter'], ['E', 'Eraser'], ['T', 'Type'], ['S', 'Select'], ['Space', 'Move the paper'], ['1 – 5', 'Colours'], ['[  ]', 'Thinner, thicker'], ['⌘Z', 'Undo'], ['⇧⌘Z', 'Redo'], ['N', 'Another sheet'], ['←  →', 'Turn sheets'], ['C', 'Calculator'], ['K', 'K-maps, tables'], ['F', 'Copy a figure'], ['⌘C  ⌘V', 'Copy, paste'], ['R', 'Put it away']] as const).flatMap(([k, v]) => [h('dt', {}, h('kbd', {}, k)), h('dd', {}, v)])),
+        kids.push(h('h2', {}, 'While the pointer is on the sheet'), h('dl', {}, ...([['P', 'Pen'], ['H', 'Highlighter'], ['E', 'Eraser'], ['T', 'Type'], ['S', 'Select'], ['Space', 'Move the paper'], ['1 – 5', 'Colours'], ['D', 'Colours and textures'], ['[  ]', 'Thinner, thicker'], ['⌘Z', 'Undo'], ['⇧⌘Z', 'Redo'], ['N', 'Another sheet'], ['←  →', 'Turn sheets'], ['C', 'Calculator'], ['K', 'K-maps, tables'], ['F', 'Copy a figure'], ['⌘C  ⌘V', 'Copy, paste'], ['R', 'Put it away']] as const).flatMap(([k, v]) => [h('dt', {}, h('kbd', {}, k)), h('dd', {}, v)])),
           h('p', {}, this.around.how))
     }
     pop.dataset.kind = this.popKind!
     if (kids.length) pop.replaceChildren(...kids)
     this.placePop()
   }
+  /** Something was chosen in the panel of colours and textures. */
+  private again() { this.board.restyle(); this.render() }
   private lay(id: string) { this.shutPop(); this.board.lay(FRAMES.find(f => f.id === id)!.make(this.prefs)); if (this.prefs.tool === 'eraser' || this.prefs.tool === 'hand') this.setTool('pen') }
 
   private async fillSheets(pop: HTMLElement) {
@@ -862,7 +911,7 @@ export class Pad {
     if (/^[1-5]$/.test(k)) { this.setColour((this.prefs.tool === 'marker' ? BRIGHT : this.prefs.inks)[+k - 1]); return done() }
     const run: Record<string, () => void> = {
       p: () => this.setTool('pen'), h: () => this.setTool('marker'), e: () => this.setTool('eraser'), s: () => this.setTool('select'), t: () => this.setTool('text'), n: () => this.another(), r: () => this.hide(), c: () => this.calc.toggle(), f: () => void this.snip(),
-      k: () => this.toggle('frames', this.btn.get('frames')!), arrowleft: () => this.step(-1), arrowright: () => this.step(1),
+      k: () => this.toggle('frames', this.btn.get('frames')!), d: () => this.toggle('color', this.dye), arrowleft: () => this.step(-1), arrowright: () => this.step(1),
     }
     if (l in run && !e.repeat) { run[l](); done() } else if (l in run) done()
   }
@@ -876,6 +925,8 @@ export class Pad {
   }
 }
 
+/** What a texture leaves when a colour is chosen: one that takes the ink's colour stays, and one that brings its own goes. */
+const tinting = (finish: string) => (ownColours(finish) ? '' : finish)
 const pale = (c: string) => atNight({ id: '', z: 0, layer: 'page', type: 'stroke', pen: 'ball', color: c, size: 1, alpha: 1, pts: [], sim: false, smooth: 0 }).color
 /** Ink drawn small, for a button or a card. */
 function small(items: readonly Item[], w: number, t: number, onDark: boolean, paper = false): HTMLCanvasElement {

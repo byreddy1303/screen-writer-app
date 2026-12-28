@@ -1,6 +1,7 @@
-import { appendBezierCurve, clip, closePath, concatTransformationMatrix, drawObject, endPath, fill, LineCapStyle, LineJoinStyle, lineTo, moveTo, PDFDocument, popGraphicsState, pushGraphicsState, rgb, setFillingRgbColor, setGraphicsState, setLineJoin, type PDFOperator, type PDFPage } from 'pdf-lib'
+import { appendBezierCurve, clip, closePath, concatTransformationMatrix, drawObject, endPath, fill, LineCapStyle, LineJoinStyle, lineTo, moveTo, PDFDocument, popGraphicsState, pushGraphicsState, rgb, setFillingRgbColor, setGraphicsState, setLineJoin, type PDFImage, type PDFOperator, type PDFPage } from 'pdf-lib'
+import { brightOf, finishOf, spread } from '../core/finish'
 import { bounds, overlaps } from '../core/geometry'
-import { hasGrain, isMarker, onMarker, pathOf, TINT, washOf } from '../core/paint'
+import { HAND, hasGrain, isMarker, onMarker, pathOf, strengthOf, TINT, washOf } from '../core/paint'
 import { insidePath } from '../core/ribbon'
 import type { Item, Rect, Shape, Stroke } from '../core/types'
 import { backdrop, marks, PAGE, roomMarks } from '../pages/paper'
@@ -34,17 +35,43 @@ function steps(d: string): PDFOperator[] {
   }
   return out
 }
+/** How far a tile reaches past its edge, in its own pixels, so that no gap shows where the next begins. */
+const LAP = 3
+const tiles = new WeakMap<PDFDocument, Map<string, Promise<PDFImage>>>()
+/** What a highlighter is made of, as one picture in the PDF for all the strokes that have it. */
+function tileOf(pdf: PDFDocument, s: Stroke, lit: boolean): Promise<PDFImage> | null {
+  const f = finishOf(s.finish), a = strengthOf(s, lit), piece = f && brightOf(f.id, s.color, a)
+  if (!piece) return null
+  let all = tiles.get(pdf)
+  if (!all) tiles.set(pdf, (all = new Map()))
+  const key = `${f.id} ${f.tinted ? s.color : ''} ${a.toFixed(2)}`, had = all.get(key)
+  if (had) return had
+  const c = new OffscreenCanvas(piece.width + 2 * LAP, piece.height + 2 * LAP), x = c.getContext('2d')!
+  for (const i of [-1, 0, 1]) for (const j of [-1, 0, 1]) x.drawImage(piece, LAP + i * piece.width, LAP + j * piece.height)
+  const made = blobOf(c, 'image/jpeg', 0.92).then(b => b.arrayBuffer()).then(b => pdf.embedJpg(b))
+  all.set(key, made)
+  return made
+}
 /** Highlighter, all painted on one sheet that is then blended with the page once, as it is on screen. */
-function sheet(pdf: PDFDocument, page: PDFPage, how: 'Multiply' | 'Difference', list: (Placed & { item: Stroke })[], look: (p: Placed & { item: Stroke }) => string) {
+async function sheet(pdf: PDFDocument, page: PDFPage, how: 'Multiply' | 'Difference', list: (Placed & { item: Stroke })[], look: (p: Placed & { item: Stroke }) => string) {
   if (!list.length) return
-  const ops: PDFOperator[] = []
+  const ops: PDFOperator[] = [], used = new Map<PDFImage, string>(), [wide, high] = spread(HAND)
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity
   for (const p of list) {
-    const v = parseInt(look(p).slice(1, 7), 16), b = spanOf(p)
-    ops.push(setFillingRgbColor((v >> 16) / 255, ((v >> 8) & 255) / 255, (v & 255) / 255), ...steps(outlineOn(p)), fill())
+    const v = parseInt(look(p).slice(1, 7), 16), b = spanOf(p), tile = how === 'Multiply' ? await tileOf(pdf, p.item, !!p.item.glow) : null
+    if (tile) {
+      // The stroke is a hole, and the cloth is laid behind it from the corner of the page, just as on screen.
+      const name = used.get(tile) ?? `Cloth${used.size}`, w = wide * p.tf.s, t = high * p.tf.s, over = (LAP * w) / (tile.width - 2 * LAP), W = w + 2 * over, T = t + 2 * over
+      used.set(tile, name)
+      ops.push(pushGraphicsState(), ...steps(outlineOn(p)), clip(), endPath())
+      for (let j = Math.floor((b.y - 2 - p.tf.dy) / t); j * t + p.tf.dy < b.y + b.h + 2; j++) for (let i = Math.floor((b.x - 2 - p.tf.dx) / w); i * w + p.tf.dx < b.x + b.w + 2; i++) {
+        ops.push(pushGraphicsState(), concatTransformationMatrix(W, 0, 0, T, i * w + p.tf.dx - over, -(j * t + p.tf.dy - over + T)), drawObject(name), popGraphicsState())
+      }
+      ops.push(popGraphicsState())
+    } else ops.push(setFillingRgbColor((v >> 16) / 255, ((v >> 8) & 255) / 255, (v & 255) / 255), ...steps(outlineOn(p)), fill())
     x0 = Math.min(x0, b.x - 2); y0 = Math.min(y0, b.y - 2); x1 = Math.max(x1, b.x + b.w + 2); y1 = Math.max(y1, b.y + b.h + 2)
   }
-  const form = pdf.context.formXObject(ops, { BBox: [x0, -y1, x1, -y0], Group: { Type: 'Group', S: 'Transparency', CS: 'DeviceRGB', I: true }, Resources: {} } as never)
+  const form = pdf.context.formXObject(ops, { BBox: [x0, -y1, x1, -y0], Group: { Type: 'Group', S: 'Transparency', CS: 'DeviceRGB', I: true }, Resources: { XObject: Object.fromEntries([...used].map(([t, name]) => [name, t.ref])) } } as never)
   const drawn = page.node.newXObject('Marks', pdf.context.register(form)), blend = page.node.newExtGState('Blend', pdf.context.obj({ Type: 'ExtGState', BM: how }))
   page.pushOperators(pushGraphicsState(), setGraphicsState(blend), drawObject(drawn), popGraphicsState())
 }
@@ -62,8 +89,8 @@ export async function inkOnPage(pdf: PDFDocument, page: PDFPage, view: Matrix, p
   page.pushOperators(pushGraphicsState(), concatTransformationMatrix(a, b, -c, -d, e, f), setLineJoin(LineJoinStyle.Round))
   const ordered = placed.filter(p => !isMarker(p.item)), bright = placed.filter(isLit)
   // On something dark: white that turns the page over. Then all the colours, on it and on light paper.
-  sheet(pdf, page, 'Difference', bright, () => '#ffffff')
-  sheet(pdf, page, 'Multiply', placed.filter((p): p is Placed & { item: Stroke } => isMarker(p.item)), p => washOf(p.item, !!p.item.glow))
+  await sheet(pdf, page, 'Difference', bright, () => '#ffffff')
+  await sheet(pdf, page, 'Multiply', placed.filter((p): p is Placed & { item: Stroke } => isMarker(p.item)), p => washOf(p.item, !!p.item.glow))
   for (let i = 0; i < ordered.length; i++) {
     const { item, tf } = ordered[i]
     if (asCurve(item)) {
