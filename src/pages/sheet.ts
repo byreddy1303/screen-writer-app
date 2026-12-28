@@ -133,7 +133,7 @@ const reader: Reader = {
 const notes = () => (opening ??= Promise.all([import('../notes/desk'), import('../notes/bar')]).then(([{ Desk }, { DeskBar }]) => {
   desk = new Desk(reader); for (const k of drawn.keys()) layTyping(k)
   bar = new DeskBar(desk, {
-    recall: () => void import('../notes/recall').then(m => m.recall(desk!, bar!)), wall: () => void import('../notes/wall').then(m => m.wall(desk!, bar!)), make: () => makePdf(),
+    ready: () => void readyMade(), recall: () => void import('../notes/recall').then(m => m.recall(desk!, bar!)), wall: () => void import('../notes/wall').then(m => m.wall(desk!, bar!)), make: () => makePdf(),
     alone: on => { alone = on; if (!paired()) void pair(true); else fitPair() }, isAlone: () => alone, close: () => void pair(false), pager: () => doc.nameOf(doc.order[now]),
     zoomed: () => `${Math.round(zoomOf(sized()) * (doc.page(sized()).own.w / 800) * 100)}%`,
     zoom(k) {
@@ -678,7 +678,8 @@ const env: Env = {
   menu: APP ? [{ id: 'cloth', label: 'Rename' }] : [{ id: 'home', label: 'Library' }, { id: 'notebook', label: 'New notebook' }],
   run: id => { if (APP) $('title').focus(); else location.href = id === 'home' ? 'home.html' : 'sheet.html?new=ruled' },
   // In the app it floats over the whole window, so it is the window around this tab that has it.
-  rough: APP ? () => tell('rough') : summon, roughNearby: APP, elsewhere: () => !!((APP ? parent : window) as { __rough?: { listening: boolean } }).__rough?.listening,
+  rough: APP ? () => tell('rough') : summon, roughNearby: APP, elsewhere: () => !!((APP ? parent : window) as { __rough?: { listening: boolean } }).__rough?.listening || !!document.activeElement?.closest('.rfloat, dialog'),
+  ready: () => void readyMade(),
   picture: async () => {
     const f = await pick('image/*')
     if (f) await putPicture(f)
@@ -707,6 +708,23 @@ const env: Env = {
   typed: { on: () => !!desk?.editing?.tool, words: () => desk?.typing.e?.getText().slice(0, 200) ?? '', at: () => { const r = desk?.typing.e?.view.dom.closest('.card')?.getBoundingClientRect(); return r ? { x: r.x, y: r.y, w: r.width, h: r.height } : null }, wear: p => void desk?.restyle(p), resume: () => desk?.typing.e?.commands.focus(undefined, { scrollIntoView: false }) },
   onClose: () => { if (document.fullscreenElement) void document.exitFullscreen(); else { w.setMode('browse'); w.toast('Press P to pick the pen up again.') } },
 }
+
+/** Choose a ready-made drawing. It goes where the pointer was, or under what there is, on paper that can be typed on. A page of a PDF has it on the white slide beside it. */
+async function readyMade() {
+  // Only a pointer on the page itself says where: it may be on the tray or on the button that was pressed.
+  const at = { ...nib }, top = document.elementFromPoint(at.x, at.y), bare = !!top?.closest('.sheet') || (w.mode === 'draw' && !!top?.matches('[data-screen-writer]') && !w.bar.zone.some(r => at.x > r.x && at.x < r.x + r.w && at.y > r.y && at.y < r.y + r.h))
+  const el = bare ? (document.elementsFromPoint(at.x, at.y).find(n => n.matches('.sheet')) as HTMLElement | undefined) : undefined, over = el?.dataset.own ?? el?.dataset.sheet ?? null, [d, { choose }] = await Promise.all([notes(), import('../ready/shelf')]), f = await choose({ pen: w.mode === 'draw' })
+  if (!f) return
+  const good = (k: string | null): k is string => !!k && (isNotes(k) || doc.typable(k)) && !strip(k), here = doc.order[now]
+  let k = good(over) ? over : !paired() && good(here) ? here : null
+  if (!k) { if (!paired() && !isNotes(here)) await pair(true); k = d.target() }
+  if (!isNotes(k)) { await show(doc.page(k)); layTyping(k) }
+  const p = k === over ? d.slides.get(k)?.at({ clientX: at.x, clientY: at.y }) : undefined
+  await d.putReady({ fig: f.id, name: f.name }, k, p && { x: Math.round(p.x), y: Math.round(p.y) })
+}
+/** Where the pointer was last. */
+let nib = { x: 0, y: 0 }
+addEventListener('pointermove', e => { nib = { x: e.clientX, y: e.clientY } }, { capture: true, passive: true })
 
 const clampY = (y: number) => Math.max(HEAD, Math.min(innerHeight - 1, y))
 async function putPicture(f: Blob, at?: { x: number; y: number }) {
@@ -953,6 +971,7 @@ async function main() {
     if (w.mode === 'browse' && c === 'n' && paired()) { e.preventDefault(); desk!.add('free', desk!.target(), null); return }
     if (w.mode === 'browse' && c === 'n' && doc.typable(doc.order[now])) { e.preventDefault(); return void typeHere() }
     if (w.mode === 'browse' && c === 's') return void notes().then(() => bar!.snip())
+    if (w.mode === 'browse' && c === 'k') { e.preventDefault(); return void readyMade() }
     if (c === 'x' && !desk?.has(t)) return pages.remove([doc.order[now]])
     const by = { ArrowRight: 1, PageDown: 1, ArrowLeft: -1, PageUp: -1, ...(slides() && { ArrowDown: 1, ArrowUp: -1, ' ': e.shiftKey ? -1 : 1 }) }[e.key]
     if (by && !(e.key === ' ' && t instanceof HTMLButtonElement)) { e.preventDefault(); void step(by) }

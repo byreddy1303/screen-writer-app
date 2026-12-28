@@ -55,6 +55,7 @@ export const ICON = {
   stamp: line('M9.5 4.5h5l-1 5.5h4.5v4H6v-4h4.5zM5 18.5h14'),
   rough: line('M5 4h14v12.5L15.5 20H5zM19 16.5h-3.5V20M8 9.5h3M9.5 8v3M13.5 9.5h3M8 14.3h3M13.500 13.400h3M13.500 15.200h1.500'),
   picture: line('M4 5.5h16v13H4zM4 16l5-5 4 4 2.5-2.5L20 17', '<circle cx="15.5" cy="9.3" r="1.4"/>'),
+  frames: line('M4 4.5h16v15H4zM4 9.5h16M9.3 4.5v15M14.7 9.5v10M9.3 14.5H20'),
   mirror: line('M12 3.5v17M9 8 4 17h5zM15 8l5 9h-5z'),
   laser: line('M4 20 13 11', '<circle cx="16" cy="8" r="2"/><path d="M16 2.5v1.7M21.5 8h-1.7M20 4l-1.2 1.2M20 12l-1.2-1.2M12 4l1.2 1.2"/>'),
   fade: line('M4 15c2-6 4-6 5-2s3 4 5-1', '<path d="M16.5 9.5 17 9M19 7l.4-.4M21 5.2l.1-.1"/>'),

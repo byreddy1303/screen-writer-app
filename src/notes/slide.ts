@@ -2,7 +2,7 @@ import { Editor, type JSONContent } from '@tiptap/core'
 import { clothOf } from '../app/cloths'
 import { h } from '../app/ui'
 import { ACROSS, APART, around, boxOf, branch, cardOf, EDGE, folded, HUES, lineOf, makeWay, markOf, meets, sizeIn, SLIDE, treeOf, wideOf, type Board, type Box, type Card, type Pin, type Size, type Tree } from './graph'
-import { titleOf } from './keep'
+import { drawingIn, titleOf } from './keep'
 import { boxed, CHALK, dress, seat, shows, typeOf, type Setting } from './onpage'
 
 /** What a note slide asks of whoever runs it. */
@@ -104,7 +104,7 @@ export class NoteSlide {
       s.left = `${c.x}px`; s.top = `${c.y}px`; s.width = c.fit ? '' : `${c.w}px`; s.maxWidth = c.fit ? `${page ? Math.max(60, Math.min(c.w, page.w - c.x - 12)) : c.w}px` : ''; s.fontFamily = c.font ?? ''
       // On a page, words are all in one colour until a mark or a branch gives them another.
       s.setProperty('--c', !page ? hueOf(t, c.id) : c.hue !== undefined ? HUES[c.hue % HUES.length] : mark && !mapped(t, c.id) ? mark.c : mapped(t, c.id) ? hueOf(t, c.id) : page.dark ? CHALK : HUES[0])
-      el.classList.toggle('fit', !!c.fit); el.classList.toggle('boxed', !!page && frame); const ink = c.ink && (!page || shows(page, c.ink)) ? c.ink : ''; el.classList.toggle('inked', !!ink); s.color = ink
+      el.classList.toggle('sole', !!drawingIn(c)); el.classList.toggle('fit', !!c.fit); el.classList.toggle('boxed', !!page && frame); const ink = c.ink && (!page || shows(page, c.ink)) ? c.ink : ''; el.classList.toggle('inked', !!ink); s.color = ink
       const cloth = ink ? clothOf(c.finish, ink).split(' ') : []; for (const k of [...el.classList]) if (/^(cloth$|c-)/.test(k) && !cloth.includes(k)) el.classList.remove(k); if (cloth[0]) el.classList.add(...cloth)
       // Nothing follows how it begins, so in recall all of it is covered.
       if (page) el.classList.toggle('brief', (c.doc?.content ?? []).filter(n => n.type !== 'paragraph' || n.content?.length).length < 2)

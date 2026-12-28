@@ -52,6 +52,8 @@ export interface Env {
   line?(x: number, y: number): number | null
   /** Choose a picture to put on the page. */
   picture?(): void
+  /** Choose a ready-made drawing, such as a K-map, to write on. */
+  ready?(): void
   /** Bring out the rough sheet, or put it away. */
   rough?(): void
   /** There is a button for it nearby already, so the tray, which is short of room here, goes without. */
@@ -1925,6 +1927,7 @@ export class Writer {
     if (turn) { this.env.step?.(turn); return true }
     if (k === 'x' && this.pager && this.env.skip) { this.env.skip(); return true }
     if (k === 'r' && this.env.rough) { this.env.rough(); return true }
+    if (k === 'k' && this.env.ready) { this.env.ready(); return true }
     if (k === 'm') { this.setPrefs({ small: !this.prefs.small }); this.bar.layout(); return true }
     if (k === 'w' && this.env.read) { void this.convertNow(); return true }
     if (k === 'escape') {

@@ -17,7 +17,7 @@ import { noteHtml } from './noteout'
 import { Seams, TALL } from './seams'
 import { boxFor, coverOf, dateOf, dayId, dayOf, entries, entry, everything, isSafe, plain, rasa, RASAS, removeAll, safeNotes, type Body, type Box } from './store'
 import { suggest } from './suggest'
-import { Typing } from './typing'
+import { openFor, Typing } from './typing'
 import { fetchPicture } from './web'
 import { ask, dress, give, h, $, iconButton, menu, open, pageFor, sure, tell, toast, type Choice } from './ui'
 import { keepTo } from '../core/woven'
@@ -40,7 +40,7 @@ function save(): Promise<void> {
   dirty = false
   const now = body(), words = plain(now.doc), links: string[] = []
   let solid = !!words || ink.length > 0
-  walk(now.doc!, n => { if (n.type === 'docLink') links.push(n.attrs!.id as string); if (/picture|hand|border|Math|table/.test(n.type ?? '')) solid = true })
+  walk(now.doc!, n => { if (n.type === 'docLink') links.push(n.attrs!.id as string); if (/picture|hand|border|Math|table|diagram|ready/.test(n.type ?? '')) solid = true })
   Object.assign(meta, { count: ink.length, peek: words.slice(0, 260) || undefined, links: links.length ? [...new Set(links)] : undefined })
   chain = chain.then(async () => {
     // A journal day that was opened and left blank shouldn't count as written.
@@ -81,7 +81,7 @@ const adopt = async (src: string) => { const b = safe && !src.startsWith('data:'
 const host: Host = {
   settled: () => settled,
   picture: pictureUrl, openDoc: (to, page) => open(pageFor(to, page)), editMath, takePen: () => pen(true),
-  borderMenu, adopt,
+  borderMenu, adopt, ready: {},
 }
 
 /* ---------- pen ---------- */
@@ -149,7 +149,18 @@ const env: Env = {
   exports: [{ id: 'pdf', label: 'PDF' }, { id: 'html', label: 'Web page' }], export: async k => { await out(k); return 'Saved in Downloads.' }, menu: [], run: () => {},
   night: () => document.documentElement.classList.contains('night'), ...hand(safe),
   onMode: m => { if (m === 'browse' && penning()) { pen(false); e.commands.focus() } }, onClose: () => pen(false),
-  rough: () => tell('rough'), roughNearby: true, elsewhere: () => !!(parent as { __rough?: { listening: boolean } }).__rough?.listening,
+  rough: () => tell('rough'), roughNearby: true, elsewhere: () => !!(parent as { __rough?: { listening: boolean } }).__rough?.listening || !!document.activeElement?.closest('.rfloat, dialog'),
+  ready: () => void ready(),
+}
+/** A ready-made drawing for the pen: under the paragraph it points to, or at the end. */
+let nib = { x: 0, y: 0 }
+addEventListener('pointermove', x => { nib = { x: x.clientX, y: x.clientY } }, { capture: true, passive: true })
+async function ready() {
+  const at = { ...nib }, { choose } = await import('../ready/shelf'), f = await choose({ pen: true })
+  if (!f) return
+  const top = [...e.view.dom.children].findLast(k => k.getBoundingClientRect().top <= at.y && !k.classList.contains('seam')), over = document.elementsFromPoint(at.x, at.y).includes($('page')), size = e.state.doc.content.size
+  const r = over && top ? e.state.doc.resolve(Math.min(size, e.view.posAtDOM(top, 0))) : null, pos = !r ? size : r.depth ? r.after(1) : r.pos + (r.nodeAfter?.nodeSize ?? 0), id2 = freshId()
+  e.view.dispatch(e.state.tr.insert(pos, e.schema.nodes.ready.create({ id: id2, fig: f.id, name: f.name }))); void openFor(id2)
 }
 
 /* ---------- the top bar ---------- */
@@ -196,7 +207,7 @@ async function versions() {
   let now = all[0], look: Editor | null = null
   const show = (p: typeof now) => {
     now = p; look?.destroy(); view.replaceChildren()
-    look = new Editor({ element: view, extensions: blocks({ ...host, borderMenu() {} }, () => ''), content: p.doc ?? undefined, editable: false })
+    look = new Editor({ element: view, extensions: blocks({ ...host, borderMenu() {}, ready: undefined }, () => ''), content: p.doc ?? undefined, editable: false })
     list.querySelectorAll('button').forEach((b, i) => b.classList.toggle('on', all[i] === p))
   }
   list.append(...all.map(p => h('button', { type: 'button', onclick: () => show(p) }, new Date(p.t).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }), h('small', {}, `${p.words} words`))))
@@ -341,7 +352,7 @@ async function main() {
   const asks = PROMPTS[Math.floor(dateOf(meta.day ?? dayOf()).getTime() / 864e5) % PROMPTS.length]
   e = new Editor({
     element: $('text'), content: start, autofocus: !had?.peek && !meta.day && meta.title ? 'end' : false,
-    extensions: [...blocks(host, n => (n.type.name === 'heading' ? 'Heading' : n.type.name === 'detailsSummary' ? 'What it’s about' : meta.day && !e?.state.doc.textContent ? asks : 'Write, or press / to insert')), Find, suggest('insert', '/', typing.findInsert), suggest('docs', '[[', typing.findDocs, { spaces: true, empty: 'No note or PDF by that name.' }),
+    extensions: [...blocks(host, n => (n.type.name === 'heading' ? 'Heading' : n.type.name === 'detailsSummary' ? 'What it’s about' : meta.day && !e?.state.doc.textContent ? asks : 'Write, or press / to insert')), Find, suggest('insert', '/', typing.findInsert, { spaces: true, quiet: true }), suggest('docs', '[[', typing.findDocs, { spaces: true, empty: 'No note or PDF by that name.' }),
       Seams.configure({ first: () => $('head').offsetHeight, laid(n, used) {
         $('page').style.setProperty('--rest', n > 1 ? `${Math.max(90, TALL - used + 60)}px` : '90px')
         if (n !== sheets) { sheets = n; count() }

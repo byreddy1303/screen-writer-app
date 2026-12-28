@@ -121,6 +121,7 @@ export class Toolbar {
         this.toolButton('note', ICON.note, undefined, 'note'),
         this.toolButton('stamp', ICON.stamp, undefined, 'stamp'),
         ...(w.env.picture ? [this.button('picture', 'Add a picture', undefined, ICON.picture, () => w.env.picture!())] : []),
+        ...(w.env.ready ? [this.button('ready', 'Ready-made drawings: K-maps, tables, trees', 'K', ICON.frames, () => w.env.ready!())] : []),
         this.toolButton('cover', ICON.cover)),
       group(this.toolButton('laser', ICON.laser), this.toolButton('fade', ICON.fade), this.toolButton('spot', ICON.spot)),
       group(

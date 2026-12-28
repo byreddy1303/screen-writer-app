@@ -5,6 +5,7 @@ import { hexOf } from './cloths'
 import { native } from './native'
 import type { Meta } from '../platform/library'
 import { editDiagram } from '../notes/drawing'
+import { freshId } from './blocks'
 import { askLink, editMath } from './asks'
 import { FACES, faceName, faceOf, usual } from '../core/faces'
 import { I } from './icons'
@@ -41,6 +42,11 @@ export function dyes(at: HTMLElement | { x: number; y: number }, o: { text: stri
     if (x !== null) m.box.style.left = `${x}px`
   }
   show(); return m
+}
+/** Open the panel of a drawing that was put in a moment ago, once it is there. */
+export async function openFor(id: string) {
+  const { viewIn, change } = await import('../ready/tools')
+  for (let i = 0; i < 60; i++) { const v = viewIn(document.querySelector(`.readymade[data-id="${id}"]`)); if (v?.made) { v.el.scrollIntoView({ block: 'nearest' }); change(v); return } await new Promise(r => setTimeout(r, 30)) }
 }
 const LANGUAGES = [['', 'Guess the language'], ['c', 'C'], ['cpp', 'C++'], ['java', 'Java'], ['python', 'Python'], ['javascript', 'JavaScript'], ['typescript', 'TypeScript'], ['sql', 'SQL'], ['bash', 'Shell'], ['xml', 'HTML'], ['css', 'CSS'], ['json', 'JSON'], ['go', 'Go'], ['rust', 'Rust'], ['plaintext', 'Plain']]
 
@@ -137,6 +143,13 @@ export class Typing {
     c.setLink({ href }).run()
   }
   addMath(block: boolean) { const e = this.e; if (e) editMath('', block, next => { if (next && !e.isDestroyed) { if (block) e.chain().focus().insertBlockMath({ latex: next }).run(); else e.chain().focus().insertInlineMath({ latex: next }).run() } }) }
+  /** A ready-made drawing where the cursor is, with its panel open for what the question gives. */
+  putReady(f: { id: string; name: string }, e = this.e) {
+    if (!e || e.isDestroyed) return
+    const id = freshId()
+    e.chain().focus().insertContent([{ type: 'ready', attrs: { id, fig: f.id, name: f.name } }]).run(); void openFor(id)
+  }
+  async addReady() { const e = this.e; if (!e) return; const { choose } = await import('../ready/shelf'), f = await choose(); if (f) this.putReady(f, e) }
   async addDiagram() { const e = this.e, d = e && (await editDiagram(null, document.documentElement.classList.contains('night'))); if (d && e && !e.isDestroyed) e.chain().focus().addDiagram(d).run() }
 
   /* ---------- things to insert ---------- */
@@ -153,6 +166,7 @@ export class Typing {
       { label: 'Numbered list', icon: 'number', words: 'ordered steps', run: put(c => c.toggleOrderedList()) },
       ...(this.o.hand ? [{ label: 'Space to write by hand', hint: 'For your pen. Grows as you fill it', icon: 'hand', words: 'handwriting draw sketch pen ink', run: put(c => c.addHand()) } as Pick] : []),
       { label: 'Picture', hint: 'You can write on top of it', icon: 'picture', words: 'image photo', run: ask(() => void this.pickPicture()) },
+      { label: 'Ready-made drawing', hint: 'K-maps, schedules, trees. Or type its name after /', icon: 'frames', words: 'kmap table figure template gate syllabus frame', run: ask(() => void this.addReady()) },
       { label: 'Diagram', hint: 'From code, such as ChatGPT’s', icon: 'graph', words: 'flowchart mermaid graph automaton tree mindmap chart draw', run: ask(() => void this.addDiagram()) },
       { label: 'Formula', hint: 'Maths on its own line', icon: 'sum', words: 'math equation latex', run: ask(() => this.addMath(true)) },
       { label: 'Formula in the sentence', icon: 'sum', words: 'math inline equation latex', run: ask(() => this.addMath(false)) },
@@ -167,7 +181,16 @@ export class Typing {
       { label: 'Today’s date', icon: 'date', words: 'time now', run: put(c => c.insertContent(new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }) + ' ')) },
     ]
   }
-  findInsert = (q: string) => { const s = q.toLowerCase(); return this.insert.filter(p => !s || `${p.label} ${p.words ?? ''}`.toLowerCase().split(/\s+/).some(x => x.startsWith(s)) || p.label.toLowerCase().includes(s)) }
+  findInsert = async (q: string): Promise<Pick[]> => {
+    const s = q.toLowerCase()
+    // After a space only a name that begins just so will do, or every sentence with a slash in it would open the list.
+    if (/^\s|\s$/.test(s)) return []
+    const long = /\s/.test(s), own = this.insert.filter(p => (long ? p.label.toLowerCase().startsWith(s) : !s || `${p.label} ${p.words ?? ''}`.toLowerCase().split(/\s+/).some(x => x.startsWith(s)) || p.label.toLowerCase().includes(s)))
+    if (s.length < 2) return own
+    // Every ready-made drawing answers to its name here as well.
+    const { begins, find } = await import('../ready/shelf')
+    return [...own, ...(long ? begins(s) : find(s, 9)).map((f): Pick => ({ label: f.name, hint: 'Ready-made drawing', icon: 'frames', run: (ed, r) => { ed.chain().focus().deleteRange(r).run(); this.putReady(f, ed) } }))]
+  }
 
   /** "[[flip 16" finds "Flipflop Conversion" and links to its slide 16. Within a PDF, "[[16" is its own slide 16. */
   findDocs = async (q: string): Promise<Pick[]> => {

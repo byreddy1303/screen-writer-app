@@ -10,11 +10,12 @@ import { mergePrefs } from '../core/types'
 import { dressIn } from '../core/woven'
 import { kv } from '../platform/kv'
 import { loadPrefs } from '../platform/library'
+import { V, type Vals } from '../ready/read'
 import type { Around } from './around'
 import { Board, uid, type Paper, type Style, type Tool } from './board'
 import { CalcView, type CalcPlace } from './calcview'
 import { drag, h, ICONS } from './dom'
-import { FRAMES } from './frames'
+import { FRAMES, GROUPS, type Frame } from './frames'
 import { alike, lookForQuestion, type Found } from './question'
 import look from './rough.css'
 import { allSets, clock, dropSet, inOrder, loadSet, loadSheet, nameOf, picture, pictureKey, saveSet, saveSheet, sheetKey, type SetRec, type SheetRec } from './store'
@@ -689,8 +690,18 @@ export class Pad {
           item('Clear this sheet', undefined, () => { this.shutPop(); this.board.clear() }))
         break
       case 'frames': {
-        kids.push(h('div', { class: 'frames' }, ...FRAMES.filter(f => f.id !== 'table').map(f => h('button', { type: 'button', 'aria-label': f.name, onclick: () => this.lay(f.id) }, small(f.make(p) as Item[], 74, 46, this.dark), h('span', {}, f.name)))),
-          h('hr'), h('div', { class: 'grid' }, count('columns', p.cols, 1, 20, cols => this.keep({ cols })), count('rows', p.rows, 1, 20, rows => this.keep({ rows })), h('button', { type: 'button', class: 'go', onclick: () => this.lay('table') }, 'Draw table')))
+        const one = this.sizing
+        if (one) {
+          // How many rows it has, and whatever else there is to choose, before it is drawn.
+          const v = (this.sizes[one.id] ??= {}), set = (k: string, x: string | number | boolean) => { v[k] = x }, now = new V(one.asks!, { v })
+          kids.push(h('h2', {}, one.name), h('div', { class: 'view' }, small(one.make(p, v) as Item[], 372, 190, this.dark)),
+            ...one.asks!.filter(a => !a.when || a.when(now)).map(a => a.t === 'num' ? h('div', { class: 'grid' }, count(a.label.toLowerCase(), now.n(a.k), a.min, Math.min(a.max, 40), n => set(a.k, n))) : a.t === 'pick' ? choice(a.label, a.of.map(o => [o[0], o[1]] as [string, string]), now.s(a.k), x => set(a.k, x)) : flip(a.label, now.b(a.k), x => set(a.k, x))),
+            h('div', { class: 'under' }, h('button', { type: 'button', class: 'go', onclick: () => this.lay(one) }, 'Draw it'), h('button', { type: 'button', class: 'go', onclick: () => { this.sizing = null; again() } }, 'All of them')))
+          break
+        }
+        const tile = (f: Frame) => h('div', { class: 'form' }, h('button', { type: 'button', 'aria-label': f.name, onclick: () => this.lay(f) }, small(f.make(p, this.sizes[f.id]) as Item[], 74, 46, this.dark), h('span', {}, f.name)), ...(f.asks?.length ? [h('button', { type: 'button', class: 'size', title: 'How many rows and so on', 'aria-label': `Size: ${f.name}`, html: ICONS.sizes, onclick: () => { this.sizing = f; again() } })] : []))
+        kids.push(h('div', { class: 'forms' }, h('div', { class: 'frames' }, ...FRAMES.filter(f => f.id !== 'table').map(tile)), ...GROUPS.flatMap(g => [h('h3', {}, g.name), h('div', { class: 'frames' }, ...g.of.map(tile))])),
+          h('hr'), h('div', { class: 'grid' }, count('columns', p.cols, 1, 20, cols => this.keep({ cols })), count('rows', p.rows, 1, 20, rows => this.keep({ rows })), h('button', { type: 'button', class: 'go', onclick: () => this.lay(FRAMES.find(f => f.id === 'table')!) }, 'Draw table')))
         break
       }
       case 'more': {
@@ -723,7 +734,10 @@ export class Pad {
     if (kids.length) pop.replaceChildren(...kids)
     this.placePop()
   }
-  private lay(id: string) { this.shutPop(); this.board.lay(FRAMES.find(f => f.id === id)!.make(this.prefs)); if (this.prefs.tool === 'eraser' || this.prefs.tool === 'hand') this.setTool('pen') }
+  /** The form whose size is being chosen, and the sizes chosen so far. */
+  private sizing: Frame | null = null
+  private sizes: Record<string, Vals> = {}
+  private lay(f: Frame) { this.shutPop(); this.sizing = null; this.hint.hidden = true; this.board.lay(f.make(this.prefs, this.sizes[f.id])); if (this.prefs.tool === 'eraser' || this.prefs.tool === 'hand') this.setTool('pen') }
 
   private async fillSheets(pop: HTMLElement) {
     const list = inOrder(this.set.sheets), far = list.filter(r => !this.sheets.has(r.id)), inks = far.length ? await kv.getMany<{ items: Item[] }>(far.map(r => sheetKey(r.id))) : {}

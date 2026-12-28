@@ -2,10 +2,13 @@
 import { LINE, textFont, textWidth } from '../core/geometry'
 import { drawn, type Way, type XY } from '../core/shapes'
 import type { ShapeKind, Stroke, TextItem } from '../core/types'
+import { BLANK } from '../ready/blank'
+import { V, type Ask as Asked, type Vals } from '../ready/read'
+import { Draw, plainly, type Scene, type Tone } from '../ready/scene'
 
 export type Bare = Omit<Stroke, 'id' | 'z' | 'layer'> | Omit<TextItem, 'id' | 'z' | 'layer'>
 export interface Ask { cols: number; rows: number }
-export interface Frame { id: string; name: string; make(ask: Ask): Bare[] }
+export interface Frame { id: string; name: string; make(ask: Ask, sizes?: Vals): Bare[]; /** What can be chosen about it, such as how many rows. */ asks?: Asked[] }
 
 const INK = '#5a6687', WORDS = '#2b3658', FAINT = '#8f9bb8'
 
@@ -57,6 +60,51 @@ function timing(): Bare[] {
     ...[1, 2].map(i => line([x, 33 + i * 52], [far, 33 + i * 52], 1, FAINT)),
   ]
 }
+
+/* ---------- the empty forms that notes have, as ink ---------- */
+
+/** Every line of a drawing as a stroke and its words as text, so that all of it can be rubbed out, moved and written over like anything else here. */
+export function inked(s: Scene): Bare[] {
+  const out: Bare[] = [], tone = (c: Tone) => (c === 'ink' ? WORDS : c === 'key' ? '#b0135a' : c === 'faint' || c === 'hair' ? FAINT : INK)
+  const say = (text: string, x: number, y: number, size: number, c: Tone, at: 'start' | 'middle' | 'end' = 'middle') => { const t = plainly(text), w = textWidth(t, textFont({ size, font: 'sans' })); out.push(word(t, at === 'middle' ? x : at === 'start' ? x + w / 2 : x - w / 2, y, size, tone(c))) }
+  for (const p of s.parts) {
+    if (p.ans) continue
+    if (p.t === 'path') {
+      const a = p.p[0], b = p.p[p.p.length - 1]
+      if (p.p.length === 2) out.push(form(p.head === 'both' ? 'darrow' : p.head ? 'arrow' : 'line', a, b, p.dash ? 0.8 : p.w, p.dash ? FAINT : tone(p.c)))
+      else out.push({ type: 'stroke', pen: 'ball', color: tone(p.c), size: p.w, alpha: 1, sim: false, smooth: 0, kind: 'poly', cut: true, pts: (p.shut ? [...p.p, a] : p.p).flatMap(([x, y]) => [x, y, 0.5]) })
+    } else if (p.t === 'rect') { if (p.lw) out.push(form('rect', [p.x, p.y], [p.x + p.w, p.y + p.h], p.lw, tone(p.c))) }
+    else if (p.t === 'oval') out.push(p.lw ? form('ellipse', [p.x - p.rx, p.y - p.ry], [p.x + p.rx, p.y + p.ry], p.lw, tone(p.c)) : form('line', [p.x, p.y], [p.x + 0.1, p.y], p.rx * 2, tone(p.fill ?? p.c)))
+    else if (p.t === 'word') say(p.s, p.x, p.y, p.size, p.c, p.at)
+    else if (p.t === 'grid') {
+      const W = p.cols.reduce((a, b) => a + b, 0), H = p.rows.reduce((a, b) => a + b, 0), even = (l: number[]) => l.every(x => Math.abs(x - l[0]) < 0.5)
+      if (even(p.cols) && even(p.rows)) { out.push(form('table', [p.x, p.y], [p.x + W, p.y + H], 1.5, INK, { cells: [p.cols.length, p.rows.length] })); continue }
+      out.push(form('rect', [p.x, p.y], [p.x + W, p.y + H], 1.5))
+      let x = p.x, y = p.y
+      for (const w of p.cols.slice(0, -1)) { x += w; out.push(line([x, p.y], [x, p.y + H], 1.2)) }
+      for (const h of p.rows.slice(0, -1)) { y += h; out.push(line([p.x, y], [p.x + W, y], 1.2)) }
+    } else {
+      if (p.given) say(p.given, p.at === 'start' ? p.x + 8 : p.at === 'end' ? p.x + p.w - 8 : p.x + p.w / 2, p.y + p.h / 2, p.size, p.c ?? 'ink', p.at ?? 'middle')
+      if (p.line) out.push(line([p.x, p.y + p.h - 1], [p.x + p.w, p.y + p.h - 1], 0.8, FAINT))
+    }
+  }
+  return out
+}
+/** The names are the same as in notes, and so are the sizes. Whatever has to be typed is left out, since this sheet never takes the keyboard. */
+const from = (id: string, name?: string): Frame => {
+  const f = BLANK.find(x => x.id === id)!, asks = (f.asks ?? []).filter(a => a.t !== 'text' && a.t !== 'long')
+  return { id, name: name ?? f.name, asks, make: (_, v) => { const d = new Draw(); f.draw(new V(f.asks ?? [], { v }), d); return inked(d.done()) } }
+}
+const venn = (): Bare[] => [form('rect', [0, 0], [270, 206]), form('ellipse', [36, 16], [156, 136]), form('ellipse', [114, 16], [234, 136]), form('ellipse', [75, 74], [195, 194]), word('A', 34, 30), word('B', 236, 30), word('C', 206, 184)]
+const row = (n: number, round = false): Bare[] => upTo(n).flatMap(i => [table(i * 92, 0, 1, 1, 42, 32), form('rect', [i * 92 + 42, 0], [i * 92 + 60, 32]), ...(i < n - 1 ? [form('arrow', [i * 92 + 51, 16], [i * 92 + 92, 16], 1.3)] : round ? [line([i * 92 + 51, 16], [i * 92 + 51, 52], 1.3), line([i * 92 + 51, 52], [21, 52], 1.3), form('arrow', [21, 52], [21, 32], 1.3)] : [line([i * 92 + 44, 30], [i * 92 + 58, 2], 1.3)])])
+
+/** Under these headings. */
+export const GROUPS: { name: string; of: Frame[] }[] = [
+  { name: 'Tables', of: [from('costs'), from('dptable', 'DP table'), from('triangle'), from('parsing', 'Parsing steps'), from('regsteps', 'Register steps'), from('disttab', 'Distances'), from('quads'), from('moves', 'Automaton’s moves'), from('closures', 'Closures'), from('ways', 'Cache sets, ways'), from('hits', 'Cache, by address')] },
+  { name: 'Processes and memory', of: [from('procs'), from('pageframes'), from('claims', 'Banker’s tables'), from('beside', 'Schedule, T1 T2 T3'), from('pipe'), from('fields', 'Tag, set, offset'), from('boxes', 'Variables'), from('slots', 'Hash table'), from('track', 'Disk head')] },
+  { name: 'Trees, graphs and machines', of: [from('ktree', 'Tree, 3 children'), from('bnode', 'B+ tree'), from('nodes', 'Graph’s nodes'), from('states', 'States'), { id: 'list', name: 'Linked list', make: () => row(4) }, { id: 'ring', name: 'Circular list', make: () => row(4, true) }, from('branches', 'Chances')] },
+  { name: 'Networks and numbers', of: [from('octets', 'IP in bits'), from('wide32', 'Header, 32 bits'), from('talk', 'Messages'), from('bitrow'), from('numline'), from('dial', 'Clock'), { id: 'venn', name: 'Venn, 3 sets', make: venn }] },
+]
 
 export const FRAMES: Frame[] = [
   { id: 'k2', name: 'K-map, 2 variables', make: () => kmap(2) },

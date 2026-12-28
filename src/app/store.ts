@@ -1,6 +1,7 @@
 import type { JSONContent } from '@tiptap/core'
 import { coverFor, type Cover } from '../core/cloth'
 import type { Item } from '../core/types'
+import { wordsOf } from '../notes/keep'
 import { files, kv } from '../platform/kv'
 import { getMeta, list, metaKey, putMeta, remove, wordsKey, type Meta } from '../platform/library'
 import type { Vault } from './vault'
@@ -97,6 +98,6 @@ export const everything = async () => (await list()).filter(m => !m.day)
 /** Each month of the journal has a cloth of its own. */
 export const coverOf = (m: Meta): Cover => m.cover ?? coverFor(m.day?.slice(0, 7) ?? m.within ?? m.id)
 
-const text = (n: JSONContent): string => n.type === 'text' ? n.text ?? '' : n.type === 'docLink' ? n.attrs?.label ?? '' : n.type === 'inlineMath' || n.type === 'blockMath' ? n.attrs?.latex ?? ''
+const text = (n: JSONContent): string => n.type === 'text' ? n.text ?? '' : n.type === 'docLink' ? n.attrs?.label ?? '' : n.type === 'inlineMath' || n.type === 'blockMath' ? n.attrs?.latex ?? '' : n.type === 'ready' ? wordsOf(n)
   : (n.content ?? []).map(text).join(n.type === 'doc' || /List|table|details|blockquote/i.test(n.type ?? '') ? '\n' : n.type === 'tableRow' ? ' ' : '')
 export const plain = (d: JSONContent | null) => (d ? text(d).replace(/\n{2,}/g, '\n').trim() : '')
