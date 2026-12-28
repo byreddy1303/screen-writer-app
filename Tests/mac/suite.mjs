@@ -77,12 +77,12 @@ await reach(`${grab(0, 0)}; wait 200; move ${knob[0]} ${knob[1] + 49}; wait 200;
 
 // 7a. Apps that aren't browsers. What they show is compared before and after.
 { writeFileSync('/tmp/long.pdf', Buffer.from((await cdp('Page.printToPDF', { paperWidth: 8, paperHeight: 11, pageRanges: '1-20' })).data, 'base64')); writeFileSync('/tmp/long.txt', Array.from({ length: 900 }, (_, i) => `${i + 1}. A line of notes about as long as one usually is, give or take a word or two.`).join('\n'))
-  for (const [name, file] of [['Preview', '/tmp/long.pdf'], ['TextEdit', '/tmp/long.txt']]) {
+  for (const [name, file] of [['Preview', '/tmp/long.pdf'], ['TextEdit', '/tmp/long.txt'], ['Safari', '/tmp/page.html'], ['Finder', '/usr/bin']]) {
     sh('open', '-a', name, file); await wait(4500); try { sh('osascript', '-e', `tell application "System Events" to tell process "${name}"`, '-e', 'set position of window 1 to {30, 60}', '-e', 'set size of window 1 to {720, 600}', '-e', 'end tell') } catch (e) { console.log('  could not place it', e.message.split('\n')[1]) }
     await wait(1200); const l = hand('all').split('\n').map(x => x.split('\t')).find(x => x[5] === name && +x[0] === 0 && +x[4] > 200); if (!l) { check(false, `${name}: no window`); continue }
     const region = `${+l[1] + Math.round(l[3] / 2) - 110},${+l[2] + Math.round(l[4] * .55) - 110},220,220`, look = () => { sh('screencapture', '-x', '-R', region, '/tmp/look.png'); return readFileSync('/tmp/look.png').toString('base64') }
     await reach('move 940 640'); await wait(300); const a = look(); await wait(400); const still = look() === a; await reach(`${grab(0, 0)}; down; glide ${knob[0]} ${knob[1] + 64} 80; hold 900; up`); await wait(150); await reach('move 940 640'); await wait(150); const b = look(); await wait(500); const c = look()
-    check(still && a !== b, `${name}: a pull moves it`, still ? '' : 'it was moving before'); check(b === c, '  and letting go stops it'); shot(name); try { sh('pkill', '-x', name) } catch {}; await wait(700) }
+    check(still && a !== b, `${name}: a pull moves it`, still ? '' : 'it was moving before'); check(b === c, '  and letting go stops it'); shot(name); try { name === 'Finder' ? sh('osascript', '-e', 'tell application "Finder" to close every window') : sh('pkill', '-x', name) } catch {}; await wait(700) }
   sh('osascript', '-e', 'tell application "Google Chrome" to activate'); await wait(1200) }
 
 // 7b. Many hurried presses, one after another. It must still be there, and still.
