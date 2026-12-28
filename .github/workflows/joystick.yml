@@ -1,5 +1,8 @@
 name: Joystick
-on: { push: { branches: [joystick] } }
+on:
+  push:
+    branches: [joystick]
+    paths: ['Sources/**', 'Resources/**', 'Tools/**', 'scripts/**', 'Tests/engine/**', 'Tests/pulls.json', 'Tests/mac/run.sh', 'Tests/mac/suite.mjs', 'Tests/mac/dmg.sh', 'Tests/mac/*.swift']
 permissions: { contents: read }
 jobs:
   # A quick look for mistakes, on whichever Mac is free first.

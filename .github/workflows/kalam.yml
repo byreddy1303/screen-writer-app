@@ -1,0 +1,21 @@
+name: With Kalam
+on:
+  push:
+    branches: [joystick]
+    paths: ['Sources/**', 'Tests/mac/kalam.mts', 'Tests/mac/allow.sh', '.github/workflows/kalam.yml']
+permissions: { contents: read }
+jobs:
+  # The real Kalam, as it is on the main branch, moved by the joystick.
+  kalam:
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with: { ref: main, path: kalam }
+      - run: cd kalam && npm ci --no-audit --no-fund 2>&1 | tail -3 && npm run build 2>&1 | tail -3
+      - run: bash scripts/build.sh && bash Tests/mac/allow.sh
+      - run: cp Tests/mac/kalam.mts kalam/test/e2e/joystick.mts && cd kalam && HAND=$PWD/../build/hand npx tsx test/e2e/joystick.mts
+        timeout-minutes: 6
+      - if: always()
+        run: tail -20 /tmp/joy.log; bash scripts/send.sh /tmp/out/*.jpg
