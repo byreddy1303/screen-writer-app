@@ -1,6 +1,7 @@
 // Uses the joystick as a person would, on a long page in Chrome, and checks what the page saw.
 import { execFileSync, spawn } from 'node:child_process'
 import { readFileSync, writeFileSync } from 'node:fs'
+import { createServer } from 'node:http'
 const sh = (c, ...a) => execFileSync(c, a, { encoding: 'utf8' }), wait = ms => new Promise(r => setTimeout(r, ms))
 const hand = s => sh('build/hand', s).trim(), reach = s => new Promise(r => spawn('build/hand', [s], { stdio: 'inherit' }).on('exit', r)), log = () => readFileSync('/tmp/joy.log', 'utf8').trim().split('\n'), shot = n => { try { sh('screencapture', '-x', '-t', 'jpg', `/tmp/out/${n}.jpg`) } catch {} }
 let bad = 0; const check = (ok, what, more = '') => { console.log(ok ? 'ok   ' : 'FAIL ', what, more); if (!ok) { bad++; console.log('        ' + log().slice(-3).join('\n        ')) } return ok }
@@ -34,7 +35,7 @@ check(await page('document.hasFocus()'), 'the page kept the keyboard all along')
 for (const [x, y, name] of [[0, -60, 'up'], [60, 0, 'right'], [-60, 0, 'left'], [45, 45, 'slanting']]) { await home(9000, 900); const [, a, b] = await at(); await reach(`${grab(0, 0)}; down; glide ${knob[0] + x} ${knob[1] + y} 80; hold 700; up`); await wait(150); const [, c, d] = await at(), dx = c - a, dy = d - b; check(Math.sign(dx) === Math.sign(x) && Math.sign(dy) === Math.sign(y), `pulling ${name}`, `went ${dx},${dy}`) }
 
 // 3. A flick, and two taps.
-await home(); await reach(`${grab(0, 0)}; down; glide ${knob[0]} ${knob[1] + 40} 80; up`); await wait(600); check(Math.abs((await at())[2] - 9000 - 236) <= 6, 'a flick is one step', `went ${(await at())[2] - 9000}`); console.log('  ' + log().slice(-2).join('\n  '))
+await home(); await reach(`${grab(0, 0)}; down; glide ${knob[0]} ${knob[1] + 40} 80; up`); await wait(600); { const step = Math.round(.4 * (await page('outerHeight') - 100)), went = (await at())[2] - 9000; check(Math.abs(went - step) <= 4, `a flick is one step of ${step}`, `went ${went}`) }
 await reach(`${grab(0, 0)}; down; glide ${knob[0]} ${knob[1] + 48} 80; hold 900; up`); await home(); await reach(`${grab(0, 0)}; down; wait 60; up; wait 90; down; wait 60; up`); await wait(700); { const p = await at(); shot('going'); await wait(1200); const q = await at(), v = (q[2] - p[2]) / ((q[0] - p[0]) / 1000); check(Math.abs(v / pace(48) - 1) < 0.1, 'two taps go on at the pace last held', `${v.toFixed(1)} of ${pace(48).toFixed(1)}`) }
 { const b = await saw(); await reach('move 300 400; down; glide 330 410 120; up'); await wait(150); const s = (await at())[2]; await wait(500); check((await at())[2] === s, 'and stop where the pen touches the page'); check((await saw()).down === b.down + 1, 'which is an ordinary touch for the page') }
 
@@ -77,7 +78,7 @@ await reach(`${grab(0, 0)}; wait 200; move ${knob[0]} ${knob[1] + 49}; wait 200;
 
 // 7a. Apps that aren't browsers. What they show is compared before and after.
 { writeFileSync('/tmp/long.pdf', Buffer.from((await cdp('Page.printToPDF', { paperWidth: 8, paperHeight: 11, pageRanges: '1-20' })).data, 'base64')); writeFileSync('/tmp/long.txt', Array.from({ length: 900 }, (_, i) => `${i + 1}. A line of notes about as long as one usually is, give or take a word or two.`).join('\n'))
-  for (const [name, file] of [['Preview', '/tmp/long.pdf'], ['TextEdit', '/tmp/long.txt'], ['Safari', '/tmp/page.html'], ['Finder', '/usr/bin']]) {
+  for (const [name, file] of [['Preview', '/tmp/long.pdf'], ['TextEdit', '/tmp/long.txt'], ['Finder', '/usr/bin']]) {
     sh('open', '-a', name, file); await wait(4500); try { sh('osascript', '-e', `tell application "System Events" to tell process "${name}"`, '-e', 'set position of window 1 to {30, 60}', '-e', 'set size of window 1 to {720, 600}', '-e', 'end tell') } catch (e) { console.log('  could not place it', e.message.split('\n')[1]) }
     await wait(1200); const l = hand('all').split('\n').map(x => x.split('\t')).find(x => x[5] === name && +x[0] === 0 && +x[4] > 200); if (!l) { check(false, `${name}: no window`); continue }
     const region = `${+l[1] + Math.round(l[3] / 2) - 110},${+l[2] + Math.round(l[4] * .55) - 110},220,220`, look = () => { sh('screencapture', '-x', '-R', region, '/tmp/look.png'); return readFileSync('/tmp/look.png').toString('base64') }
@@ -85,9 +86,21 @@ await reach(`${grab(0, 0)}; wait 200; move ${knob[0]} ${knob[1] + 49}; wait 200;
     check(still && a !== b, `${name}: a pull moves it`, still ? '' : 'it was moving before'); check(b === c, '  and letting go stops it'); shot(name); try { name === 'Finder' ? sh('osascript', '-e', 'tell application "Finder" to close every window') : sh('pkill', '-x', name) } catch {}; await wait(700) }
   sh('osascript', '-e', 'tell application "Google Chrome" to activate'); await wait(1200) }
 
+// 7a'. Safari tells by itself how far it is scrolled.
+{ let y = -1; const s = createServer((q, r) => { const m = /^\/at\?(-?\d+)/.exec(q.url); if (m) { y = +m[1]; return void r.end() } r.setHeader('content-type', 'text/html'); r.end(readFileSync('/tmp/page.html', 'utf8') + '<script>const say=()=>fetch("/at?"+Math.round(scrollY));addEventListener("scroll",say);setInterval(say,150);say()</script>') }); await new Promise(r => s.listen(8124, '127.0.0.1', r))
+  sh('open', '-a', 'Safari', 'http://127.0.0.1:8124/'); for (let i = 0; i < 60 && y < 0; i++) await wait(500); await wait(1500)
+  if (y < 0) console.log('  Safari did not open the page'); else { const a = y; await reach(`${grab(0, 0)}; down; glide ${knob[0]} ${knob[1] + 64} 80; hold 900; up`); await wait(400); const b = y; await wait(500); check(b - a > 60, 'Safari: a pull moves it', `went ${b - a}`); check(y === b, '  and letting go stops it'); shot('Safari') }
+  try { sh('pkill', '-x', 'Safari') } catch {}; s.close(); sh('osascript', '-e', 'tell application "Google Chrome" to activate'); await wait(1200) }
+
+// 7a''. Carried about a good deal. It must end up exactly where the pen let it go, each time.
+{ let r = 11, lost = []; const any = (a, b) => { r = (r * 16807) % 2147483647; return Math.round(a + (r / 2147483647) * (b - a)) }
+  for (let i = 0; i < 25; i++) { const x = any(60, W - 60), y = any(60, H - 60); if (!await carry(x, y)) lost.push(`${x},${y} but at ${knob}`) }
+  check(!lost.length, 'carried to 25 places, it is at each of them', lost.join(' | ')); check(await carry(W - 100, 420), 'and back beside the page') }
+
 // 7b. Many hurried presses, one after another. It must still be there, and still.
 { let r = 7; const any = (a, b) => { r = (r * 16807) % 2147483647; return a + (r / 2147483647) * (b - a) }; await home()
   for (let i = 0; i < 60; i++) { const a = any(0, 6.283), l = any(3, 150); await reach(`move ${knob[0] + any(-20, 20)} ${knob[1] + any(-20, 20)}; down; glide ${knob[0] + Math.cos(a) * l} ${Math.max(30, knob[1] + Math.sin(a) * l)} ${any(10, 240)}; hold ${any(0, 200)}; up; wait ${any(0, 160)}`) }
+  { const l = log(), n = w => l.filter(x => x.includes(` ${w} `)).length; check(n('press') === n('lift'), 'every press so far ended when the pen was lifted', `${n('press')} pressed, ${n('lift')} lifted`); const how = {}; for (const x of l) { const m = / px, (\w+) (\d+) ms late/.exec(x); if (m) { how[m[1]] ??= [0, 0]; how[m[1]][0]++; how[m[1]][1] = Math.max(how[m[1]][1], +m[2]) } } console.log('  how it knew, how often, and the latest in ms:', JSON.stringify(how)) }
   await reach('move 300 400; down; wait 60; up'); await wait(900); const p = await at(); await wait(600); const q = await at(); check(p[1] === q[1] && p[2] === q[2], 'after 60 hurried presses the page stands still'); const w = hand('windows'); check(new RegExp(` ${Math.round(knob[0] - 72)} ${Math.round(knob[1] - 72)} 144 144$`, 'm').test(w), 'and the knob is where it was', w.replace(/\n/g, ' | ')) }
 
 // 8. What it costs, and closing and opening again.

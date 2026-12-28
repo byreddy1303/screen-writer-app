@@ -75,7 +75,7 @@ final class KnobView: NSView {
   var needsLeave = false { didSet { needsDisplay = true } }
   private(set) var near = false { didSet { if near != oldValue { needsDisplay = true } } }
   private var over: Part? { didSet { if over != oldValue { needsDisplay = true; hint() } } }
-  private var down: Part?, grip = NSPoint.zero, from = NSPoint.zero, soon: DispatchWorkItem?
+  private var down: Part?, grip = NSPoint.zero, from = NSPoint.zero, soon: DispatchWorkItem?, carrier: Timer?, carried = false
 
   static let stickR: CGFloat = 29, bandIn: CGFloat = 30.5, bandOut: CGFloat = 44, buttonR: CGFloat = 11.5
   static func side(_ k: CGFloat) -> CGFloat { ((bandOut * k + 2 * buttonR + 5) * 2).rounded(.up) }
@@ -138,20 +138,33 @@ final class KnobView: NSView {
     let p = convert(e.locationInWindow, from: nil); down = part(at: p); over = down; hint()
     if e.modifierFlags.contains(.control) { return showMenu(e) }
     if down == .stick { owner?.pressed(e) }
-    if let w = window { from = NSEvent.mouseLocation; grip = NSPoint(x: w.frame.midX - from.x, y: w.frame.midY - from.y) }
+    if let w = window, down != nil, down != .stick { from = NSEvent.mouseLocation; grip = NSPoint(x: w.frame.midX - from.x, y: w.frame.midY - from.y); carry() }
   }
-  override func mouseDragged(with e: NSEvent) {
-    let m = NSEvent.mouseLocation
-    // Dragged by one of its buttons it comes along just the same.
-    if let d = down, d != .stick, d != .band, hypot(m.x - from.x, m.y - from.y) > 7 { down = .band; over = .band }
-    if down == .band { owner?.moved(to: NSPoint(x: m.x + grip.x, y: m.y + grip.y), done: false) }
+  /// The knob goes where the pen goes for as long as it is down. A window that moves under the pen can miss what the pen does, so it is looked at instead.
+  private func carry() {
+    carrier?.invalidate(); carried = false; Touch.begin()
+    let t = Timer(timeInterval: 1.0 / 120, repeats: true) { [weak self] t in
+      guard let self else { return t.invalidate() }
+      if Touch.lifted() != nil { self.setDown(); return }
+      let m = NSEvent.mouseLocation, far = hypot(m.x - self.from.x, m.y - self.from.y)
+      // Dragged by one of its buttons it comes along just the same.
+      if !self.carried, far > (self.down == .band ? 1 : 7) { self.carried = true; self.down = .band; self.over = .band }
+      if self.carried { self.owner?.moved(to: NSPoint(x: m.x + self.grip.x, y: m.y + self.grip.y), done: false) }
+    }
+    carrier = t; RunLoop.main.add(t, forMode: .common)
+  }
+  private func setDown() {
+    carrier?.invalidate(); carrier = nil
+    guard carried, let w = window else { return }
+    carried = false; down = nil; owner?.moved(to: NSPoint(x: w.frame.midX, y: w.frame.midY), done: true)
   }
   override func mouseUp(with e: NSEvent) {
-    let was = down; down = nil
+    if carried { let m = NSEvent.mouseLocation; owner?.moved(to: NSPoint(x: m.x + grip.x, y: m.y + grip.y), done: false) }
+    let was = carried ? nil : down
+    setDown(); down = nil
     if was == .stick { owner?.released() }
-    if was == .band { let m = NSEvent.mouseLocation; owner?.moved(to: NSPoint(x: m.x + grip.x, y: m.y + grip.y), done: true) }
     let now = part(at: convert(e.locationInWindow, from: nil)); if now == nil { near = false; over = nil }
-    guard was == now else { return }
+    guard let was, was == now else { return }
     if was == .close { owner?.close() }; if was == .slides { owner?.swapSlides() }; if was == .menu { showMenu(e) }; if was == .leave { owner?.askForLeave() }
   }
   override func rightMouseDown(with e: NSEvent) { showMenu(e) }

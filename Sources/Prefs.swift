@@ -76,6 +76,25 @@ enum Spot {
   }
 }
 
+/// Whether the pen touches, asked of macOS in three ways. A pull that missed the pen's lifting would go on without it, so what is
+/// told to a window that moves or hides under the pen isn't enough.
+enum Touch {
+  private static var seen = false, hover = 0, moved: UInt32 = 0, dragged: UInt32 = 0
+  private static func ago(_ t: CGEventType) -> Double { CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: t) * 1000 }
+  private static func count(_ t: CGEventType) -> UInt32 { CGEventSource.counterForEventType(.combinedSessionState, eventType: t) }
+  static func begin() { seen = NSEvent.pressedMouseButtons & 1 != 0; hover = 0; moved = count(.mouseMoved); dragged = count(.leftMouseDragged) }
+  /// How many milliseconds ago it was lifted, and how that is known, or nil while it still touches.
+  static func lifted() -> (ago: Double, how: String)? {
+    // It last came up after it last went down.
+    let up = ago(.leftMouseUp); if up < ago(.leftMouseDown) { return (up, "up") }
+    if seen, NSEvent.pressedMouseButtons & 1 == 0 { return (0, "button") }
+    // It moves as a pen does that isn't touching.
+    let m = count(.mouseMoved), d = count(.leftMouseDragged); if d != dragged { hover = 0 } else if m != moved { hover += 1 }
+    moved = m; dragged = d
+    return hover >= 3 ? (0, "hover") : nil
+  }
+}
+
 /// A line for every event, when the app is started with --log and a file. For testing.
 enum Log {
   private static let file: FileHandle? = {
