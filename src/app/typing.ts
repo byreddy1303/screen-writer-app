@@ -64,6 +64,8 @@ interface Around {
   pages?(): { page: string; label: string }[]
   /** Nothing is being typed just now, such as while the pen is out. */
   busy?(): boolean
+  /** Take back the last thing done, or do it again, where there is more than typing to undo. */
+  undo?(forth: boolean): void
 }
 
 /**
@@ -261,7 +263,7 @@ export class Typing {
         this.tool('dye', 'Colours and textures', e => !!e.getAttributes('textStyle').color || !!e.getAttributes('textStyle').finish, this.tint), this.tool('mark', 'Highlight', e => e.isActive('highlight'), this.mark)),
       g(this.tool('bullet', 'Bullets', e => e.isActive('bulletList'), () => this.do(c => c.toggleBulletList())), this.tool('number', 'Numbered list', e => e.isActive('orderedList'), () => this.do(c => c.toggleOrderedList())), this.tool('check', 'Checklist', e => e.isActive('taskList'), () => this.do(c => c.toggleTaskList())), this.tool('left', 'To which side, and how far in', e => e.isActive({ textAlign: 'center' }) || e.isActive({ textAlign: 'right' }), this.place)),
       g(this.tool('link', 'Link', e => e.isActive('link'), () => void this.editLink(), '⌘K'), this.tool('picture', 'Picture', () => false, () => void this.pickPicture()), this.tool('sum', 'Formula', () => false, () => this.addMath(true)), this.tool('table', 'Table', e => e.isActive('table'), () => this.do(c => c.insertTable({ rows: 3, cols: 3, withHeaderRow: true }))), this.tool('hide', 'Cover these words, to test yourself', e => e.isActive('hide'), () => { if (this.e?.state.selection.empty) toast('Select the words to cover first.'); else this.do(c => c.toggleHide()) }, '⇧⌘H'), this.tool('plus', 'Insert anything', () => false, this.insertMenu, '/')),
-      g(this.tool('undo', 'Undo', () => false, () => this.do(c => c.undo()), '⌘Z'), this.tool('redo', 'Redo', () => false, () => this.do(c => c.redo()), '⇧⌘Z')),
+      g(this.tool('undo', 'Undo', () => false, () => (this.o.undo ? this.o.undo(false) : this.do(c => c.undo())), '⌘Z'), this.tool('redo', 'Redo', () => false, () => (this.o.undo ? this.o.undo(true) : this.do(c => c.redo())), '⇧⌘Z')),
     ]
   }
   /** A row that is gone for good, so nothing need be kept up in it. */

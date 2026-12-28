@@ -39,6 +39,10 @@ export interface Anchor {
   h?: number
   /** Written entirely inside a box that hides what overflows, so it is hidden with the rest. */
   within?: true
+  /** In a typed note: the letter in its paragraph, counted as the editor counts them. */
+  at?: number
+  /** Beside the words rather than on them, so it goes up and down with their line, but not along it. */
+  side?: true
 }
 
 /**

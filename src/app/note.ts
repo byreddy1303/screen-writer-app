@@ -1,6 +1,9 @@
 import { Editor, type JSONContent } from '@tiptap/core'
+import { closeHistory, undoDepth } from '@tiptap/pm/history'
 import type { Node as Doc } from '@tiptap/pm/model'
+import type { Transaction } from '@tiptap/pm/state'
 import { CLOTHS, clothTile, EDGE_OF, groundSvg, tileSvg, WAYS } from '../core/cloth'
+import { setPrint } from '../core/anchor'
 import { setPictures } from '../core/paint'
 import type { Item } from '../core/types'
 import { Writer, type Env } from '../core/writer'
@@ -12,6 +15,7 @@ import { Find, findBar } from './find'
 import { enliven, inRoom, lively, petals } from './flourish'
 import { I } from './icons'
 import { hand } from './hand'
+import { follow, lettersOf, swap, type Typed } from './letters'
 import { native } from './native'
 import { noteHtml } from './noteout'
 import { Seams, TALL } from './seams'
@@ -24,7 +28,7 @@ import { keepTo } from '../core/woven'
 
 const id = new URLSearchParams(location.search).get('id') ?? '', safe = isSafe(id)
 const box: Box = boxFor(id)
-let meta: Meta, e: Editor, w: Writer, ink: Item[] = [], stored = false
+let meta: Meta, e: Editor, w: Writer, ink: Item[] = [], inked = false, stored = false
 const title = $<HTMLTextAreaElement>('title')
 
 /* ---------- saving ---------- */
@@ -32,7 +36,8 @@ const title = $<HTMLTextAreaElement>('title')
 let dirty = false, timer = 0, chain: Promise<void> = Promise.resolve(), lastPast = 0
 /** Something was written. */
 const touch = () => { if (!dirty) tell('unsaved', true); dirty = true; meta.updated = Date.now(); clearTimeout(timer); timer = window.setTimeout(() => void save(), 600) }
-const body = (): Body => ({ doc: e.getJSON(), items: ink })
+/** The ink as it is this moment: its places in the text have to be those in this very text. */
+const body = (): Body => ({ doc: e.getJSON(), items: w && inked ? (ink = [...w.doc.items]) : ink })
 const walk = (n: JSONContent, f: (n: JSONContent) => void) => { f(n); n.content?.forEach(c => walk(c, f)) }
 function save(): Promise<void> {
   clearTimeout(timer)
@@ -57,14 +62,15 @@ async function remember() {
   const b = await box.body()
   if (b?.doc) await box.remember({ ...b, t: meta.updated, words: plain(b.doc).split(/\s+/).filter(Boolean).length })
 }
-Object.assign(window, { flush: save, absorb: async (c: Partial<Meta>) => {
+Object.assign(window, { flush: async () => { await w?.flush(); await save() }, absorb: async (c: Partial<Meta>) => {
   Object.assign(meta, c)
   if (c.title !== undefined) { title.value = c.title; grow(); tell('title', { id, title: name() }) }
   if (c.cover) dressBand()
   under(); dirty = true; await save()
 } })
-addEventListener('pagehide', () => void save())
-document.addEventListener('visibilitychange', () => { if (document.hidden) void save() })
+const atOnce = () => { void w?.flush(); void save() }
+addEventListener('pagehide', atOnce)
+document.addEventListener('visibilitychange', () => { if (document.hidden) atOnce() })
 
 const name = () => meta.title || meta.peek?.split('\n')[0].slice(0, 60) || 'Untitled'
 
@@ -73,7 +79,7 @@ const name = () => meta.title || meta.peek?.split('\n')[0].slice(0, 60) || 'Unti
 const urls = new Map<string, Promise<string | null>>()
 const pictureUrl = (src: string) => { let u = urls.get(src); if (!u) urls.set(src, (u = box.getFile(src).then(b => (b ? URL.createObjectURL(b) : null)).catch(() => null))); return u }
 setPictures(src => box.getFile(src))
-const typing = new Typing({ own: id, safe, addFile: b => box.addFile(b), way: () => coverOf(meta).way, hand: true, busy: () => penning() })
+const typing = new Typing({ own: id, safe, addFile: b => box.addFile(b), way: () => coverOf(meta).way, hand: true, busy: () => penning(), undo: forth => undo(forth) })
 
 /** A picture pasted from a website is fetched and kept. Private notes ask no one, so theirs must come with the text. */
 const adopt = async (src: string) => { const b = safe && !src.startsWith('data:') ? null : await fetchPicture(src); return b ? box.addFile(b) : null }
@@ -84,6 +90,32 @@ const host: Host = {
   borderMenu, adopt,
 }
 
+/* ---------- undo ---------- */
+
+/**
+ * Typing and writing by hand are undone in the order they were done, whichever
+ * of the two it was. So every stretch of typing that the editor would take back
+ * in one go is remembered among the strokes.
+ */
+let deep = 0, turning = false, latest: Typed | null = null
+const turn = (f: () => unknown) => { turning = true; try { f() } finally { turning = false; deep = undoDepth(e.state) } }
+function typed(): Typed {
+  const moved: Typed['moved'] = new Map(), go = (f: () => unknown) => () => { turn(f); swap(w, moved) }
+  return { moved, undo: go(() => e.commands.undo()), redo: go(() => e.commands.redo()), here: () => true }
+}
+/** The text has changed: `steps` is how. */
+function changed(steps: readonly Transaction[]) {
+  const now = undoDepth(e.state), more = now > deep
+  deep = now
+  if (!inked || turning) return
+  if (more) { latest = typed(); if (making) w.doc.along(latest); else w.doc.alongside(latest) }
+  follow(w, e.state.doc, steps, latest?.moved)
+}
+function undo(forth = false) {
+  if (forth) w.redo(); else if (w.doc.canUndo) w.undo(); else if (undoDepth(e.state)) e.commands.undo()
+  if (!penning()) e.view.focus()
+}
+
 /* ---------- pen ---------- */
 
 const penning = () => document.body.classList.contains('penning')
@@ -92,7 +124,9 @@ function pen(on: boolean) {
   document.body.classList.toggle('penning', on)
   typing.rest()
   // The bar above the page has to stay within reach while the pen is out.
-  if (on) { (document.activeElement as HTMLElement | null)?.blur(); w.inset($('top').offsetHeight, 0); w.showBar(true); w.setMode('draw') } else { w.setMode('browse'); w.showBar(false) }
+  if (on) { e.view.dispatch(closeHistory(e.state.tr)); latest = null; (document.activeElement as HTMLElement | null)?.blur(); w.inset($('top').offsetHeight, 0); w.showBar(true); w.setMode('draw') }
+  // What is typed next goes on where it was left off. The page stays where it is until then.
+  else { w.setMode('browse'); w.showBar(false); if (e.isEditable) e.view.focus() }
   bar()
 }
 const blockAt = (i: Item) => { const k = i.anchor?.path.match(/^\[data-id="(.+)"\]$/)?.[1]; return k ? document.querySelector<HTMLElement>(`[data-id="${k}"]`) : null }
@@ -148,7 +182,7 @@ const env: Env = {
   },
   exports: [{ id: 'pdf', label: 'PDF' }, { id: 'html', label: 'Web page' }], export: async k => { await out(k); return 'Saved in Downloads.' }, menu: [], run: () => {},
   night: () => document.documentElement.classList.contains('night'), ...hand(safe),
-  onMode: m => { if (m === 'browse' && penning()) { pen(false); e.commands.focus(); e.view.focus() } }, onClose: () => pen(false),
+  onMode: m => { if (m === 'browse') pen(false) }, onClose: () => pen(false),
   rough: () => tell('rough'), roughNearby: true, elsewhere: () => !!(parent as { __rough?: { listening: boolean } }).__rough?.listening,
 }
 
@@ -362,10 +396,10 @@ async function main() {
       },
     },
     onUpdate: () => { void remember(); touch(); count(); requestAnimationFrame(() => w?.relayout()) },
-    onTransaction: ({ transaction: t }) => { if (e) { bar(); typing.around(); if (t.docChanged) finished(t.before, t.doc) } }, onBlur: () => setTimeout(() => { if (!e.isFocused) typing.float.hidden = true }, 150),
+    onTransaction: ({ transaction: t, appendedTransactions: more }) => { if (e) { if (t.docChanged || more.some(x => x.docChanged)) changed([t, ...more]); bar(); typing.around(); if (t.docChanged) finished(t.before, t.doc) } }, onBlur: () => setTimeout(() => { if (!e.isFocused) typing.float.hidden = true }, 150),
   })
   typing.e = e; buildTop(); finder = findBar(e); setTimeout(() => (settled = true), 1200)
-  w = new Writer(env); await w.start(); w.inset(0, 0); w.showBar(false)
+  setPrint(lettersOf(e)); w = new Writer(env); await w.start(); inked = true; deep = undoDepth(e.state); w.inset(0, 0); w.showBar(false)
   let dusk = env.night!()
   new MutationObserver(() => { if (dusk !== env.night!()) { dusk = !dusk; w.relight() } }).observe(document.documentElement, { attributes: true, attributeFilter: ['class'] })
   w.onChange(() => { if (penning()) makeRoom() })
@@ -378,6 +412,8 @@ async function main() {
   grow(); count(); bar(); tell('title', { id, title: name() })
   if (!meta.title && !meta.day && !meta.peek) title.focus()
   addEventListener('resize', () => { grow(); w.inset($('top').offsetHeight, 0) }); void document.fonts.ready.then(() => { grow(); w.relayout() })
+  // From the Edit menu.
+  $('text').addEventListener('beforeinput', b => { if (/^history/.test(b.inputType)) { b.preventDefault(); b.stopPropagation(); undo(b.inputType === 'historyRedo') } }, true)
   $('page').addEventListener('click', c => { if (c.target === $('page') && !testing()) e.commands.focus('end') })
   addEventListener('scroll', () => { if (!typing.float.hidden) typing.around(); document.body.classList.toggle('scrolled', scrollY > 120) }, { passive: true })
   addEventListener('keydown', k => {
@@ -386,6 +422,8 @@ async function main() {
     if (!mod) return
     const does: Record<string, () => void> = { e: () => pen(!penning()), f: () => (k.shiftKey ? focus(!document.body.classList.contains('focus')) : finder.open()), k: () => void typing.editLink(), s: () => void save().then(() => toast('Saved. Everything saves by itself, too.')) }
     if (safe) does.l = () => tell('lock')
+    // With the pen out its own keys see to it, and in a box such as the title so does the box.
+    if (!penning() && !document.querySelector('dialog[open]') && !/^(?:INPUT|TEXTAREA|SELECT)$/.test((k.target as Element).tagName ?? '')) does.z = () => undo(k.shiftKey)
     if (does[c] && !k.altKey) { k.preventDefault(); k.stopPropagation(); does[c]() }
   }, true)
   Object.assign(window, { note: { e, w, meta }, takeSheet: () => ({ label: 'Put this sheet in the note', why: 'As a picture, where you were typing', async run(p: Blob) { await typing.putPictures([p]); return 'It’s in the note now.' } }) })

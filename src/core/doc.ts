@@ -45,6 +45,14 @@ export class InkDoc {
   /** Remember a change made elsewhere, and any ink that went with it. */
   alongside(also: Also, del: Item[] = [], add: Item[] = []) { this.end(); if (del.length || add.length) this.put({ del, add }); this.record({ del, add, also }) }
 
+  /** The same for what is part of the latest change, such as paper that grew under the pen. One undo takes back both. */
+  along(also: Also) {
+    this.end()
+    const s = this.past.at(-1), had = s?.also
+    if (s) s.also = had ? { undo() { also.undo(); had.undo() }, redo() { had.redo(); also.redo() }, here: () => had.here() || also.here() } : also
+    else this.alongside(also)
+  }
+
   change(del: Item[], add: Item[]) {
     if (!del.length && !add.length) return
     this.put({ del, add })
@@ -77,8 +85,17 @@ export class InkDoc {
     this.future.push(s); also.undo(); this.put({ del: s.add, add: s.del })
   }
 
-  /** Correct items without it counting as something to undo. */
-  amend(items: Item[]) { if (items.length) this.put({ del: items, add: items }) }
+  /** Correct items without it counting as something to undo. Undone and done again, they come back corrected. */
+  amend(items: Item[]) {
+    if (!items.length) return
+    const now = new Map(items.map(i => [i.id, i]))
+    for (const s of [...this.past, ...(this.group ? [this.group] : [])].reverse()) {
+      if (!s.add.some(i => now.has(i.id))) continue
+      s.add = s.add.map(i => { const n = now.get(i.id); now.delete(i.id); return n ?? i })
+      if (!now.size) break
+    }
+    this.put({ del: items, add: items })
+  }
 
   load(items: Item[]) {
     this.map = new Map(items.map(i => [i.id, i]))
