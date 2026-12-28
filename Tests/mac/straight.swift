@@ -4,7 +4,8 @@ import AppKit
 let a = CommandLine.arguments, way = a[1], pid = pid_t(a[2])!, win = Int64(a[3])!, o = CGPoint(x: Double(a[4])!, y: Double(a[5])!), p = CGPoint(x: Double(a[6])!, y: Double(a[7])!), dy = Int32(a[8])!, times = Int(a[9])!, cover = a.count > 10
 typealias SetAt = @convention(c) (CGEvent, CGPoint) -> Void
 let sky = dlopen("/System/Library/PrivateFrameworks/SkyLight.framework/SkyLight", RTLD_NOW)
-let setAt: SetAt? = ["CGEventSetWindowLocation", "SLEventSetWindowLocation"].lazy.compactMap { n in (dlsym(UnsafeMutableRawPointer(bitPattern: -2), n) ?? dlsym(sky, n)).map { unsafeBitCast($0, to: SetAt.self) } }.first
+let names: [String] = ["CGEventSetWindowLocation", "SLEventSetWindowLocation"]
+let setAt: SetAt? = names.compactMap { n -> UnsafeMutableRawPointer? in dlsym(UnsafeMutableRawPointer(bitPattern: -2), n) ?? dlsym(sky, n) }.first.map { unsafeBitCast($0, to: SetAt.self) }
 func wheel() -> CGEvent {
   let e = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2, wheel1: -dy, wheel2: 0, wheel3: 0)!; e.flags = []; e.location = p; return e
 }

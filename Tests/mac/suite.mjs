@@ -33,7 +33,7 @@ check(await page('document.hasFocus()'), 'the page kept the keyboard all along')
 for (const [x, y, name] of [[0, -60, 'up'], [60, 0, 'right'], [-60, 0, 'left'], [45, 45, 'slanting']]) { await home(9000, 900); const [, a, b] = await at(); await reach(`${grab(0, 0)}; down; glide ${knob[0] + x} ${knob[1] + y} 80; hold 700; up`); await wait(150); const [, c, d] = await at(), dx = c - a, dy = d - b; check(Math.sign(dx) === Math.sign(x) && Math.sign(dy) === Math.sign(y), `pulling ${name}`, `went ${dx},${dy}`) }
 
 // 3. A flick, and two taps.
-await home(); await reach(`${grab(0, 0)}; down; glide ${knob[0]} ${knob[1] + 40} 80; up`); await wait(600); check(Math.abs((await at())[2] - 9000 - 236) <= 6, 'a flick is one step', `went ${(await at())[2] - 9000}`)
+await home(); await reach(`${grab(0, 0)}; down; glide ${knob[0]} ${knob[1] + 40} 80; up`); await wait(600); check(Math.abs((await at())[2] - 9000 - 236) <= 6, 'a flick is one step', `went ${(await at())[2] - 9000}`); console.log('  ' + log().slice(-2).join('\n  '))
 await reach(`${grab(0, 0)}; down; glide ${knob[0]} ${knob[1] + 48} 80; hold 900; up`); await home(); await reach(`${grab(0, 0)}; down; wait 60; up; wait 90; down; wait 60; up`); await wait(700); { const p = await at(); shot('going'); await wait(1200); const q = await at(), v = (q[2] - p[2]) / ((q[0] - p[0]) / 1000); check(Math.abs(v / pace(48) - 1) < 0.1, 'two taps go on at the pace last held', `${v.toFixed(1)} of ${pace(48).toFixed(1)}`) }
 { const b = await saw(); await reach('move 300 400; down; glide 330 410 120; up'); await wait(150); const s = (await at())[2]; await wait(500); check((await at())[2] === s, 'and stop where the pen touches the page'); check((await saw()).down === b.down + 1, 'which is an ordinary touch for the page') }
 
