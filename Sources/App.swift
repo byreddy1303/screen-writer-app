@@ -40,6 +40,7 @@ final class App: NSObject, NSApplicationDelegate, KnobOwner {
   private var p: Prefs { Prefs.shared }
 
   func applicationDidFinishLaunching(_ n: Notification) {
+    knob.view.owner = self
     if let a = p.place { knob.put(a) } else { knob.home() }
     knob.window.orderFrontRegardless()
     driver.refused = { [weak self] in self?.askForLeave() }
