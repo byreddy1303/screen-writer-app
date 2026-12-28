@@ -12,7 +12,8 @@ import { files, kv } from '../platform/kv'
 import { getMeta, inkKey, metaKey, putMeta, type Added, type Meta, type Paper, type Room } from '../platform/library'
 import { backdrop, drawPaper, PAGE } from './paper'
 import { ACROSS, copyOut, EMPTY, freshSize, sheetFor, sizeIn, type Board } from '../notes/graph'
-import { boardKey, loadBoards, wordsOf } from '../notes/keep'
+import { boardKey, loadBoards, shutIn, wordsOf } from '../notes/keep'
+import type { Drop } from '../notes/carry'
 import { longer } from '../notes/onpage'
 import { said, type Seen } from '../platform/seen'
 import { isNotes, keyOf, pathOf } from './keys'
@@ -70,6 +71,7 @@ function under(inks: Map<string, number>): string {
 /** Lays out what is on note slides, which takes a page to do. */
 export interface Artist {
   /** How tall everything on a changed note slide turns out, with room made for it. */ settle(key: string, b: Board): Promise<Board>
+  /** How far down opening the answers folded away in each note moves what lies under them. */ drops(key: string, shut: Board, open: Board): Promise<Map<string, Drop[]>>
   /** A page written as HTML, drawn as a picture. */ picture_(html: string, w: number, h: number, scale: number): Promise<OffscreenCanvas | null>
   /** A note slide written out as HTML. */ html(key: string): Promise<string>; /** Loose notes, one after another on A4. */ sheet(title: string, parts: string[]): Promise<string>; face(key: string, scale: number): Promise<CanvasImageSource | null>; print(keys: string[], scale: number): AsyncIterable<{ keys: string[]; bytes: Uint8Array }> }
 
@@ -484,7 +486,7 @@ export class Doc {
    * a PDF has nothing to press, so what isn't on its pages is as good as lost.
    */
   async spread(items: readonly Item[], keys: string[]): Promise<{ doc: Doc; items: readonly Item[] }> {
-    const shut = keys.filter(k => this.boardOf(k).cards.some(c => c.min || c.fold))
+    const shut = keys.filter(k => this.boardOf(k).cards.some(c => c.min || c.fold || shutIn(c.doc)))
     if (!shut.length) return { doc: this, items }
     const { spread } = await import('../notes/carry'), press = await this.press(), d = new Doc(this.meta)
     d.original = this.original; d.pdfs = this.pdfs; d.seen = this.seen; d.order = this.order

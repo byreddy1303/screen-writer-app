@@ -5,8 +5,8 @@ import { coverOf } from '../app/store'
 import { clothTile, tileSvg, WAYS } from '../core/cloth'
 import type { Item } from '../core/types'
 import { blobOf } from '../export/compose'
-import { carried, unfolded, type Carried } from '../notes/carry'
-import { arrange, copyOut, EMPTY, freshSize, HUES, MARKS, pinsOf, sizeIn, treeOf, wideOf, type Board, type MarkKind } from '../notes/graph'
+import { answered, spread, unfolded, type Carried } from '../notes/carry'
+import { arrange, copyOut, EMPTY, freshSize, HUES, MARKS, pinsOf, sizeIn, treeOf, type Board, type MarkKind } from '../notes/graph'
 import { titleOf } from '../notes/keep'
 import { files, kv } from '../platform/kv'
 import { fileName, saveInk, type Meta } from '../platform/library'
@@ -75,12 +75,14 @@ export function maker(m: Making) {
     const of = doc.boardOf(key), how = `${wish.open}|${wish.kinds?.join() ?? ''}`, had = shown.get(key)
     if (had?.of === of && had.how === how) return had.made
     const made = (async () => {
-      let b = wish.open ? unfolded(of) : of
-      const ok = wish.kinds && ((c: { mark?: MarkKind }) => wish.kinds!.includes(c.mark ?? 'plain'))
-      if (ok && b.cards.some(c => !ok(c))) { const left = new Set(b.cards.filter(ok).map(c => c.id)); b = { ...EMPTY, cards: b.cards.filter(c => left.has(c.id)), links: b.links.filter(l => left.has(l.b) && (left.has(l.a) || l.a === 'slide')) }; if (b.cards.length) { b = await (await mine!.press()).settle(key, b); b = arrange(b, sizeIn(b), freshSize(doc.page(key).own), 'columns') } }
-      if (b !== of && b.cards.length) b = await (await mine!.press()).settle(key, b)
-      // The handwriting on a note goes wherever that note has gone, and comes back with one that was shut.
-      return b === of ? { board: b, del: [], add: [] } : carried(doc, m.items(), key, of, b, id => { const c = of.cards.find(x => x.id === id); return { w: wideOf(c), h: c?.h ?? 44 } })
+      const press = await mine!.press(), kinds = wish.kinds
+      if (!kinds) return wish.open ? spread(doc, press, m.items(), key) : { board: of, del: [], add: [] }
+      // Only notes of some kinds, put together again without the rest. Handwriting stays behind with the slide they are all on.
+      const all = wish.open ? answered(unfolded(of)) : of, left = all.cards.filter(c => kinds.includes(c.mark ?? 'plain')), ids = new Set(left.map(c => c.id))
+      if (left.length === all.cards.length) return { board: all === of ? of : await press.settle(key, all), del: [], add: [] }
+      let b: Board = { ...EMPTY, cards: left, links: all.links.filter(l => ids.has(l.b) && (ids.has(l.a) || l.a === 'slide')) }
+      if (left.length) { b = await press.settle(key, b); b = await press.settle(key, arrange(b, sizeIn(b), freshSize(doc.page(key).own), 'columns')) }
+      return { board: b, del: [], add: [] }
     })()
     shown.set(key, { of, how, made }); return made
   }

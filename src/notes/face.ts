@@ -6,6 +6,7 @@ import { h } from '../app/ui'
 import { clothsIn, cutOut } from '../app/cloths'
 import { asUrl, partsOf, worn } from '../app/wear'
 import type { Artist, Doc } from '../pages/document'
+import type { Drop } from './carry'
 import { files } from '../platform/kv'
 import { ACROSS, pinsOf, type Board, type Pin } from './graph'
 import { dress, settingOf, type Setting } from './onpage'
@@ -78,7 +79,7 @@ export class Press implements Artist {
       for (const [i, img] of [...out.querySelectorAll('img')].entries()) img.src = was[i].src ? await fetch(was[i].src).then(r => r.blob()).then(asUrl).catch(() => '') : ''
       out.querySelectorAll('input.caption').forEach((x, i) => { const v = words[i].value.trim(); if (v) { const c = h('figcaption'); c.textContent = v; x.replaceWith(c) } else x.remove() })
       out.querySelectorAll('[contenteditable], [tabindex]').forEach(x => { x.removeAttribute('contenteditable'); x.removeAttribute('tabindex') })
-      out.querySelectorAll('.card[hidden]').forEach(x => x.remove()); out.querySelectorAll('[data-type=details]').forEach(x => x.classList.add('is-open')); out.querySelectorAll('[data-type=detailsContent]').forEach(x => x.removeAttribute('hidden'))
+      out.querySelectorAll('.card[hidden]').forEach(x => x.remove())
       out.style.cssText = `width:${size.w}px;height:${size.h}px`; if (set) dress(out, set)
       return { u, html: new XMLSerializer().serializeToString(out), ...size }
     } finally { s.destroy(); apart.remove() }
@@ -105,20 +106,39 @@ export class Press implements Artist {
     return canvas
   }
 
-  /** Find out how tall everything really is on a note slide that has been changed, such as one with all its notes opened, and make room for it. */
-  async settle(key: string, b: Board): Promise<Board> {
+  /** A note slide laid out where nobody sees it, to be measured. */
+  private async lie(key: string, b: Board) {
     let now = b
     const { doc } = this, p = doc.page(key), set = this.setting(key), apart = h('div', { style: 'position:fixed;left:-30000px;top:0', 'aria-hidden': 'true' }), root = apart.attachShadow({ mode: 'open' }), css = new CSSStyleSheet(), el = h('section', { class: 'sheet noted', style: `width:${p.w}px;height:${p.h}px` })
     css.replaceSync((await this.styles()).rest); root.adoptedStyleSheets = [css]; root.append(el); document.body.append(apart)
     const host: Host = { white: true, openDoc() {}, editMath() {}, takePen() {}, borderMenu() {}, picture: this.picture }
     const s: NoteSlide = new NoteSlide(key, el, { boardOf: () => now, scaleOf: () => 1, picked: () => ({ cards: new Set(), line: null }), pins: () => [], setting: () => set, list: false, still: true, quiet: (_k, x) => { now = x }, press() {}, editor: () => ({ extensions: blocks(host, () => '') }) as Partial<ConstructorParameters<typeof Editor>[0]> })
     s.fit({ w: ACROSS, h: ACROSS }, { x: 0, y: 0 }, 1)
+    await document.fonts.ready; await arrived(el)
+    await Promise.all([...el.querySelectorAll('img')].map(i => (i.src && !i.complete ? new Promise(ok => { i.onload = i.onerror = ok; setTimeout(ok, 5000) }) : null)))
+    return { s, el, board: () => now, done: () => { s.destroy(); apart.remove() } }
+  }
+  /** Find out how tall everything really is on a note slide that has been changed, such as one with all its notes opened, and make room for it. */
+  async settle(key: string, b: Board): Promise<Board> {
+    const { s, board, done } = await this.lie(key, b)
     try {
-      await document.fonts.ready; await arrived(el)
-      await Promise.all([...el.querySelectorAll('img')].map(i => (i.src && !i.complete ? new Promise(ok => { i.onload = i.onerror = ok; setTimeout(ok, 5000) }) : null)))
-      for (let i = 0; i < 6; i++) { const was = now; s.settle(); s.draw(); if (now === was) break }
-      return now
-    } finally { s.destroy(); apart.remove() }
+      for (let i = 0; i < 6; i++) { const was = board(); s.settle(); s.draw(); if (board() === was) break }
+      return board()
+    } finally { done() }
+  }
+  /** Answers folded away on one of these are open on the other. How far down that moves what lies under each, in each note. */
+  async drops(key: string, shut: Board, open: Board): Promise<Map<string, Drop[]>> {
+    const a = await this.lie(key, shut), b = await this.lie(key, open), out = new Map<string, Drop[]>(), all = (e?: Element | null) => [...(e?.querySelectorAll('[data-type=details]') ?? [])], tall = (e: Element) => e.getBoundingClientRect().height
+    try {
+      for (const { id } of shut.cards) {
+        const [x, y] = [a, b].map(l => l.el.querySelector(`[data-card="${CSS.escape(id)}"]`)), was = all(x), now = all(y), l: Drop[] = []
+        if (!x || was.length !== now.length) continue
+        // One inside another that is shut can't be seen yet, and comes with it.
+        was.forEach((d, i) => { const by = tall(now[i]) - tall(d); if (!d.classList.contains('is-open') && !d.parentElement!.closest('[data-type=details]:not(.is-open)') && by > 0) l.push({ y: d.getBoundingClientRect().bottom - x.getBoundingClientRect().top, by }) })
+        if (l.length) out.set(id, l)
+      }
+      return out
+    } finally { a.done(); b.done() }
   }
 
   /* ---------- as real words ---------- */

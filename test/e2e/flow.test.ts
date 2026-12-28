@@ -170,3 +170,19 @@ test('on A4 a long note goes on from page to page, large enough to read, and not
   }
   await p.keyboard.press('Escape'); await pause(300); assert.equal(await f.locator('#maker').count(), 0); await undo()
 })
+
+test('an answer folded away under its question is open in a PDF, with room for it, and what lies below goes down with it', async () => {
+  await goto('3'); await p.keyboard.press('Escape'); const had = await now(); await paste(`Asked and answered\n\n@@\n\n${Array.from({ length: 6 }, (_, i) => `Line ${i + 1} below it.`).join('\n\n')}\n\nThe end of the page.`); await pause(400)
+  await f.evaluate(() => {
+    const d = (window as any).reader.desk, e = d.flow.editorOf(d.target()); let at = -1; e.state.doc.descendants((n: any, pos: number) => { if (n.isText && n.text === '@@') at = pos }); const $ = e.state.doc.resolve(at)
+    e.chain().insertContentAt({ from: $.before(), to: $.after() }, { type: 'details', attrs: { open: false }, content: [{ type: 'detailsSummary', content: [{ type: 'text', text: 'How many are there?' }] }, { type: 'detailsContent', content: Array.from({ length: 8 }, (_, i) => ({ type: 'paragraph', content: [{ type: 'text', text: `Reason ${i + 1} for it.` }] })) }] }).run()
+  }); await pause(900)
+  await p.keyboard.press('Escape'); const q = await word('Line 4'); await pen([q.x, q.y + q.h + 1], [q.x + q.w, q.y + q.h + 1]); await pause(500); const b = await now()
+  const open = await f.evaluate(async () => { const r = (window as any).reader, k = r.desk.target(), s = await r.doc.spread(r.w.doc.items, [k]), u = r.doc.page(k).own.w / 800, ys = (d: any, l: any) => d.inkFor(l, k).map(({ item, tf }: any) => (item.pts[1] * tf.s + tf.dy) / u); return { h: s.doc.boardOf(k).cards.find((c: any) => c.id === 'text').h, was: ys(r.doc, r.w.doc.items), now: ys(s.doc, s.items), same: r.doc.boardOf(k).cards.find((c: any) => c.id === 'text').h } })
+  const by = open.h - b.h; assert.ok(by > 200, `room is made for the answer: ${by}`); assert.equal(open.same, b.h, 'and on the slide itself it stays folded away')
+  const moved = open.now.map((y: number, i: number) => y - open.was[i]); near(moved[moved.length - 1], by, 1.5, 'the line under a word below it goes down as far')
+  const [dl] = await Promise.all([p.waitForEvent('download', { timeout: 90000 }), f.evaluate(() => (window as any).reader.w.bar.saveAs('inked'))]), pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs'), pdf = await pdfjs.getDocument({ data: new Uint8Array(await readFile((await dl.path())!)), standardFontDataUrl: 'node_modules/pdfjs-dist/standard_fonts/' }).promise, said: string[] = []
+  for (let i = 1; i <= pdf.numPages; i++) said.push((await (await pdf.getPage(i)).getTextContent()).items.map(x => ('str' in x ? x.str : '')).join(' ').replace(/\s+/g, ' '))
+  const page = said.find(t => /How many are there/.test(t))!; assert.ok(page); assert.match(page, /Reason 8 for it/); assert.match(page, /The end of the page/, 'to its last line')
+  await undo(3); assert.equal((await now()).text, had.text)
+})

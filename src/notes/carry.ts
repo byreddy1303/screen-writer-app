@@ -3,6 +3,7 @@ import type { Item } from '../core/types'
 import type { Artist, Doc } from '../pages/document'
 import { keyOf, pathOf } from '../pages/keys'
 import { ACROSS, amend, around, boxOf, cardOf, folded, meets, TEXT, wideOf, type Board, type Box, type Card, type Size } from './graph'
+import { shutIn } from './keep'
 
 /**
  * Handwriting belongs to the card it lies on. It goes wherever that card goes,
@@ -99,9 +100,26 @@ export function unfolded(b: Board): Board {
   for (const c of b.cards) if (c.min || c.fold) next = amend(next, c.id, { min: undefined, fold: undefined, was: undefined, ...(c.was && { x: c.was.x, y: c.was.y, h: c.was.h ?? c.h }) })
   return next
 }
-/** A note slide as it goes into something saved. Nothing can be opened there any more, so every note is open and its handwriting is back on it. */
+/** Everything under `y`, measured from the top of its note, moves down by `by`. */
+export interface Drop { y: number; by: number }
+const openIn = <T extends Card['doc']>(n: T): T => (n && shutIn(n) ? { ...n, ...(n.type === 'details' && { attrs: { ...n.attrs, open: true } }), ...(n.content && { content: n.content.map(openIn) }) } : n)
+/** A slide with every answer on it opened, though nothing has been moved to make room for them yet. */
+export const answered = (b: Board): Board => (b.cards.some(c => shutIn(c.doc)) ? { ...b, cards: b.cards.map(c => (shutIn(c.doc) ? { ...c, doc: openIn(c.doc) } : c)) } : b)
+/** Every answer opened that is folded away under its question. What lies under it goes down by as much: the words, and the handwriting on them and the notes among them. */
+async function unshut(doc: Doc, press: Artist, items: readonly Item[], key: string, from: Board): Promise<Carried> {
+  const drops = await press.drops(key, from, answered(from)), text = cardOf(from, TEXT), hid = away(from), del: Item[] = [], add: Item[] = []
+  const down = (id: string, y: number) => (drops.get(id) ?? []).reduce((n, d) => (y > d.y - 1 ? n + d.by : n), 0), page = (y: number) => (text ? down(TEXT, y - text.y) : 0)
+  const over = from.cards.filter(c => c.id !== TEXT && !hid.has(c.id)).map(c => ({ c, b: { x: c.x, y: c.y, w: wideOf(c), h: c.h ?? 44 } }))
+  for (const { item, box } of boxesOf(doc, items, key)) {
+    const x = box.x + box.w / 2, y = box.y + box.h / 2, on = over.findLast(({ b }) => x > b.x && x < b.x + b.w && y > b.y && y < b.y + b.h), by = on ? page(on.c.y) + down(on.c.id, y - on.c.y) : page(y)
+    if (by > 0.1) { del.push(item); add.push(taken(doc, item, key, 0, by)) }
+  }
+  return { board: { ...from, cards: from.cards.map(c => { const by = c.id === TEXT ? 0 : page(c.y), more = down(c.id, Infinity); return shutIn(c.doc) || by || more ? { ...c, doc: openIn(c.doc), y: c.y + by, ...(c.h && { h: c.h + more }) } : c }) }, del, add }
+}
+/** A note slide as it goes into something saved. Nothing can be opened there any more, so every note is open, every answer in it, and its handwriting is back on it. */
 export async function spread(doc: Doc, press: Artist, items: readonly Item[], key: string): Promise<Carried> {
-  const from = doc.boardOf(key)
-  if (!from.cards.some(c => c.min || c.fold)) return { board: from, del: [], add: [] }
-  return carried(doc, items, key, from, await press.settle(key, unfolded(from)), id => { const c = cardOf(from, id); return { w: wideOf(c), h: c?.h ?? 44 } })
+  const from = doc.boardOf(key), none = { board: from, del: [], add: [] }, a = from.cards.some(c => shutIn(c.doc)) ? await unshut(doc, press, items, key, from) : none
+  if (a.board === from && !from.cards.some(c => c.min || c.fold)) return none
+  const gone = new Set(a.del), b = carried(doc, [...items.filter(i => !gone.has(i)), ...a.add], key, a.board, await press.settle(key, unfolded(a.board)), id => { const c = cardOf(a.board, id); return { w: wideOf(c), h: c?.h ?? 44 } }), again = new Set(b.del), fresh = new Set(a.add)
+  return { board: b.board, del: [...a.del, ...b.del.filter(i => !fresh.has(i))], add: [...a.add.filter(i => !again.has(i)), ...b.add] }
 }

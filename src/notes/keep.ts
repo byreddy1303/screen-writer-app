@@ -30,3 +30,5 @@ export function titleOf(c: Card): string {
 }
 export const blank = (c: Card) => !(c.doc?.content ?? []).some(n => n.type !== 'paragraph' || n.content?.length)
 export const countMarks = (boards: Iterable<Board>) => { const n = new Map<MarkKind, number>(); for (const b of boards) for (const c of b.cards) if (c.mark && !(c.mark === 'doubt' && c.done)) n.set(c.mark, (n.get(c.mark) ?? 0) + 1); return n }
+/** Whether there is an answer in it that is folded away under its question. */
+export const shutIn = (n: JSONContent | null): boolean => !!n && ((n.type === 'details' && !n.attrs?.open) || !!n.content?.some(shutIn))
