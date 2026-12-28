@@ -33,6 +33,7 @@ From his sixteenth year on he composed at least one song a day for the god on th
 ~told When he was ninety-five he sent for his son. From now on, he said, it’s your turn: not less than one a day. [2] The son did it, and the grandson after him. They had the songs cut into copper, and put into a stone chamber in the temple. [2]
 
 @2 1600 | Quiet
+![tree]
 Then they were forgotten, for more than three hundred years. [1] Somebody mentions them in 1849. Nobody went to have a look.
 
 @3 1922 | The room opposite the box

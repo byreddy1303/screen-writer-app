@@ -30,11 +30,13 @@ In the middle of January the sun moves into the sign of Capricorn. That is Sankr
 The first one is made large. A *Gauramma* is put in its middle, a little image of the goddess Gauri, and is honoured. [2] Only then does the work begin. So the ring is a plate before it is a snack, and a small stage before that.
 
 @2 1990 | A telephone booth in Hyderabad
+![plate]
 Vangapalli Savitramma comes from the village of Birpur in the district of Jagtial. As a child she watched how sakinalu were made at home. In 1990 she moved to Hyderabad with her family. There she ran a telephone booth. [3]
 
 One day she put sakinalu on the counter, made from three glasses of rice. They were sold out the same day. [3] People who had only wanted to make a phone call had found something from home.
 
 @3 1998 | A hundred people
+![dough]
 In 1998 she and her daughter-in-law Renuka opened a business, with two kilos a day. Later it was hundreds of kilos. Today about a hundred people work there, and 56 products go as far as other countries. [3] In the newspapers she is called *Sakinala Savitramma*. [3] It is a title that no university awards.
 
 ? How did Savitramma’s business begin?

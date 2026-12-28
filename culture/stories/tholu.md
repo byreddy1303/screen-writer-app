@@ -36,6 +36,7 @@ There was neither television nor cinema in the villages. Whoever wanted to tell 
 Then came the cinema, and later television. From the 1970s on it went steeply downhill. [1]
 
 @3 2016 | In the fields
+![people]
 More than a dozen artists from Nimmalakunta had travelled to foreign countries. In 2016 a reporter found many puppeteers working for other farmers, because nobody ordered plays any more. [3]
 
 ? What does “tholu bommalata” mean?

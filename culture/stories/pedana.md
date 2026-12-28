@@ -30,6 +30,7 @@ In 1700 and in 1721 laws were passed in London against cotton from India. First 
 It was no use to the craftsmen here to have been too good. English manufacturers learned to do it with machines, and in the nineteenth century Britain overtook India. [4]
 
 @2 1972 | Five men and a failed company
+![blocks]
 In the early 1970s Pitchuka Veera Subbaiah, who sold handloom saris with four partners, tried his luck with printed kalamkari at Polavaram. It went wrong. In 1972 he began again, in Pedana, with the first firm for it in the town. In its best days more than eighty people worked there. [3]
 
 @3 2012 | The name is protected

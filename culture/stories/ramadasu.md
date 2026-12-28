@@ -146,6 +146,7 @@ The songs don’t hide the problem. They are full of it. He doesn’t say: I was
 A Muslim court sent pearls to a Hindu temple for more than two hundred years: you may read that as piety, as politics, or as a good habit. The best habits are all three.
 
 @2 1950 | Many hands
+![dusk]
 There are six old collections of his life, by six authors. [1] Each of them has turned something a little. In one the gods bring the money, in another there is a fair trial. If you want to know what a time thinks about justice, look at how it tells this story.
 
 ? Why is it so difficult to judge Gopanna?

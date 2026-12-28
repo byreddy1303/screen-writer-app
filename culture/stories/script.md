@@ -42,6 +42,7 @@ He said of himself that he had found Telugu literature dead and brought it back 
 ~argued People were singing Potana and Vemana in the villages all the time, so dead it wasn’t. But it was lying in pieces, and he picked up a great many of them.
 
 @3 1991 | A number for every sign
+![museum2]
 In October 1991 Telugu was given its place in Unicode, the list in which every sign in the world has a number. [1] Since then a computer in Hyderabad knows what one in Boston means. In February 2018 came the letter that made iPhones crash. Apple repaired it. [1]
 
 ? What was special about the inscription of Kalamalla in 575?

@@ -37,6 +37,7 @@ Afterwards he was so ashamed that he fell at the goldsmith’s feet. As an atone
 For hundreds of years the verses only lived in people’s mouths. In 1806 a French priest, Dubois, quoted one of them in his book about the customs of the Hindus. [2] Then came C. P. Brown. In 1829 he printed 693 verses with an English translation, and in 1839 it was 1,164. [3] He said that he had discovered Vemana. [2] The village children would have been surprised to hear it.
 
 @3 1972 | On a stamp
+![temple]
 In 1972 Vemana was on an Indian postage stamp. In Aravalli in West Godavari people built a temple for him. [2] Since 2024 Andhra Pradesh has celebrated his birthday officially every year, on the 19th of January. [2] Somebody whose birth year is unknown now has a birthday.
 
 ? What do we know for certain about Vemana’s life?

@@ -33,6 +33,7 @@ Muhammad Quli Qutb Shah, who built Hyderabad, put a heavy tax on the cloth of Ma
 The great gate tower was built by Raja Vasireddy Venkatadri Nayudu. It is 47 metres high and 15 metres wide, with eleven storeys. [4] He ruled over 552 villages, and was one of the first landowners who stood up to the East India Company. [5] Since then you can find your way home to Mangalagiri without a map.
 
 @2 1960 | The sari of the women who worked
+![saris]
 From the 1960s to the early 1990s the town wove above all one thing: a strong cotton sari for women who worked for a daily wage. [6] It wasn’t called art. It was called clothing.
 
 @3 1990 | From the sari to the metre
