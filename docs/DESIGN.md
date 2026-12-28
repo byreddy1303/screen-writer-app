@@ -150,6 +150,7 @@ What is on it is a **board** (`src/notes/graph.ts`): cards with a place and a wi
 
 - **It grows on any side.** A board measures 800 across to begin with, and the slide is the box round its cards. Growing to the left or upwards moves the slide's corner, so ink is measured from where the corner first was (`.origin`) and never has to be rewritten.
 - **One history.** Moving a card carries the handwriting lying on it, so both go into one step of the ink's own undo (`InkDoc.alongside`).
+- **What grows makes room.** Whatever a taller card now covers goes down, handwriting as one piece so that its lines keep their distance (`makeRoom` in `src/notes/carry.ts`), and undoing what made it grow brings it back. A card with something in it that is still on its way, such as a picture or a drawing, isn't measured until it is there. Otherwise what was written on it would be taken for something under it.
 - **An editor only where it is needed.** Cards are drawn by the editor that would edit them, but only the one being written in can be typed in. It costs a few milliseconds a card, and only the slide in sight has any.
 - **The same look everywhere.** Thumbnails, PDFs, the wall of notes and the maker's preview all come from one place (`src/notes/face.ts`), which lays the slide out off-screen in a shadow root. In the Mac app a PDF gets the page as printed by Chromium, so words stay words. The extension can't print, so it uses the picture.
 

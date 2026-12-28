@@ -54,6 +54,8 @@ const lookOf = (on: Setting | null, t: Prefs['text']): Partial<Card> => ({
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 const away = '.float, .rfloat, .menu, dialog, #notebar, #cardbar, #toast, #wall'
 
+/** One thing that was done to a board. `sunk` is handwriting that made way for it afterwards, and how far down it went. */
+interface Done { key: string; before: Board; after: Board; sunk?: Map<string, number> }
 /**
  * Runs the notes: which cards are picked, the one being written in, dragging,
  * the keyboard, the clipboard and undo. The reader shows the note slides and
@@ -73,7 +75,7 @@ export class Desk implements Hand {
   private timer = 0
   private chain: Promise<void> = Promise.resolve()
   /** The latest thing done, so that what settles by itself afterwards is undone with it. */
-  private last: { key: string; before: Board; after: Board } | null = null
+  private last: Done | null = null
   /** White slides waiting for their first note, by page. */
   private waiting = new Map<string, string>()
   private urls = new Map<string, Promise<string | null>>()
@@ -208,10 +210,10 @@ export class Desk implements Hand {
   }
   /** Nothing may lie outside a page of paper, except below, where it grows. */
   private inside(key: string, b: Board) { const on = this.setting(key); return on ? within(on, b) : b }
-  quiet = (key: string, b: Board, ink: Item[] = []) => {
+  quiet = (key: string, b: Board, ink: Item[] = [], sunk: [string, number][] = []) => {
     // A card that makes way for one being written in takes what was drawn on it along.
     const c = this.carry(key, this.boardOf(key), b)
-    if (this.last?.key === key && this.last.after === this.boardOf(key)) this.last.after = c.board
+    if (this.last?.key === key && this.last.after === this.boardOf(key)) { this.last.after = c.board; for (const [id, by] of sunk) (this.last.sunk ??= new Map()).set(id, (this.last.sunk.get(id) ?? 0) + by) }
     this.put(key, c.board); this.r.w.doc.amend([...c.add, ...ink])
   }
   /** Something was done to a note slide, and can be undone, with any ink that went with it. */
@@ -219,11 +221,13 @@ export class Desk implements Hand {
     next = this.inside(key, next)
     if (next === before && !ink.del.length && !ink.add.length) return
     this.adopt(key)
-    const s = (this.last = { key, before, after: next })
+    const s: Done = (this.last = { key, before, after: next })
     this.put(key, next)
-    this.r.w.doc.alongside({ undo: () => this.back(s, s.after, s.before), redo: () => this.back(s, s.before, s.after), here: () => this.slides.has(key) }, ink.del, ink.add)
+    this.r.w.doc.alongside({ undo: () => { this.back(s, s.after, s.before); this.sink(s, -1) }, redo: () => { this.back(s, s.before, s.after); this.sink(s, 1) }, here: () => this.slides.has(key) }, ink.del, ink.add)
   }
   private back(s: { key: string }, from: Board, to: Board) { this.done(); this.last = null; this.put(s.key, redone(this.boardOf(s.key), from, to)) }
+  /** Handwriting that made way for what was done goes back with it, and out of the way again. */
+  private sink(s: Done, way: 1 | -1) { if (s.sunk?.size) { const { doc } = this.r.w; doc.amend([...s.sunk].flatMap(([id, by]) => { const i = doc.get(id); return i ? [this.lower(s.key, i, way * by)] : [] })) } }
   /** The blank slide that was waiting has something on it now, so it belongs to the document. */
   adopt(key: string) {
     const { doc } = this.r
@@ -480,9 +484,15 @@ export class Desk implements Hand {
   loose = (key: string, b = this.boardOf(key), size = this.sizeOn(key)): Patch[] => patches(this.r.doc, this.r.items(), key, b, size)
   lower = (key: string, i: Item, by: number): Item => this.taken(i, key, 0, by)
   /** A white slide with that counted in, so that nothing new comes to lie on top of it. On paper, typing goes under all the handwriting there is. */
-  private crowd(key: string, b: Board, size: (id: string) => Size): [Board, (id: string) => Size] {
-    const ink = this.setting(key) ? [] : this.loose(key, b)
+  private crowd(key: string, b: Board, size: (id: string) => Size, all = !this.setting(key)): [Board, (id: string) => Size] {
+    const ink = all ? this.loose(key, b) : []
     return [crowded(b, ink), id => ink.find(p => p.id === id) ?? size(id)]
+  }
+  /** The nearest place up or down a page of paper with room for something as large as this, handwriting counted in. */
+  private level(key: string, b: Board, size: (id: string) => Size, on: Setting, at: { x: number; y: number }, s: Size): { x: number; y: number } | undefined {
+    const [all, of] = this.crowd(key, b, size, true), boxes = all.cards.map(c => boxOf(c, of)), ys = [at.y, ...boxes.flatMap(o => [o.y + o.h + 6, o.y - s.h - 6, o.y - s.h - 6 - on.lead])].map(y => seat(on, {}, y, true))
+    const y = ys.filter(y => y >= 0 && !boxes.some(o => meets({ x: at.x, y, ...s }, o, 3))).sort((p, q) => Math.abs(p - at.y) - Math.abs(q - at.y))[0]
+    return y === undefined ? undefined : { x: at.x, y }
   }
   /**
    * How large something is that came ready written is known only once it lies
@@ -569,12 +579,12 @@ export class Desk implements Hand {
       // Pressed near the edge of a page, words would come out as a thin strip down it. They begin as far to the left as they need to.
       const wants = on && !alone ? Math.min(box.w, roomAt(on, on.left)) : 0, at = o.at && !ids.length ? (wants && roomAt(on!, o.at.x) < wants ? { x: Math.round(on!.left), y: o.at.y } : o.at) : null
       let free = at ? clearOf(...this.crowd(key, b, size), at, box) : this.placed(b, size, key, up, box); if (at && wants && roomAt(on!, free.x) < wants) free = this.placed(b, size, key, up, box)
-      const p = on && at ? { x: free.x, y: seat(on, {}, free.y, true) } : free
+      const near = on && at && o.size ? this.level(key, b, size, on, at, box) : undefined, p = near ?? (on && at ? { x: free.x, y: seat(on, {}, free.y, true) } : free)
       // A ready-made drawing takes what room it needs, as that changes with what is put into it.
       const made = addCard(b, { ...p, ...((on && !alone) || drawing ? { w: !on ? 760 : up === SLIDE ? roomAt(on, p.x) : Math.min(own, roomAt(on, p.x)), fit: true } : { w: box.w }), doc, mark: o.mark, h: o.size?.h ?? 60, ...(drawing && { wide: box.w }) }, { id: up, spot: ids.length ? undefined : o.spot })
       b = made.board; ids.push(made.card.id)
     }
-    this.change(key, b); this.keepOff(key, ids, o.at); this.pick(key, ids); if (ids[0]) this.reveal(key, ids[0])
+    this.change(key, b); if (!o.size) this.keepOff(key, ids, o.at); this.pick(key, ids); if (ids[0]) this.reveal(key, ids[0])
     return ids
   }
 

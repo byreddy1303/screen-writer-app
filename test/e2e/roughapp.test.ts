@@ -105,6 +105,14 @@ test('its pen, its highlighter, words and what is chosen can be gold, chalk or c
   await tool('Pen'); await p.locator('.pad .inks [aria-label="Colour 2"]').click(); assert.deepEqual(await sheet('[s.prefs.finish, s.prefs.color]'), ['', was], 'and the pen is an ordinary one again')
 })
 
+test('there are empty drawings for every subject, as large as they are wanted', async () => {
+  const was = await sheet<number>('l.length'); await tool('K-maps, tables, trees'); await pause(200); const forms = p.locator('.forms'); for (const h of ['Processes and memory', 'Networks and numbers']) await forms.getByRole('heading', { name: h }).scrollIntoViewIfNeeded(); await p.screenshot({ path: `${OUT}/rough-forms.png` })
+  await forms.getByRole('button', { name: 'Page frames', exact: true }).click(); await pause(300); const few = (await sheet<number>('l.length')) - was; assert.ok(few > 1, 'it lies on the sheet')
+  // With more frames there is more of it.
+  await tool('K-maps, tables, trees'); await pause(200); await p.getByRole('button', { name: 'Size: Page frames' }).click(); await pause(200); await p.screenshot({ path: `${OUT}/rough-size.png` }); for (let i = 0; i < 2; i++) { await p.getByRole('button', { name: 'More frames' }).click(); await pause(80) } await p.getByRole('button', { name: 'Draw it' }).click(); await pause(300)
+  assert.ok((await sheet<number>('l.length')) > was + few, 'and so does the larger one'); await tool('Undo'); await tool('Undo'); assert.equal(await sheet('l.length'), was)
+})
+
 test('by night it is dark, like the rest of the app', async () => {
   await p.evaluate(() => document.documentElement.classList.add('night')); await tool('Eraser'); await pause(150)
   assert.equal(await p.locator('.pad').evaluate(e => e.classList.contains('dark')), true)

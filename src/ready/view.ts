@@ -33,8 +33,10 @@ export class View {
   scene!: Scene
   /** What it said last that could be drawn, to go on showing while something is half typed. */
   private good: { fig: string; scene: Scene } | null = null
-  /** Tried out, and not kept yet. */
-  private draft: Kept | null = null
+  private tried: Kept | null = null
+  /** Tried out, and not kept yet. Until it is, nothing on the page makes way for it, so that undoing it puts everything back. */
+  private get draft() { return this.tried }
+  private set draft(k: Kept | null) { this.tried = k; this.el.classList.toggle('trying', !!k) }
   private box: HTMLInputElement | null = null
   private at: string | null = null
   private queued = 0

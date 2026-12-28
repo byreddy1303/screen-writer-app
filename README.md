@@ -69,7 +69,7 @@ Everything a white slide holds can be typed straight on a page of paper, in amon
 
 ![A schedule filled in from the question, with its answer beside it](docs/ready.png)
 
-About 250 drawings that come up in the GATE papers CS and DA, so that you never have to rule a table or draw a tree again: K-maps, truth tables, counters, cache tables, pipelines, trees, heaps, graphs, automata, parsing tables, flow graphs, schedules, page tables, B+ trees, dependencies, subnets, windows, matrices, distributions, clocks and calendars.
+More than 260 drawings that come up in the GATE papers CS and DA, so that you never have to rule a table or draw a tree again: K-maps, truth tables, counters, cache tables, pipelines, trees, heaps, graphs, recurrences, loops, automata, parsing tables, flow graphs, schedules, page tables, B+ trees, dependencies, subnets, windows, matrices, distributions, clocks and calendars.
 
 Press **K** on a page, or **Ready-made drawings** in the tray, and type its name. In a note, type **/** and its name.
 

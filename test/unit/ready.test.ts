@@ -17,7 +17,7 @@ const settings = (id: string): Vals[] => {
 const quietly = <T>(f: () => T): { r: T; said: unknown[] } => { const was = console.error, said: unknown[] = []; console.error = (...a) => { said.push(a) }; try { return { r: f(), said } } finally { console.error = was } }
 
 test('there are many, each with a name and a place of its own', () => {
-  assert.ok(FIGURES.length > 240); assert.equal(new Set(FIGURES.map(f => f.id)).size, FIGURES.length); const known = SUBJECTS.map(s => s[0]); for (const f of FIGURES) { assert.ok(f.name && known.includes(f.in), f.id); for (const s of f.also ?? []) assert.ok(known.includes(s) && s !== f.in, f.id); const keys = (f.asks ?? []).map(a => a.k); assert.equal(new Set(keys).size, keys.length, f.id) }
+  assert.ok(FIGURES.length > 260); assert.equal(new Set(FIGURES.map(f => f.id)).size, FIGURES.length); const known = SUBJECTS.map(s => s[0]); for (const f of FIGURES) { assert.ok(f.name && known.includes(f.in), f.id); for (const s of f.also ?? []) assert.ok(known.includes(s) && s !== f.in, f.id); const keys = (f.asks ?? []).map(a => a.k); assert.equal(new Set(keys).size, keys.length, f.id) }
   for (const [s] of SUBJECTS) assert.ok(FIGURES.filter(f => f.in === s).length > 10, s)
 })
 test('every one draws, with every choice, and nothing in it is out of place', () => {

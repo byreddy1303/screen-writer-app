@@ -76,3 +76,20 @@ test('on a PDF the notes open beside the slide, and it is laid on the white one'
   assert.equal(await f.locator('.sheet.noted .readymade .drawn').count(), 1); assert.equal(await f.locator('.sheet[data-sheet="1"] .readymade').count(), 0, 'the slide itself stays as it was')
   await f.locator('.card .readymade .frame').click({ position: { x: 5, y: 5 } }); await pause(250); await p.keyboard.press('1'); await pause(1200); await p.keyboard.press('Control+2'); await pause(1500); assert.equal(await p.locator('.slip .drawn').count(), 1, 'among the key points of every PDF')
 })
+/** By hand, from one place to another. */
+const draw = async (x: number, y: number, long = 120) => { await p.mouse.move(x, y); await p.mouse.down(); for (let i = 1; i <= 10; i++) await p.mouse.move(x + (long * i) / 10, y + (i % 2 ? 5 : -5)); await p.mouse.up(); await pause(80) }
+const oneMore = async () => { await press('Change'); await f.locator('.rdata').getByRole('button', { name: /^More/ }).first().click(); await pause(900); await f.locator('.rdata').getByRole('button', { name: 'Done' }).click(); await pause(300) }
+test('handwriting is never covered, goes down as one piece when a drawing gets more rows, and comes back with undo', async () => {
+  await book('Room'); await p.keyboard.press('p'); await pause(200); await draw(520, 420); await draw(520, 470); await pause(200); const foot = await f.evaluate(() => (window as any).reader.desk.inkFoot('1') as number)
+  await put('truth table', 430, 140); await p.keyboard.press('Escape'); await pause(300); let [c] = await cards(); assert.ok(c.y >= foot - 4, `under what is written, as it doesn’t fit above it: ${c.y} and ${foot}`)
+  // One line on it and two under it.
+  await f.evaluate(() => scrollTo(0, 320)); await pause(400); const b = await box(drawing()); await draw(b.x + 60, b.y + b.height * 0.6); await draw(b.x + 60, b.y + b.height + 60); await draw(b.x + 60, b.y + b.height + 110); await pause(1000); const was = await ink(), tall = c.h; assert.equal(was.length, 5)
+  await oneMore(); [c] = await cards(); assert.ok(c.h > tall + 150); const now = await ink(), by = now.map((q, i) => Math.round(q[1] - was[i][1])); assert.deepEqual(by.slice(0, 3), [0, 0, 0], 'what is above it and on it stays'); assert.ok(by[3] > 100 && by[3] === by[4], `both lines under it by as much: ${by}`)
+  await p.keyboard.press('Control+z'); await pause(700); assert.deepEqual((await ink()).map(q => Math.round(q[1])), was.map(q => Math.round(q[1])), 'undone, everything is where it was'); await p.keyboard.press('Control+Shift+z'); await pause(700); assert.deepEqual((await ink()).map(q => Math.round(q[1])), now.map(q => Math.round(q[1])))
+})
+test('what is written on a drawing on a white slide is still on it when the slide is opened again', async () => {
+  const [c] = await Promise.all([p.waitForEvent('filechooser'), p.keyboard.press('Control+o')]); await c.setFiles([{ name: 'Lecture 9.pdf', mimeType: 'application/pdf', buffer: Buffer.from(await deck('Digital Logic', ['Ring counter', 'Mod 6'])) }]); await pause(1800); f = await inner(p); await f.evaluate('window.__name = f => f'); await f.waitForSelector('#controls:not([hidden])')
+  await f.getByRole('button', { name: 'Notes', exact: true }).click(); await pause(800); const s = await box(f.locator('.sheet.noted').first()); await put('processor sched', s.x + 60, s.y + 40); await p.keyboard.press('Escape'); await pause(300)
+  const b = await box(drawing()); await p.keyboard.press('p'); await pause(200); await draw(b.x + 160, b.y + b.height * 0.8, 50); await draw(b.x + 40, b.y + b.height + 40, 50); await pause(1200); const was = (await ink()).map(q => q.map(Math.round)); await f.evaluate(() => (window as any).flush()); await pause(400)
+  await p.reload(); await p.waitForSelector('body.ready'); await pause(600); await p.locator('.card').filter({ has: p.getByRole('button', { name: /^Open Lecture 9/ }) }).locator('.open').first().click(); await pause(2300); f = await inner(p); await f.waitForSelector('.readymade .drawn'); await pause(1200); assert.deepEqual((await ink()).map(q => q.map(Math.round)), was)
+})
