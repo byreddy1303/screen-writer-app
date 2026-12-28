@@ -14,7 +14,9 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
         with: { ref: main, path: kalam }
-      - run: cd kalam && npm ci --no-audit --no-fund 2>&1 | tail -3 && npm run build 2>&1 | tail -3
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: set -o pipefail; cd kalam && npm ci --no-audit --no-fund 2>&1 | tail -12 && npm run build 2>&1 | tail -5
       - run: bash scripts/build.sh && bash Tests/mac/allow.sh
       - run: cp Tests/mac/kalam.mts kalam/test/e2e/joystick.mts && cd kalam && HAND=$PWD/../build/hand npx tsx test/e2e/joystick.mts
         timeout-minutes: 6
