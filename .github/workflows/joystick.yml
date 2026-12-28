@@ -1,14 +1,16 @@
 name: Joystick
 on: { push: { branches: [joystick] } }
 permissions: { contents: read }
+concurrency: { group: joystick, cancel-in-progress: true }
 jobs:
-  probe:
+  mac:
     strategy: { fail-fast: false, matrix: { mac: [xcode-27, macos-26] } }
     runs-on: ${{ matrix.mac }}
-    timeout-minutes: 8
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
-      - run: bash probe/run.sh
+      - run: bash scripts/build.sh
+      - run: bash Tests/mac/run.sh
+      - run: bash scripts/dmg.sh
       - if: always()
-        uses: actions/upload-artifact@v4
-        with: { name: "probe-${{ matrix.mac }}", path: out }
+        run: bash scripts/send.sh /tmp/out/*.jpg
