@@ -196,3 +196,27 @@ test('a pen just picked up stays in hand, and saving never touches what is writt
   const same = await f.evaluate(async () => { const { doc } = window.reader.w as any, was = [...doc.items]; let news = 0; const f = doc.onchange; doc.onchange = (s: unknown) => { news++; f(s) }; await new Promise(r => setTimeout(r, 1200)); doc.onchange = f; return { unsaved: doc.unsaved, news, same: doc.items.every((i: unknown, n: number) => i === was[n]) } })
   assert.deepEqual(same, { unsaved: false, news: 0, same: true }, 'it is saved, and nothing on the page was as much as painted again for that')
 })
+
+test('ink at the left edge of a slide, and past it, is seen whole wherever the tray stands', async () => {
+  const inked = async (x: number, y: number, w: number, h: number) => p.evaluate(async ([shot, x, y, w, h, ink]) => {
+    const i = new Image(); i.src = shot as string; await i.decode(); const c = new OffscreenCanvas(i.width, i.height).getContext('2d')!; c.drawImage(i, 0, 0)
+    const d = c.getImageData(x as number, y as number, w as number, h as number).data, [r, g, b] = [1, 3, 5].map(n => parseInt((ink as string).slice(n, n + 2), 16)); let n = 0
+    for (let k = 0; k < d.length; k += 4) if (Math.abs(d[k] - r) + Math.abs(d[k + 1] - g) + Math.abs(d[k + 2] - b) < 120) n++
+    return n
+  }, [`data:image/png;base64,${(await p.screenshot({ scale: 'css' })).toString('base64')}`, x, y, w, h, INK] as const)
+  let row = 0
+  for (const view of ['Scroll view', 'Slide view']) for (const notes of [false, true]) for (const edge of ['bottom', 'left', 'right']) {
+    const what = `${view}, ${notes ? 'notes' : 'no notes'}, tray at the ${edge}`, k = String(5 + (row % 2)), v = 0.16 + (row >> 1) * 0.12; row++
+    const other = f.getByRole('button', { name: view, exact: true }); if (await other.count()) { await other.click(); await pause(500) }
+    await go(k, notes); await pen(true); await f.evaluate(e => { const w = window.reader.w as any; w.setPrefs({ dock: { edge: e, pos: 0.5 } }); w.bar.layout() }, edge); await pause(500)
+    const at = await f.evaluate(k => { const r = document.querySelector(`#stage .sheet[data-sheet="${k}"]`)!.getBoundingClientRect(), t = (window.reader.w as any).bar.el.getBoundingClientRect(), s = document.scrollingElement!; return { l: r.x, r: r.right, tl: t.x, tr: t.right, over: s.scrollWidth - s.clientWidth } }, k)
+    if (edge !== 'bottom') assert.ok(at.tr <= at.l || at.tl >= at.r, `${what}: it covers none of the slide: ${JSON.stringify(at)}`)
+    assert.ok(at.over <= 0, `${what}: nothing to scroll sideways while the slide fits`)
+    // One stroke well inside, and straight after it another from outside the slide to inside.
+    const b = await box(`#stage .sheet[data-sheet="${k}"]`), y = b.y + b.height * v
+    await stroke(p, wave(b.x + 40, y, 60)); await stroke(p, wave(b.x - 14, y + 12, 50)); await pause(300)
+    const out = () => inked(b.x - 15, y - 2, 14, 30), inside = () => inked(b.x + 1, y - 10, 30, 40)
+    assert.ok(await out() > 12, `${what}: seen outside the slide: ${await out()}`); assert.ok(await inside() > 25, `${what}: and on its edge: ${await inside()}`)
+    await pause(700); assert.ok(await out() > 12, `${what}: and still there once it is saved`)
+  }
+})
