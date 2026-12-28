@@ -11,7 +11,9 @@ import { titleOf } from '../notes/keep'
 import { files, kv } from '../platform/kv'
 import { fileName, saveInk, type Meta } from '../platform/library'
 import { Doc, inLight, isDark, isNotes, keyOf, pathOf } from './document'
-import { brief, plan, range, type Box, type Leaf, type Options, type Where } from './plan'
+import { linksOnto } from './links'
+import { cutter, portion, type Gap } from './parting'
+import { brief, LONGEST, plan, range, type Box, type Leaf, type Options, type Where } from './plan'
 
 export interface Making { doc: Doc; meta: Meta; items(): readonly Item[]; now(): string; picked(): string[]; give(b: Blob | Uint8Array, name: string): void; slides: boolean }
 interface Extra { ink: boolean; hand: boolean; open: boolean; pins: boolean; light: boolean; /** Only notes with these marks; null for all of them. */ kinds: (MarkKind | 'plain')[] | null }
@@ -83,6 +85,7 @@ export function maker(m: Making) {
     shown.set(key, { of, how, made }); return made
   }
   const items = () => { const l = [...lie.values()], out = new Set(l.flatMap(c => c.del)); return [...m.items().filter(i => !out.has(i)), ...l.flatMap(c => c.add)].filter(i => { const k = keyOf(i); return !!k && (isNotes(k) ? wish.hand && !wish.kinds : wish.ink) }) }
+  const partings = new Map<string, Promise<{ gaps: Gap[]; tall: number }>>()
   /** Work out the pages again for what is chosen now. */
   async function replan(): Promise<Leaf[]> {
     if (!mine) return []
@@ -92,7 +95,8 @@ export function maker(m: Making) {
     // What is typed on the pages themselves is part of them, as it is now rather than when it was last saved.
     for (const k of want) if (mine.typable(k)) mine.boards.set(k, doc.boardOf(k))
     const marks = items(), parts = want.map(slide => { const p = mine!.whole(marks, slide); return { slide, w: p.w, h: p.h, notes: wish.where === 'none' ? [] : doc.notesOf(slide).filter(k => mine!.boardOf(k).cards.length || ink.has(k)).map(key => { const n = mine!.whole(marks, key); return { key, w: n.w, h: n.h } }) } })
-    return plan(parts, wish)
+    // A long note goes on from page to page. Where it can be parted is seen from the note itself.
+    return plan(parts, wish, await cutter(mine, marks, parts.flatMap(p => [{ key: p.slide, w: p.w, h: p.h }, ...p.notes]).filter(n => n.h > n.w * 0.75 && (wish.paper === 'a4' ? n.h > n.w * 1.05 || +wish.per > 1 : n.h > LONGEST / 2)).map(n => n.key), partings, k => `${k}|${wish.hand} ${wish.open} ${wish.kinds} ${wish.ink}`))
   }
 
   /* ---------- looking at it ---------- */
@@ -111,8 +115,8 @@ export function maker(m: Making) {
     if (!l) { const p = await (await mine!.press()).picture_(frontHtml(), frontSize().w, frontSize().h, z); if (p && t === turn) g.drawImage(p, 0, 0); return }
     for (const b of l.boxes) {
       if (!b.key) { ruled(b, (x1, y1, x2, y2) => { g.strokeStyle = '#b9cfe9'; g.lineWidth = 0.8 * z; g.beginPath(); g.moveTo(x1 * z, y1 * z); g.lineTo(x2 * z, y2 * z); g.stroke() }); continue }
-      const all = mine!.whole(items(), b.key), p = await pictureOf(b.key, Math.min(4, (b.w * z) / all.w)); if (t !== turn) return
-      g.drawImage(p, b.x * z, b.y * z, b.w * z, b.h * z)
+      const all = mine!.whole(items(), b.key), p = await pictureOf(b.key, Math.min(4, (b.w * z) / all.w, 30000 / all.h)), { from, to } = b.part ?? { from: 0, to: 1 }; if (t !== turn) return
+      g.drawImage(p, 0, from * p.height, p.width, (to - from) * p.height, b.x * z, b.y * z, b.w * z, b.h * z)
       if (l.boxes.length > 1 || wish.paper === 'a4') { g.strokeStyle = '#c3ccd9'; g.lineWidth = 0.6 * z; g.strokeRect(b.x * z, b.y * z, b.w * z, b.h * z) }
       if (!isNotes(b.key)) { const own = mine!.page(b.key), k = b.w / all.w; for (const q of pinned(b.key)) { const x = (b.x + (all.x + q.spot.x * own.own.w) * k) * z, y = (b.y + (all.y + q.spot.y * own.own.h) * k) * z, r = 8.5 * k * z * (own.w / 842); g.beginPath(); g.arc(x, y, r + 1.4 * k * z, 0, 7); g.fillStyle = '#fff'; g.fill(); g.beginPath(); g.arc(x, y, r, 0, 7); g.fillStyle = q.c; g.fill(); g.fillStyle = '#fff'; g.font = `700 ${r * 1.25}px "Anek Latin Variable", sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(String(q.n), x, y + r * 0.08) } }
     }
@@ -161,24 +165,26 @@ export function maker(m: Making) {
     const words = async (s: string, size: number) => { const id = `${s}|${size}`; let i = stamps.get(id); if (!i) { const k = 4, c = new OffscreenCanvas(4, 4), g = c.getContext('2d')!, f = `600 ${size * k}px "Eczar Variable", "Tiro Telugu", serif`; g.font = f; c.width = Math.ceil(g.measureText(s).width) + 8; c.height = Math.ceil(size * k * 1.5); g.font = f; g.fillStyle = '#59617d'; g.textBaseline = 'alphabetic'; g.fillText(s, 0, size * k * 1.1); stamps.set(id, (i = await out.embedPng(await (await blobOf(c)).arrayBuffer()))) } return i }
     if (wish.front) await addFront(out)
     // Slides just as they are keep their links, so those pages are taken whole.
-    const whole = l.every(x => x.boxes.length === 1 && x.boxes[0].key && !light.has(x.boxes[0].key) && Math.abs(x.w - x.boxes[0].w) < 0.01 && Math.abs(x.h - x.boxes[0].h) < 0.01), copies = whole ? await out.copyPages(part, l.map(x => at.get(x.boxes[0].key!)!)) : []
-    const forms = new Map<string, Awaited<ReturnType<PDFDocument['embedPage']>>>()
+    const whole = (x: Leaf) => { const [b] = x.boxes; return x.boxes.length === 1 && !!b.key && !b.part && !light.has(b.key) && Math.abs(x.w - b.w) < 0.01 && Math.abs(x.h - b.h) < 0.01 }, taken = l.filter(whole), copies = new Map((await out.copyPages(part, taken.map(x => at.get(x.boxes[0].key!)!))).map((p, i) => [taken[i], p]))
+    // The rest are drawn, all brought over at once, so that what several share is in the file only once.
+    const nameOf = (b: Box) => `${b.key}|${b.part?.from ?? 0}`, drawn = [...new Map(l.filter(x => !copies.has(x)).flatMap(x => x.boxes).filter(b => b.key && !light.has(b.key)).map(b => [nameOf(b), b])).values()]
+    const shapes = await out.embedPages(drawn.map(b => part.getPage(at.get(b.key!)!)), drawn.map(b => { const c = part.getPage(at.get(b.key!)!).getCropBox(), { from, to } = b.part ?? { from: 0, to: 1 }; return { left: c.x, right: c.x + c.width, bottom: c.y + c.height * (1 - to), top: c.y + c.height * (1 - from) } })), forms = new Map(drawn.map((b, i) => [nameOf(b), shapes[i]]))
     for (const [i, x] of l.entries()) {
-      const page = whole ? out.addPage(copies[i]) : out.addPage([x.w, x.h])
+      const taken = copies.get(x), page = taken ? out.addPage(taken) : out.addPage([x.w, x.h])
       for (const b of x.boxes) {
         const y = x.h - b.y - b.h
         if (!b.key) { ruled(b, (x1, y1, x2, y2) => page.drawLine({ start: { x: x1, y: x.h - y1 }, end: { x: x2, y: x.h - y2 }, thickness: 0.7, color: rgb(0.73, 0.81, 0.91) })); continue }
-        if (!whole) {
-          if (light.has(b.key)) page.drawImage(await out.embedJpg(await (await blobOf(await inLight(d, ink, b.key, Math.min(4, 2000 / d.whole(ink, b.key).w), true), 'image/jpeg', 0.9)).arrayBuffer()), { x: b.x, y, width: b.w, height: b.h })
+        if (!taken) {
+          if (light.has(b.key)) page.drawImage(await out.embedJpg(await (await blobOf(portion(await inLight(d, ink, b.key, Math.min(4, 2000 / d.whole(ink, b.key).w), true), b.part), 'image/jpeg', 0.9)).arrayBuffer()), { x: b.x, y, width: b.w, height: b.h })
           else {
-            const from = part.getPage(at.get(b.key)!), r = ((from.getRotation().angle % 360) + 360) % 360, c = from.getCropBox()
-            let f = forms.get(b.key); if (!f) forms.set(b.key, (f = await out.embedPage(from, { left: c.x, bottom: c.y, right: c.x + c.width, top: c.y + c.height })))
+            const r = ((part.getPage(at.get(b.key)!).getRotation().angle % 360) + 360) % 360, f = forms.get(nameOf(b))!
             // A page that was turned is drawn lying down, so it is stood up as it goes in.
             page.drawPage(f, r === 90 ? { x: b.x, y: y + b.h, width: b.h, height: b.w, rotate: degrees(-90) } : r === 180 ? { x: b.x + b.w, y: y + b.h, width: b.w, height: b.h, rotate: degrees(180) } : r === 270 ? { x: b.x + b.w, y, width: b.h, height: b.w, rotate: degrees(90) } : { x: b.x, y, width: b.w, height: b.h })
           }
           if (x.boxes.length > 1 || wish.paper === 'a4') page.drawRectangle({ x: b.x, y, width: b.w, height: b.h, borderColor: rgb(0.76, 0.8, 0.85), borderWidth: 0.6 })
+          linksOnto(page, part.getPage(at.get(b.key)!), { x: b.x, y, w: b.w }, b.part)
         }
-        if (!isNotes(b.key)) { const own = d.page(b.key), all = d.whole(ink, b.key), k = b.w / all.w, r = 8.5 * k * (own.w / 842), turned = whole && page.getRotation().angle % 360, box = page.getCropBox(), o = whole ? box : { x: 0, y: 0 }; if (!turned) for (const q of pinned(b.key)) { const cx = o.x + b.x + (all.x + q.spot.x * own.own.w) * k, cy = o.y + x.h - (b.y + (all.y + q.spot.y * own.own.h) * k), s = String(q.n), size = r * 1.3; page.drawCircle({ x: cx, y: cy, size: r + 1.4 * k, color: rgb(1, 1, 1) }); page.drawCircle({ x: cx, y: cy, size: r, color: hex(q.c) }); page.drawText(s, { x: cx - bold.widthOfTextAtSize(s, size) / 2, y: cy - size * 0.35, size, font: bold, color: rgb(1, 1, 1) }) } }
+        if (!isNotes(b.key)) { const own = d.page(b.key), all = d.whole(ink, b.key), k = b.w / all.w, r = 8.5 * k * (own.w / 842), turned = !!taken && page.getRotation().angle % 360, box = page.getCropBox(), o = taken ? box : { x: 0, y: 0 }; if (!turned) for (const q of pinned(b.key)) { const cx = o.x + b.x + (all.x + q.spot.x * own.own.w) * k, cy = o.y + x.h - (b.y + (all.y + q.spot.y * own.own.h) * k), s = String(q.n), size = r * 1.3; page.drawCircle({ x: cx, y: cy, size: r + 1.4 * k, color: rgb(1, 1, 1) }); page.drawCircle({ x: cx, y: cy, size: r, color: hex(q.c) }); page.drawText(s, { x: cx - bold.widthOfTextAtSize(s, size) / 2, y: cy - size * 0.35, size, font: bold, color: rgb(1, 1, 1) }) } }
       }
       if (wish.title) { const s = await words(name, 11); page.drawImage(s, { x: headX(x), y: x.h - headY() - 4.4, width: s.width / 4, height: s.height / 4 }) }
       if (wish.numbers) { const s = String(i + 1 + (wish.front ? 1 : 0)); page.drawText(s, { x: x.w / 2 - plain.widthOfTextAtSize(s, 9.5) / 2, y: footY(), size: 9.5, font: plain, color: rgb(0.35, 0.38, 0.49) }) }
