@@ -8,10 +8,12 @@ import { Typing } from '../app/typing'
 import { h, menu, open, pageFor, type Choice } from '../app/ui'
 import { fetchPicture, lookAt } from '../app/web'
 import { faceOf } from '../core/faces'
+import type { Also } from '../core/doc'
 import { bounds } from '../core/geometry'
 import { FONTS, type Item, type Prefs } from '../core/types'
 import { uid, type Writer } from '../core/writer'
 import { isNotes, pathOf, type Doc } from '../pages/document'
+import { keyOf } from '../pages/keys'
 import { files, kv } from '../platform/kv'
 import { wordsKey, type Meta } from '../platform/library'
 import { draw } from './diagram'
@@ -69,7 +71,7 @@ export class Desk implements Hand {
   at: string | null = null
   private sel = new Set<string>()
   private line: string | null = null
-  editing: { key: string; id: string; before: Board; was: JSONContent; fresh: boolean; /** The pen was out, and comes back afterwards. */ pen: boolean; /** It was begun with the text tool, which goes on being the tool in hand. */ tool?: boolean } | null = null
+  editing: { key: string; id: string; before: Board; /** The ink as it was when it was begun. */ stood: readonly Item[]; was: JSONContent; fresh: boolean; /** The pen was out, and comes back afterwards. */ pen: boolean; /** It was begun with the text tool, which goes on being the tool in hand. */ tool?: boolean } | null = null
   readonly typing: Typing
   /** What is typed straight on white slides. */
   readonly flow = new Flow(this)
@@ -77,7 +79,7 @@ export class Desk implements Hand {
   private timer = 0
   private chain: Promise<void> = Promise.resolve()
   /** The latest thing done, so that what settles by itself afterwards is undone with it. */
-  private last: { key: string; before: Board; after: Board } | null = null
+  private last: { key: string; before: Board; after: Board; also: Also } | null = null
   /** White slides waiting for their first note, by page. */
   private waiting = new Map<string, string>()
   private urls = new Map<string, Promise<string | null>>()
@@ -207,19 +209,27 @@ export class Desk implements Hand {
   private inside(key: string, b: Board) { const on = this.setting(key); return on ? within(on, b) : b }
   quiet = (key: string, b: Board, ink: Item[] = []) => {
     // A card that makes way for one being written in takes what was drawn on it along.
-    const was = this.boardOf(key), c = this.carry(key, was, b), moved = [...c.add, ...ink]
-    if (this.last?.key === key && this.last.after === was) this.last.after = c.board
+    const was = this.boardOf(key), c = this.carry(key, was, b), moved = [...c.add, ...ink], { doc } = this.r.w, mine = this.last?.key === key && this.last.after === was ? this.last : null
+    if (mine) mine.after = c.board
     this.put(key, c.board)
-    if (!this.flow.along(key, was, c.board, moved)) this.r.w.doc.amend(moved)
+    if (this.flow.along(key, was, c.board, moved)) return
+    // It is part of what was done last, and goes back with it. While a note is being written, that is seen to when it is done.
+    if (mine && this.editing?.key !== key) doc.extend(mine.also, moved.flatMap(i => doc.get(i.id) ?? []), moved); else doc.amend(moved)
   }
   /** Something was done to a note slide, and can be undone, with any ink that went with it. */
   change(key: string, next: Board, ink: { del: Item[]; add: Item[] } = { del: [], add: [] }, before = this.boardOf(key)) {
     next = this.inside(key, next)
     if (next === before && !ink.del.length && !ink.add.length) return
     this.adopt(key)
-    const s = (this.last = { key, before, after: next })
+    const s = (this.last = { key, before, after: next, also: { undo: () => this.back(s, s.after, s.before), redo: () => this.back(s, s.before, s.after), here: () => this.slides.has(key) } as Also })
     this.put(key, next)
-    this.r.w.doc.alongside({ undo: () => this.back(s, s.after, s.before), redo: () => this.back(s, s.before, s.after), here: () => this.slides.has(key) }, ink.del, ink.add)
+    this.r.w.doc.alongside(s.also, ink.del, ink.add)
+  }
+  /** Handwriting that has had to make way since these were the strokes, as it was then and as it is now. It is back where it was after this, until that is made one step with whatever it made way for. */
+  private pushed(key: string, stood: readonly Item[]): { del: Item[]; add: Item[] } {
+    const { doc } = this.r.w, del = stood.filter(i => { const now = doc.get(i.id); return now && now !== i && keyOf(i) === key }), add = del.map(i => doc.get(i.id)!)
+    doc.amend(del)
+    return { del, add }
   }
   private back(s: { key: string }, from: Board, to: Board) { this.done(); this.last = null; this.put(s.key, redone(this.boardOf(s.key), from, to)) }
   /** The blank slide that was waiting has something on it now, so it belongs to the document. */
@@ -403,7 +413,7 @@ export class Desk implements Hand {
     const v = this.view({ key, id: TEXT })
     if (!v?.editor || (this.editing?.key === key && this.editing.id === TEXT)) return
     this.done(); this.pick(key, [], null, false)
-    this.editing = { key, id: TEXT, before: this.boardOf(key), was: {}, fresh: false, pen: false }
+    this.editing = { key, id: TEXT, before: this.boardOf(key), stood: [], was: {}, fresh: false, pen: false }
     v.el.classList.add('editing'); this.typing.e = v.editor; this.typing.bar(); this.onlook()
   }
   /** Write in the text of a slide, where it was pressed. */
@@ -421,7 +431,7 @@ export class Desk implements Hand {
   })(this)
   private whose(e: Editor): { key: string; id: string } | null { for (const s of this.slides.values()) for (const [id, v] of s.cards) if (v.editor === e) return { key: s.key, id }; return null }
 
-  edit(key: string, id: string, where?: { clientX: number; clientY: number } | 'end' | 'all', o: { fresh?: boolean; before?: Board; pen?: boolean; tool?: boolean } = {}) {
+  edit(key: string, id: string, where?: { clientX: number; clientY: number } | 'end' | 'all', o: { fresh?: boolean; before?: Board; stood?: readonly Item[]; pen?: boolean; tool?: boolean } = {}) {
     if (this.editing?.key === key && this.editing.id === id) return
     if (id === TEXT) return this.write(key, where, o)
     this.done()
@@ -430,11 +440,11 @@ export class Desk implements Hand {
     const pen = o.pen ?? this.r.w.mode === 'draw'
     if (this.r.w.mode === 'draw') this.r.w.setMode('browse')
     if (cardOf(this.boardOf(key), id)?.min) this.turn(key, amend(this.boardOf(key), id, { min: undefined }))
-    const before = o.before ?? this.boardOf(key)
+    const before = o.before ?? this.boardOf(key), stood = o.stood ?? this.r.items()
     const v = s.cards.get(id)
     if (!v?.editor) return
     this.pick(key, [id], null, false)
-    this.editing = { key, id, before, was: v.editor.getJSON(), fresh: !!o.fresh, pen, tool: o.tool }
+    this.editing = { key, id, before, stood, was: v.editor.getJSON(), fresh: !!o.fresh, pen, tool: o.tool }
     v.el.classList.add('editing'); v.editor.setEditable(true, false); this.typing.e = v.editor
     const spot = where && typeof where === 'object' ? v.editor.view.posAtCoords({ left: where.clientX, top: where.clientY })?.pos : undefined
     // It takes the keyboard at once, or the first letter typed would be taken for a command.
@@ -465,9 +475,9 @@ export class Desk implements Hand {
     if (at.id === TEXT) { v?.el.classList.remove('editing'); this.flow.rest(at.key) } else if (v?.editor) {
       const doc = v.editor.getJSON(), now = this.boardOf(at.key), empty = blank({ doc } as Card)
       v.editor.setEditable(false, false); v.el.classList.remove('editing'); getSelection()?.removeAllRanges()
-      if (empty && at.fresh) this.put(at.key, at.before)
-      else if (empty) { v.doc = null; this.change(at.key, remove(now, [at.id]), undefined, at.before) }
-      else if (at.fresh || !same(doc, at.was)) { v.doc = doc; this.change(at.key, amend(now, at.id, { doc }), undefined, at.before) }
+      if (empty && at.fresh) { this.put(at.key, at.before); this.pushed(at.key, at.stood) }
+      else if (empty) { v.doc = null; this.change(at.key, remove(now, [at.id]), this.pushed(at.key, at.stood), at.before) }
+      else if (at.fresh || !same(doc, at.was)) { v.doc = doc; this.change(at.key, amend(now, at.id, { doc }), this.pushed(at.key, at.stood), at.before) }
     }
     if (at.pen) this.r.w.setMode('draw')
     this.onlook()
@@ -554,7 +564,7 @@ export class Desk implements Hand {
   /** A new card, ready to be written in: hanging from another, following it, or by itself. */
   add(how: 'under' | 'after' | 'free', key = this.target(), from: string | null = [...this.sel].at(-1) ?? null, at?: { x: number; y: number }, extra: Partial<Card> = {}, spot?: Spot, back: { pen?: boolean; tool?: boolean } = {}) {
     this.done()
-    const pen = back.pen ?? this.r.w.mode === 'draw', before = this.boardOf(key), t = treeOf(before), s = this.slides.get(key), size = s?.size ?? sizeIn(before), on = this.setting(key), was = from && how !== 'free' ? cardOf(before, from) : undefined
+    const pen = back.pen ?? this.r.w.mode === 'draw', before = this.boardOf(key), stood = this.r.items(), t = treeOf(before), s = this.slides.get(key), size = s?.size ?? sizeIn(before), on = this.setting(key), was = from && how !== 'free' ? cardOf(before, from) : undefined
     const up = how === 'free' || !from ? SLIDE : how === 'under' ? from : (t.parent.get(from) ?? SLIDE), like: Partial<Card> = { ...(was?.font && { font: was.font }), ...(was?.ink && { ink: was.ink }), ...(was?.size && { size: was.size }), ...(was?.box === false && how === 'after' && { box: false, fit: was.fit, wide: 0 }), ...extra }
     // Words on a page may run on to its other side; a branch stays as narrow as the rest of its tree.
     const box = { w: extra.w ?? (on ? CARD : was?.w ?? CARD), h: 46 }
@@ -565,7 +575,7 @@ export class Desk implements Hand {
     b = made.board
     // It comes straight after the one it follows.
     if (how === 'after' && from && up !== SLIDE) { const kin = t.kids.get(up) ?? [], next = kin[kin.indexOf(from) + 1]; if (next) b = hang(b, made.card.id, up, next) }
-    this.put(key, b); this.edit(key, made.card.id, 'end', { fresh: true, before, pen, tool: back.tool })
+    this.put(key, b); this.edit(key, made.card.id, 'end', { fresh: true, before, stood, pen, tool: back.tool })
     return made.card.id
   }
   /** The text tool was pressed here: write in what is there already, or begin something new. `wide` is how far it was dragged, to choose where lines wrap. */
@@ -1137,7 +1147,7 @@ export class Desk implements Hand {
   /** What a card says, as Markdown. */
   markdown(doc: JSONContent): string { const e = this.scribe; e.commands.setContent(doc, { emitUpdate: false }); return e.getMarkdown() }
   /** The note that has the window to itself just now. */
-  private big: { key: string; id: string; e: Editor; before: Board } | null = null
+  private big: { key: string; id: string; e: Editor; before: Board; stood: readonly Item[] } | null = null
   /** An editor for one card, opened large. */
   openLarge(box: HTMLElement, key: string, c: Card): Editor {
     const e = new EditorClass({
@@ -1145,7 +1155,7 @@ export class Desk implements Hand {
       editorProps: { attributes: { 'aria-label': 'Note', spellcheck: 'true' }, handlePaste: (_v, x) => !!x.clipboardData && putIn(e, x.clipboardData, { link: url => void this.typing.putLink(url), pictures: l => void this.typing.putPictures(l) }) },
       onTransaction: () => { if (this.typing.e === e) { this.typing.bar(); this.typing.around() } }, onUpdate: () => this.saveTyping(),
     })
-    this.big = { key, id: c.id, e, before: this.boardOf(key) }; this.typing.e = e; this.typing.bar(); e.commands.focus('end'); e.view.focus(); return e
+    this.big = { key, id: c.id, e, before: this.boardOf(key), stood: this.r.items() }; this.typing.e = e; this.typing.bar(); e.commands.focus('end'); e.view.focus(); return e
   }
   /** It is put back in its place, with what was written in it. One undo takes back all of that. */
   closeLarge() {
@@ -1154,8 +1164,8 @@ export class Desk implements Hand {
     clearTimeout(this.typingTimer); this.big = null; this.typing.e = null; this.typing.rest()
     const doc = big.e.getJSON(), now = this.boardOf(big.key), had = cardOf(big.before, big.id)?.doc
     big.e.destroy()
-    if (blank({ doc } as Card)) this.change(big.key, remove(now, [big.id]), undefined, big.before)
-    else if (!same(doc, had)) this.change(big.key, amend(now, big.id, { doc }), undefined, big.before)
+    if (blank({ doc } as Card)) this.change(big.key, remove(now, [big.id]), this.pushed(big.key, big.stood), big.before)
+    else if (!same(doc, had)) this.change(big.key, amend(now, big.id, { doc }), this.pushed(big.key, big.stood), big.before)
   }
   look(l: Look) { this.setLine({ look: l === 'line' ? undefined : l }) }
   hues = HUES

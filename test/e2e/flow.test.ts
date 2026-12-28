@@ -186,3 +186,30 @@ test('an answer folded away under its question is open in a PDF, with room for i
   const page = said.find(t => /How many are there/.test(t))!; assert.ok(page); assert.match(page, /Reason 8 for it/); assert.match(page, /The end of the page/, 'to its last line')
   await undo(3); assert.equal((await now()).text, had.text)
 })
+
+test('a node with ink on it that makes way for another goes back with its ink when that comes to nothing, or is undone', async () => {
+  await goto('4'); await p.keyboard.press('Escape'); await p.keyboard.press('Escape'); const had = await now(); await f.evaluate(() => { const d = (window as any).reader.desk; d.pick(d.target(), []) })
+  await p.keyboard.press('n'); await pause(250); await p.keyboard.type('Written first'); await p.keyboard.press('Escape'); await p.keyboard.press('Escape'); let b = await now(); const id = b.nodes.find(n => n.t === 'Written first')!.id
+  const node = (b: Awaited<ReturnType<typeof now>>) => b.nodes.find(n => n.id === id)!, c = node(b); await pen([c.x + 24, c.y + 34], [c.x + 90, c.y + 34]); b = await now(); const line = b.ink.at(-1)!, ink = (b: Awaited<ReturnType<typeof now>>) => b.ink.find(i => i.id === line.id)!
+  // Another is begun over it, by dragging from its dot, and pushes it down.
+  const begin = () => f.evaluate(([id, x, y]) => { const d = (window as any).reader.desk; d.pick(d.target(), []); d.add('free', d.target(), null, { x, y }); void id }, [id, c.x + 30, c.y - 20] as const)
+  await begin(); await pause(500); let q = await now(); const by = node(q).y - c.y; assert.ok(by > 8, `it makes way: ${by}`); near(ink(q).y - line.y, by, 0.6, 'with its ink')
+  await p.keyboard.press('Escape'); await pause(400); q = await now(); assert.equal(q.nodes.length, b.nodes.length); near(node(q).y, c.y, 0.6, 'back when nothing was written'); near(ink(q).y, line.y, 0.6, 'and its ink too')
+  await begin(); await p.keyboard.type('A longer note, of so many words that it needs more than one line to say them all, and pushes on'); await pause(900); await p.keyboard.press('Escape'); await pause(300); q = await now(); const far = node(q).y - c.y; assert.ok(far > by, `further, for a taller one: ${far}`); near(ink(q).y - line.y, far, 0.6, 'with its ink')
+  await undo(); q = await now(); assert.equal(q.nodes.length, b.nodes.length); near(node(q).y, c.y, 0.6, 'undone, it is back'); near(ink(q).y, line.y, 0.6, 'and so is its ink')
+  await redo(); q = await now(); near(node(q).y - c.y, far, 1, 'and done again'); near(ink(q).y - line.y, far, 1, 'with its ink'); await undo(3); void had
+})
+
+test('words that are cut or copied take the ink on them along, on the same slide and to another', async () => {
+  await goto('3'); await p.keyboard.press('Escape'); const had = await now(); await paste('Moving words about\n\nThis line stays here.\n\nThe last of them.'); await p.keyboard.press('Escape')
+  const line = async (t: string) => { const q = await word(t); await pen([q.x, q.y + q.h + 1], [q.x + q.w, q.y + q.h + 1]) }, off = async (t: string) => { const q = await word(t), all = (await now()).ink.map(i => ({ x: i.x - q.x, y: i.y - q.y - q.h })); return all.filter(o => Math.abs(o.x) < 4 && o.y > -4 && o.y < 8).length }
+  await line('Moving words'); assert.equal(await off('Moving words'), 1); const n = (await now()).ink.length
+  // Cut, and pasted at the end.
+  const q = await word('Moving words'); await press(q.x + 4, q.y + q.h / 2, 3); await p.keyboard.press('Control+x'); await pause(1000); assert.equal((await now()).ink.length, n - 1, 'it goes with its words'); assert.ok(!(await now()).text.includes('Moving words'))
+  await p.keyboard.press('Control+End'); await p.keyboard.press('Enter'); await p.keyboard.press('Control+v'); await pause(500); assert.equal(await off('Moving words'), 1, 'and comes with them'); assert.equal((await now()).ink.length, n)
+  await undo(3); assert.equal(await off('Moving words'), 1, 'undone, it is where it was'); assert.equal((await now()).ink.length, n); assert.match((await now()).text, /Moving words about\nThis line stays/)
+  // Copied to another slide: both have it.
+  const r = await word('Moving words'); await press(r.x + 4, r.y + r.h / 2, 3); await p.keyboard.press('Control+c'); await pause(200); await p.keyboard.press('Escape'); await p.keyboard.press('Escape'); assert.equal(await off('Moving words'), 1)
+  await goto('4'); const m = (await now()).ink.length; await p.keyboard.press('Escape'); await p.keyboard.press('Control+v'); await pause(700); assert.equal((await now()).ink.length, m + 1); assert.equal(await off('Moving words'), 1, 'on the other slide too')
+  await p.keyboard.press('Escape'); await undo(); assert.equal((await now()).ink.length, m); await goto('3'); await undo(3); void had
+})
