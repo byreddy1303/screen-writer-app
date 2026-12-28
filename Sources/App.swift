@@ -17,8 +17,8 @@ final class Knob {
 
   /// Anywhere on any screen, so long as half of it can still be seen and held.
   func put(_ p: NSPoint) {
-    let f = (Spot.nearest(p) ?? NSScreen.screens[0]).frame.insetBy(dx: 6, dy: 6), q = NSPoint(x: clamp(p.x, f.minX, f.maxX), y: clamp(p.y, f.minY, f.maxY))
-    window.setFrameOrigin(NSPoint(x: (q.x - window.frame.width / 2).rounded(), y: (q.y - window.frame.height / 2).rounded()))
+    let s = (Spot.nearest(p) ?? NSScreen.screens[0]).frame, f = s.insetBy(dx: 6, dy: 6), q = NSPoint(x: clamp(p.x, f.minX, f.maxX), y: clamp(p.y, f.minY, f.maxY))
+    window.setFrameOrigin(NSPoint(x: (q.x - window.frame.width / 2).rounded(), y: (q.y - window.frame.height / 2).rounded())); view.arrange(middle, in: s)
   }
   func home() { let f = (NSScreen.main ?? NSScreen.screens[0]).visibleFrame; put(NSPoint(x: f.maxX - 96, y: f.minY + f.height * 0.38)) }
   func resize(_ k: CGFloat) { let m = middle, a = KnobView.side(k); view.k = k; window.setContentSize(NSSize(width: a, height: a)); view.frame = NSRect(x: 0, y: 0, width: a, height: a); put(m); view.updateTrackingAreas() }

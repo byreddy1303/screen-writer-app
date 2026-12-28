@@ -80,9 +80,24 @@ final class KnobView: NSView {
   static let stickR: CGFloat = 29, bandIn: CGFloat = 30.5, bandOut: CGFloat = 44, buttonR: CGFloat = 11.5
   static func side(_ k: CGFloat) -> CGFloat { ((bandOut * k + 2 * buttonR + 5) * 2).rounded(.up) }
   private var c: CGPoint { CGPoint(x: bounds.midX, y: bounds.midY) }
+  /// Where the small buttons are round the knob: to close it, the menu, and slides.
+  private static let usual: [CGFloat] = [.pi / 4, 3 * .pi / 4, -.pi / 2]
+  private var round = KnobView.usual
   private func spot(_ p: Part) -> CGPoint {
-    let a: CGFloat = p == .close ? .pi / 4 : p == .menu ? 3 * .pi / 4 : -.pi / 2, d = Self.bandOut * k + 5
+    let a = round[p == .close ? 0 : p == .menu ? 1 : 2], d = Self.bandOut * k + 5
     return CGPoint(x: c.x + cos(a) * d, y: c.y + sin(a) * d)
+  }
+  /// Near an edge of the screen the buttons gather on the side that shows, each as near as can be to its usual place.
+  func arrange(_ at: CGPoint, in f: CGRect) {
+    let need = Self.bandOut * k + 5 + Self.buttonR + 2
+    let dx: CGFloat = at.x - f.minX < need ? 1 : f.maxX - at.x < need ? -1 : 0, dy: CGFloat = at.y - f.minY < need ? 1 : f.maxY - at.y < need ? -1 : 0
+    var best = Self.usual
+    if dx != 0 || dy != 0 {
+      let m = atan2(dy, dx), s: CGFloat = dx != 0 && dy != 0 ? 0.7 : 0.96, places = [m + s, m, m - s]
+      func off(_ a: [CGFloat]) -> CGFloat { var t: CGFloat = 0; for i in 0..<3 { let q = a[i] - Self.usual[i]; t += abs(atan2(sin(q), cos(q))) }; return t }
+      best = places; for o in [[0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]] { let a = o.map { places[$0] }; if off(a) < off(best) - 0.001 { best = a } }
+    }
+    if best != round { round = best; needsDisplay = true }
   }
   /// Without the permission the mark for it takes the place of the button for slides, and always shows.
   private var buttons: [Part] { (near ? [.close, .menu] : []) + (needsLeave ? [.leave] : near || slides ? [.slides] : []) }
