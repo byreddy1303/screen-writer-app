@@ -1,7 +1,7 @@
 import { find, homesOf, locate, OURS, restless, thingOf, viewOf, waits } from './anchor'
 import { above, meet, rectOf, stackAt, windowOf } from './frames'
 import { bounds, overlaps, union } from './geometry'
-import { atNight, colourCoat, isMarker, onMarker, paint, path2d, washOf, whiteCoat } from './paint'
+import { atNight, brightInk, colourCoat, isMarker, onMarker, paint, path2d, whiteCoat } from './paint'
 import type { Anchor, Cover, Item, LayerKey, Pt, Rect, Stroke } from './types'
 
 /** Highest z-index a page can use; the toolbar sits here and ink just below. */
@@ -541,7 +541,7 @@ export class Layer {
     if (isMarker(item) && this.outgrown(item)) return this.redraw()
     if (!isMarker(item)) { const now = this.sight.night() && this.sight.lit(item) ? atNight(item) : item; this.put('ink', item, c => paint(c, now), onMarker(now)) }
     // Nothing can be blended with another app, so there the colour is pure and the whole sheet is see-through.
-    else if (!this.sight.lit(item)) this.put('hl', item, c => { c.fillStyle = this.sight.glass() ? item.color : washOf(item, false); c.fill(path2d(item)) })
+    else if (!this.sight.lit(item)) this.put('hl', item, c => { c.fillStyle = brightInk(c, item, false, this.sight.glass()); c.fill(path2d(item)) })
     else {
       this.put('glow', item, c => { c.fillStyle = '#fff'; c.fill(path2d(item)) })
       this.put('hl', item, c => colourCoat(c, item))

@@ -14,8 +14,9 @@ const FINE = 80, W = WIDE * FINE, H = HIGH * FINE
 export interface Finish {
   id: string
   name: string
-  /** The colour that stands in for it wherever it can't be shown. */
+  /** The colour that stands in for it wherever it can't be shown, and the one that does so for a highlighter, which has to let words be read. */
   base: string
+  bright?: string
   /** It takes the colour of the ink, and is only a way of laying it on. */
   tinted?: true
   /** A line round the letters: its colour, or how much darker than the ink, how strong, and how wide. It lies under them and not on dark paper, unless it is all that `holds` them together. */
@@ -32,25 +33,27 @@ export const FINISHES: readonly Finish[] = [
   { id: 'stitch', name: 'Embroidery', base: '', tinted: true, body: 0.05, edge: { dark: 0.45, alpha: 0.5, w: 0.014 } },
   { id: 'glitter', name: 'Glitter', base: '', tinted: true, body: 0.045, edge: { dark: 0.3, alpha: 0.4, w: 0.012 } },
   { id: 'sketch', name: 'Sketch', base: '', tinted: true, body: 0.03, edge: { dark: 0.2, alpha: 0.92, w: 0.034, holds: true } },
-  { id: 'zari', name: 'Zari gold', base: '#9a6a12', body: 0.034, edge: { color: '#5a3804', alpha: 0.62, w: 0.017 } },
-  { id: 'silver', name: 'Silver', base: '#66717d', body: 0.034, edge: { color: '#2f3a46', alpha: 0.62, w: 0.017 } },
-  { id: 'copper', name: 'Copper', base: '#a04a24', body: 0.034, edge: { color: '#4e1c08', alpha: 0.6, w: 0.017 } },
-  { id: 'rose', name: 'Rose gold', base: '#a4574c', body: 0.034, edge: { color: '#5c211c', alpha: 0.56, w: 0.017 } },
-  { id: 'neel', name: 'Indigo vat', base: '#23419a', body: 0.02, edge: { color: '#0c1a52', alpha: 0.4, w: 0.018 } },
-  { id: 'kumkum', name: 'Haldi kumkum', base: '#cf3a16', body: 0.024, edge: { color: '#7c0f1c', alpha: 0.34, w: 0.018 } },
-  { id: 'peacock', name: 'Peacock', base: '#0a6c7f', body: 0.026, edge: { color: '#062c46', alpha: 0.45, w: 0.018 } },
-  { id: 'dusk', name: 'Dusk', base: '#a8327e', body: 0.024, edge: { color: '#3b1759', alpha: 0.32, w: 0.018 } },
-  { id: 'holi', name: 'Holi', base: '#c2247a', body: 0.034, edge: { color: '#3a1540', alpha: 0.26, w: 0.014 } },
-  { id: 'deepavali', name: 'Deepavali', base: '#2f1c5c', body: 0.034 },
-  { id: 'marbling', name: 'Marbling', base: '#14506a', body: 0.036, edge: { color: '#0a2233', alpha: 0.5, w: 0.014 } },
-  { id: 'teak', name: 'Teak', base: '#7a451e', body: 0.036, edge: { color: '#2f1606', alpha: 0.6, w: 0.017 } },
-  { id: 'ikat', name: 'Pochampally', base: '#8f1c33', body: 0.036, edge: { color: '#2a0b16', alpha: 0.4, w: 0.014 } },
-  { id: 'bandhani', name: 'Bandhani', base: '#a5123f', body: 0.04, edge: { color: '#5c0826', alpha: 0.5, w: 0.014 } },
-  { id: 'kalamkari', name: 'Kalamkari', base: '#8a3a1b', body: 0.036, edge: { color: '#32160a', alpha: 0.6, w: 0.017 } },
-  { id: 'leheriya', name: 'Leheriya', base: '#b8285a', body: 0.034, edge: { color: '#3a1540', alpha: 0.32, w: 0.014 } },
+  { id: 'zari', name: 'Zari gold', base: '#9a6a12', bright: '#e8cc57', body: 0.034, edge: { color: '#5a3804', alpha: 0.62, w: 0.017 } },
+  { id: 'silver', name: 'Silver', base: '#66717d', bright: '#c2cedc', body: 0.034, edge: { color: '#2f3a46', alpha: 0.62, w: 0.017 } },
+  { id: 'copper', name: 'Copper', base: '#a04a24', bright: '#f7bda6', body: 0.034, edge: { color: '#4e1c08', alpha: 0.6, w: 0.017 } },
+  { id: 'rose', name: 'Rose gold', base: '#a4574c', bright: '#f9bfb6', body: 0.034, edge: { color: '#5c211c', alpha: 0.56, w: 0.017 } },
+  { id: 'neel', name: 'Indigo vat', base: '#23419a', bright: '#aec7fb', body: 0.02, edge: { color: '#0c1a52', alpha: 0.4, w: 0.018 } },
+  { id: 'kumkum', name: 'Haldi kumkum', base: '#cf3a16', bright: '#fcba94', body: 0.024, edge: { color: '#7c0f1c', alpha: 0.34, w: 0.018 } },
+  { id: 'peacock', name: 'Peacock', base: '#0a6c7f', bright: '#98dbf0', body: 0.026, edge: { color: '#062c46', alpha: 0.45, w: 0.018 } },
+  { id: 'dusk', name: 'Dusk', base: '#a8327e', bright: '#ecb1d8', body: 0.024, edge: { color: '#3b1759', alpha: 0.32, w: 0.018 } },
+  { id: 'holi', name: 'Holi', base: '#c2247a', bright: '#ffb3cf', body: 0.034, edge: { color: '#3a1540', alpha: 0.26, w: 0.014 } },
+  { id: 'deepavali', name: 'Deepavali', base: '#2f1c5c', bright: '#c6b3f0', body: 0.034 },
+  { id: 'marbling', name: 'Marbling', base: '#14506a', bright: '#a9d6dd', body: 0.036, edge: { color: '#0a2233', alpha: 0.5, w: 0.014 } },
+  { id: 'teak', name: 'Teak', base: '#7a451e', bright: '#f7cdaf', body: 0.036, edge: { color: '#2f1606', alpha: 0.6, w: 0.017 } },
+  { id: 'ikat', name: 'Pochampally', base: '#8f1c33', bright: '#f0b7c4', body: 0.036, edge: { color: '#2a0b16', alpha: 0.4, w: 0.014 } },
+  { id: 'bandhani', name: 'Bandhani', base: '#a5123f', bright: '#fba1a9', body: 0.04, edge: { color: '#5c0826', alpha: 0.5, w: 0.014 } },
+  { id: 'kalamkari', name: 'Kalamkari', base: '#8a3a1b', bright: '#e8c6b4', body: 0.036, edge: { color: '#32160a', alpha: 0.6, w: 0.017 } },
+  { id: 'leheriya', name: 'Leheriya', base: '#b8285a', bright: '#f2c1d0', body: 0.034, edge: { color: '#3a1540', alpha: 0.32, w: 0.014 } },
 ]
 const BY = new Map(FINISHES.map(f => [f.id, f]))
 export const finishOf = (id: string | undefined): Finish | undefined => (id ? BY.get(id) : undefined)
+/** The plain colour near something that brings its own. */
+export const standIn = (f: Finish, bright: boolean) => (bright && f.bright) || f.base
 /** It brings colours of its own, whatever the ink. */
 export const ownColours = (id: string | undefined) => { const f = finishOf(id); return !!f && !f.tinted }
 
@@ -293,13 +296,78 @@ const laid = new WeakMap<Piece, CanvasPattern>()
 const LARGE = 64, grown = (size: number) => (size > LARGE ? LARGE * (size / LARGE) ** 0.55 : size)
 /** The finish as something to fill with, for letters `size` high, beginning at x, y. Good until the next one is asked for. */
 export function clothFor(ctx: Ctx, id: string, ink: string, size: number, x: number, y: number, night = false): CanvasPattern | null {
-  const p = pieceOf(id, ink, night), k = grown(size) / FINE
-  if (!p) return null
+  const p = pieceOf(id, ink, night)
+  return p && lay(ctx, p, size, x, y)
+}
+function lay(ctx: Ctx, p: Piece, size: number, x: number, y: number): CanvasPattern | null {
+  const k = grown(size) / FINE
   let cloth = laid.get(p)
   if (!cloth) { const c = ctx.createPattern(p, 'repeat'); if (!c) return null; laid.set(p, (cloth = c)) }
   cloth.setTransform(new DOMMatrix([k, 0, 0, k, x, y]))
   return cloth
 }
+/* ---------- for highlighters ---------- */
+
+const lin = Float32Array.from({ length: 256 }, (_, v) => { const c = v / 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4 })
+const out = (v: number) => 255 * (v <= 0.0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - 0.055)
+/** How light a colour is to the eye, and how far it is from grey, in OKLab. */
+function lab(r: number, g: number, b: number): RGB {
+  const R = lin[r], G = lin[g], B = lin[b], l = Math.cbrt(0.4122214708 * R + 0.5363325363 * G + 0.0514459929 * B), m = Math.cbrt(0.2119034982 * R + 0.6806995451 * G + 0.1073969566 * B), s = Math.cbrt(0.0883024619 * R + 0.2817188376 * G + 0.6299787005 * B)
+  return [0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s, 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s, 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s]
+}
+/** And back. What a screen can't show is made greyer until it can. */
+function shown(L: number, a: number, b: number): RGB {
+  for (let k = 1; ; k *= 0.86) {
+    const x = a * k, y = b * k, l = (L + 0.3963377774 * x + 0.2158037573 * y) ** 3, m = (L - 0.1055613458 * x - 0.0638541728 * y) ** 3, s = (L - 0.0894841775 * x - 1.291485548 * y) ** 3
+    const R = 4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s, G = -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s, B = -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s
+    if (k < 0.05 || (Math.min(R, G, B) > -0.002 && Math.max(R, G, B) < 1.002)) return [out(clamp(R)), out(clamp(G)), out(clamp(B))]
+  }
+}
+/** How dark and how light the light twin of a finish gets. Black words can be read on all of it. */
+const DEEP = 0.76, LIGHT = 0.975
+/** Where simply making it lighter would lose what it is: gold turns to tan, and turmeric to cream. `light` leaves room for colour in the pale parts, `more` is how much stronger the colour gets, and `turn` how far it goes round towards green, in degrees. */
+const TWIN: Record<string, { light?: number; more?: number; turn?: number }> = {
+  zari: { more: 1.25, turn: 17, light: 0.96 }, kumkum: { light: 0.9, more: 1.3, turn: 7 }, dusk: { light: 0.91, more: 1.15 }, holi: { light: 0.9, more: 1.15 }, leheriya: { light: 0.9, more: 1.1 }, ikat: { light: 0.92 }, neel: { more: 1.1, light: 0.95 }, deepavali: { light: 0.95 }, bandhani: { light: 0.94 },
+}
+/**
+ * What a highlighter is made of. It has to let words through, so every finish
+ * has a light twin: the same pattern in the same hues, but no darker than a
+ * highlighter is. It is solid, and lies still under the whole page, so strokes
+ * that cross leave no seam. It is multiplied with the page, where white changes
+ * nothing. `strength` is how much of it there is, from 0 to 1.
+ */
+export function brightOf(id: string, ink: string, strength: number): Piece | null {
+  const f = BY.get(id), of = f && pieceOf(id, ink)
+  if (!of) return null
+  const a = Math.round(clamp(strength) * 100) / 100, key = `${keyOf(id, ink, false)}|${a}`, had = made.get(key)
+  if (had) return had
+  // Read from a copy, or the browser would keep the piece itself where reading is quick and painting is slow.
+  const copy = new OffscreenCanvas(W, H).getContext('2d', { willReadFrequently: true })!
+  copy.drawImage(of, 0, 0)
+  const img = copy.getImageData(0, 0, W, H), d = img.data, L = new Float32Array(W * H), A = new Float32Array(W * H), B = new Float32Array(W * H)
+  for (let i = 0, o = 0; i < L.length; i++, o += 4) {
+    const t = d[o + 3] / 255, on = (v: number) => Math.round(255 + (v - 255) * t), c = lab(on(d[o]), on(d[o + 1]), on(d[o + 2]))
+    L[i] = c[0]; A[i] = c[1]; B[i] = c[2]
+  }
+  if (f.tinted) {
+    // It has the ink's own colour already. Only its shadows are held back.
+    const at = lab(...rgb(/^#[0-9a-f]{6}$/i.test(ink) ? ink : '#ffe03d'))[0]
+    for (let i = 0; i < L.length; i++) if (L[i] < at) L[i] = at - (at - L[i]) * 0.5
+  } else {
+    // Stretched from its own darkest and lightest to those a highlighter may have, leaving out the odd speck.
+    const by = Float32Array.from({ length: 4096 }, (_, k) => L[(k * 50 + (k >> 5)) % L.length]).sort(), lo = by[60], hi = by[4035], { light = LIGHT, more = 1, turn = 0 } = TWIN[id] ?? {}, cos = Math.cos((turn * Math.PI) / 180) * more, sin = Math.sin((turn * Math.PI) / 180) * more
+    for (let i = 0; i < L.length; i++) { const x = A[i], y = B[i]; L[i] = DEEP + (light - DEEP) * clamp((L[i] - lo) / (hi - lo)); A[i] = x * cos - y * sin; B[i] = x * sin + y * cos }
+  }
+  for (let i = 0, o = 0; i < L.length; i++, o += 4) { const c = shown(L[i], A[i], B[i]); for (let k = 0; k < 3; k++) d[o + k] = 255 + (c[k] - 255) * a; d[o + 3] = 255 }
+  const c = new OffscreenCanvas(W, H)
+  c.getContext('2d')!.putImageData(img, 0, 0)
+  if (made.size > 48) made.delete(made.keys().next().value!)
+  made.set(key, c)
+  return c
+}
+/** The same as something to fill with, begun at the corner of the page. Good until the next one is asked for. */
+export function brightFor(ctx: Ctx, id: string, ink: string, strength: number, size: number): CanvasPattern | null { const p = brightOf(id, ink, strength); return p && lay(ctx, p, size, 0, 0) }
+
 /** The line round the letters, as a colour, or null where there is none. */
 export function edgeOf(f: Finish, ink: string, night = false): string | null {
   if (!f.edge || (night && !f.edge.holds)) return null

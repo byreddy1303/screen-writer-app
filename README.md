@@ -82,12 +82,13 @@ It works in Chrome as well, on web pages and in the extension's own notebooks an
 
 ### Colours and textures
 
-Words and pen strokes can be more than one flat colour. Draw around some words with **Select** and press **Colour**, or press the last colour in the tray to change what is in your hand. Each finish is shown on your own word.
+Words, pen strokes and highlights can be more than one flat colour. Draw around something with **Select** and press **Colour**, or press the last colour in the tray to change what is in your hand. Each finish is shown on your own word.
 
 - Seven take the colour of your ink: watercolour, crayon, chalk, block print, embroidery, glitter and sketch.
 - Sixteen bring their own: gold, silver, copper and rose gold; dyes such as indigo and peacock; Holi, Deepavali, marbling and teak; and Pochampally, Bandhani, Kalamkari and Leheriya.
 - The panel stays open beside the words, so you can try one after another. **Write with this from now on** gives it to the pen, and Convert keeps it.
-- Shapes can have them too. For anything typed, the drop in the bar over it opens the same panel. On dark paper and at night, they turn paler.
+- Every pen can have them, and so can shapes, both highlighters and the [rough sheet](#the-rough-sheet). In highlighter they are light, so that the words can be read through them.
+- For anything typed, the drop in the bar over it opens the same panel. On dark paper and at night, they turn paler.
 - While you are typing with the text tool, its colour, typeface and size in the tray change the words you are typing.
 
 They are all kept in PDFs, where what is typed is still text.
@@ -200,6 +201,7 @@ Press ⌥R in Kalam or on any page in Chrome, or ⌃⌥R over any other app, and
 
 - **In a test in Chrome** it has a sheet for each question, turns to the right one by itself, and notes the time you spent on each. The page never loses the keyboard, because some tests count that as leaving.
 - **The calculator** works like GATE's: the number first, then the function.
+- **Its pen, highlighter and typed words** have all the [colours and textures](#colours-and-textures) of the tray. Press D, or the last colour in the row.
 - **Ready-made drawings**: K-maps, truth tables, trees, timelines, axes and matrices, to write on.
 - **Copy a figure** from the page onto the sheet, and look past the sheet with the eye.
 - Sheets are kept, and save as one PDF that begins with the time each question took. In Kalam a sheet can also stay with the notes of the slide it was for, or in a note.

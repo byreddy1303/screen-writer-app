@@ -104,6 +104,8 @@ MyScript was looked at first, because it also reads formulas. Its free licences 
 
 **Dark paper.** Colours that a finish brings along are made paler there. `onDark` is stored with the ink when it lands on a dark page. A typed note's own night is seen to as it is drawn, like all its ink.
 
+**In highlighter** words have to be read through it, so there a lighter piece takes its place (`brightOf` in `src/core/finish.ts`). The pattern stays. What is dark in it is moved up into the light end, by how light it looks (OKLab), its colours are kept strong, and gold is turned a little towards yellow, since pale gold looks like skin. The result is solid, like any other highlighter's paint, so it needs nothing new to be blended with a page or to lie on a black slide. A finish has two plain colours to stand in for it: `base` for ink and `bright` for highlighter. In a PDF the edge of the stroke stays a line that cuts out the picture, and each picture is stored once.
+
 **Typed words** are the browser's own, so there the piece is a background that shows only through the letters (`background-clip: text`). Each finish in use gets a rule in one style sheet (`src/app/cloths.ts`), and whatever is saved or printed takes the rules it needs along.
 
 **In a PDF** that mask shows a hairline round its box in every viewer that was tried. So for print each word has a box a little larger than itself, and all but the middle of that box is masked once more.

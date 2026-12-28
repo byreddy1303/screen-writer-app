@@ -59,6 +59,18 @@ test('on a dark block in a light page it is bright', async () => {
   assert.ok(light(end) > 170 && end[2] < 110, `bright yellow: ${end}`)
 })
 
+test('gold and woven highlighter are as bright, on a black slide and on paper, and words show through them', async () => {
+  const p = await open('dark.html?woven'), s = await box('#slide', p), a = await box('#words', p), pick = async (name: string) => { await tool(p, 'Highlighter'); await p.getByRole('button', { name: 'Colours and textures' }).last().click(); await pause(250); await p.locator('.palette').getByRole('button', { name, exact: true }).click(); await pause(200); await p.keyboard.press('Escape'); await pause(100) }
+  await pick('Leheriya'); await stroke(p, row(s.x + 60, s.y + 92, 500), 2); await stroke(p, row(s.x + 60, s.y + 100, 300), 2); await stroke(p, row(a.x + 4, a.y + 18, 420), 2)
+  const at = await seen(p), bare = Array.from({ length: 60 }, (_, i) => at(s.x + 480 + i, s.y + 92)), many = new Set(bare.map(c => c.map(v => v >> 4).join())).size
+  assert.ok(many > 4, `more than one colour: ${many}`); assert.ok(bare.every(c => light(c) > 140), 'bright all along'); const { lo, hi } = along(at, s.x + 70, s.x + 300, s.y + 92); assert.ok(lo < 60 && hi > 180, `dark letters on something bright: ${lo} to ${hi}`)
+  like(at(s.x + 700, s.y + 92), [0, 0, 0], 'beside it the slide is untouched'); const day = along(at, a.x + 8, a.x + 400, a.y + 18); assert.ok(day.lo < 110 && day.hi > 200, `the same on paper: ${day.lo} to ${day.hi}`)
+  const its = await probe<(It & { finish?: string; color: string })[]>(r, p, 'items'); assert.deepEqual(its.slice(-3).map(i => [i.finish, i.color, !!i.glow]), [['leheriya', '#f2c1d0', true], ['leheriya', '#f2c1d0', true], ['leheriya', '#f2c1d0', false]])
+  // It is still what the highlighter writes in on the next page, until a plain colour is chosen.
+  await p.reload(); await pause(900); if ((await probe(r, p, 'mode')) !== 'draw') await toggle(r, p); await tool(p, 'Highlighter'); assert.equal((await probe<{ pens: { marker: { finish?: string } } }>(r, p, 'prefs')).pens.marker.finish, 'leheriya')
+  await p.getByRole('button', { name: /^Colour 1, / }).first().click(); await pause(150); const now = (await probe<{ pens: { marker: { finish?: string; color: string } } }>(r, p, 'prefs')).pens.marker; assert.equal(now.finish, undefined); assert.deepEqual(hex(now.color), yellow); await p.close(); await page.bringToFront()
+})
+
 test('white handwriting is written dark where the highlighter lies over it', async () => {
   const s = await box('#slide')
   await tool(page, 'Ballpoint'); await page.getByRole('button', { name: /Colour 6/ }).click()
