@@ -4,7 +4,7 @@ let args = CommandLine.arguments
 func say(_ s: String) { print(s); fflush(stdout) }
 func pump(_ s: Double) { RunLoop.main.run(until: Date(timeIntervalSinceNow: s)) }
 
-final class Ear: NSView {
+class Ear: NSView {
   var name = ""
   override var acceptsFirstResponder: Bool { true }
   override func scrollWheel(with e: NSEvent) { say("\(name) scroll dy=\(e.scrollingDeltaY) dx=\(e.scrollingDeltaX) precise=\(e.hasPreciseScrollingDeltas) phase=\(e.phase.rawValue) flags=\(e.modifierFlags.rawValue) win=\(e.windowNumber) at=\(e.locationInWindow)") }

@@ -5,7 +5,7 @@ jobs:
   probe:
     strategy: { fail-fast: false, matrix: { mac: [xcode-27, macos-26] } }
     runs-on: ${{ matrix.mac }}
-    timeout-minutes: 10
+    timeout-minutes: 8
     steps:
       - uses: actions/checkout@v4
       - run: bash probe/run.sh
