@@ -7,14 +7,14 @@ struct Win: Equatable { var id: Int, pid: pid_t, app: String, frame: CGRect }
 /// 1. the window it was set down on, if that isn't the one in use and the pen hasn't touched anything since;
 /// 2. otherwise the window in use, at the place where the pen last wrote in it, or in its middle.
 final class Aim {
-  /// Where the pen last pressed in another app, and where it last made a stroke rather than a tap.
-  private(set) var touched: (at: Vec, t: Double)?, wrote: Vec?
+  /// Where the pen last pressed in another app, and where it last made a stroke rather than a tap, and in which app.
+  private(set) var touched: (at: Vec, t: Double)?, wrote: (at: Vec, pid: pid_t?)?
   var dropped: (at: Vec, t: Double)?
   private var downAt: (at: Vec, t: Double)?
   private let me = ProcessInfo.processInfo.processIdentifier
 
   func down(_ p: Vec, _ t: Double) { touched = (p, t); downAt = (p, t) }
-  func up(_ p: Vec, _ t: Double) { if let d = downAt, (p - d.at).length > 6 || t - d.t > 140 { wrote = d.at }; downAt = nil }
+  func up(_ p: Vec, _ t: Double) { if let d = downAt, (p - d.at).length > 6 || t - d.t > 140 { wrote = (d.at, NSWorkspace.shared.frontmostApplication?.processIdentifier) }; downAt = nil }
 
   /// Every ordinary window on show, the front one first.
   func windows() -> [Win] {
@@ -44,7 +44,8 @@ final class Aim {
     if let t = touched, let q = Self.top(t.at, l), front == nil || front == me || q.pid == front { w = q }
     if w == nil { w = l.first { $0.pid == front } ?? Self.top(knob, l) ?? l.first }
     guard let w else { return (knob, nil) }
-    if let s = wrote, Self.inside(w, s), Self.top(s, l)?.id == w.id { return (free(s, w, l, knob, clear), w) }
+    // Not a stroke made in another app that was there before: under it there may now be a list at the side.
+    if let s = wrote, s.pid == w.pid, Self.inside(w, s.at), Self.top(s.at, l)?.id == w.id { return (free(s.at, w, l, knob, clear), w) }
     return (free(Vec(x: w.frame.midX, y: w.frame.midY + min(30, w.frame.height * 0.05)), w, l, knob, clear), w)
   }
   /// Not among the tabs and buttons at the top of a window.
