@@ -25,7 +25,7 @@ test('white slides, notes, a pasted table and a typeface work in Chrome as well'
   assert.equal(await p.locator('.card td').count(), 2); await writeFile(`${OUT}/ext-notes.png`, await p.screenshot())
 })
 test('they are there after a reload, and go into the saved PDF after their slide', async () => {
-  await pause(1200); await p.reload(); await p.waitForSelector('.noted .card'); await pause(500); assert.equal(await p.locator('.card').count(), 3)
+  await pause(1200); await p.reload(); await p.waitForSelector('.noted .card'); await pause(500); assert.equal(await p.locator('.card').count(), 2); assert.equal(await p.locator('.card td').count(), 2, 'pasted into the note that was picked')
   await p.keyboard.press('Escape'); await p.getByRole('button', { name: 'Save a copy' }).click(); await p.getByRole('button', { name: /^PDF with your ink/ }).click()
   const [d] = await Promise.all([p.waitForEvent('download', { timeout: 30000 }).catch(() => null)]), bytes = d ? await (await import('node:fs/promises')).readFile((await d.path())!) : await saved(r, 'pdf')
   const pdf = await PDFDocument.load(bytes); assert.equal(pdf.getPageCount(), 4); assert.ok(bytes.length > 20000, 'with a picture of the notes in it')

@@ -2,9 +2,10 @@ import type { Editor, JSONContent } from '@tiptap/core'
 import { closeHistory, undoDepth } from '@tiptap/pm/history'
 import type { Node as Doc } from '@tiptap/pm/model'
 import { Selection, TextSelection, type Transaction } from '@tiptap/pm/state'
-import { blocksOf, lettersOf } from '../app/letters'
+import { blocksOf, changedIn, lettersOf, lineOf } from '../app/letters'
 import type { Also } from '../core/doc'
 import type { Item } from '../core/types'
+import { uid } from '../core/writer'
 import { boxesOf, patches, taken, type Patch } from './carry'
 import type { Desk } from './desk'
 import { ACROSS, amend, boxOf, cardOf, EDGE, folded, nodesOf, remove, sizeIn, TEXT, textOf, treeOf, type Board, type Box, type Card, type More } from './graph'
@@ -22,6 +23,10 @@ interface Held extends Place {
   /** It marks these words, so it goes wherever they go, and with them when they are taken out. */
   to?: number
 }
+/** What the handwriting on some words is called among the things a copy of them brings along. */
+const INK = 'application/x-kalam-slide-ink'
+/** Those words as one line, and the ink with the letter of them that it belongs to, and where that was. */
+interface Lifted { text: string; marks: { k: number; whole: boolean; x: number; y: number; ink: Item[] }[] }
 /** How large the words of a slide's text are beside those of a node. */
 const SAME = 1.25
 /** Handwriting taller than this is no single remark, so each stroke of it belongs to its own line. */
@@ -86,7 +91,26 @@ export class Flow {
   /** Slides whose text has changed since it was last kept. */
   private stirred = new Set<string>()
 
-  constructor(private d: Desk) {}
+  constructor(private d: Desk) {
+    // Words that are copied, cut or dragged take the handwriting on them along. Pasted as plain text they come without.
+    let had = '', bare = false
+    const text = (x: Event) => { const at = d.editing, e = at?.id === TEXT ? this.editorOf(at.key) : null; return e?.view.dom.contains(x.composedPath()[0] as Node) ? { key: at!.key, e } : null }
+    const take = (x: Event, gone: boolean) => { const t = text(x); had = t ? this.lift(t.key, t.e) : ''; this.leaving = gone && had ? new Set((JSON.parse(had) as Lifted).marks.flatMap(m => m.ink.map(i => i.id))) : null }
+    for (const k of ['copy', 'cut'] as const) {
+      addEventListener(k, x => take(x, k === 'cut'), true)
+      addEventListener(k, x => { if (had && x.defaultPrevented) x.clipboardData?.setData(INK, had); this.leaving = null })
+    }
+    addEventListener('keydown', k => { if (k.metaKey || k.ctrlKey) bare = k.shiftKey }, true)
+    addEventListener('paste', x => { this.coming = bare ? '' : (x.clipboardData?.getData(INK) ?? '') }, true)
+    addEventListener('paste', () => { this.coming = '' })
+    addEventListener('dragstart', x => { take(x, false) }, true)
+    addEventListener('drop', x => { const t = text(x); if (had && t?.e.view.dragging) { this.coming = had; if (!x.altKey) this.leaving = new Set((JSON.parse(had) as Lifted).marks.flatMap(m => m.ink.map(i => i.id))) } }, true)
+    addEventListener('drop', () => { this.coming = ''; this.leaving = null })
+  }
+  /** The handwriting that comes with what is being pasted. */
+  private coming = ''
+  /** Handwriting that goes with words being cut, though it is on none of them in particular. */
+  private leaving: Set<string> | null = null
 
   editorOf(key: string): Editor | null { const e = this.d.view({ key, id: TEXT })?.editor; return e && !e.isDestroyed ? e : null }
   /** Where the text begins on a slide that has none yet. */
@@ -154,7 +178,10 @@ export class Flow {
     for (const x of h.list) {
       let end = x.to
       for (const t of steps) { x.pos = t.mapping.map(x.pos, 1); if (end !== undefined) end = t.mapping.map(end, -1) }
-      if (x.to !== undefined) { x.to = end; if (end! <= x.pos) { gone.add(x); for (const i of x.ink ?? []) { const was = items.get(i); if (was) del.push(was) } continue } }
+      if (x.to !== undefined || this.leaving) {
+        if (x.to !== undefined) x.to = end
+        if (x.to === undefined ? x.ink?.every(i => this.leaving!.has(i)) : end! <= x.pos) { gone.add(x); for (const i of x.ink ?? []) { const was = items.get(i); if (was) del.push(was) } continue }
+      }
       // While it is read as a list, only the letters are followed.
       if (x.pos < from || d.list) continue
       const p = this.whereIs(e, s, x.pos, x.whole)
@@ -204,6 +231,7 @@ export class Flow {
       // What lies under it makes way first, while it can still be told from what lies on it.
       if (!this.roomy) d.slides.get(key)?.settle()
       this.follow(key, e, steps)
+      if (this.coming) this.land(key, e, steps)
     }
   }
   /** What has been typed so far, wherever that was. */
@@ -299,6 +327,29 @@ export class Flow {
     const added = freshLine(e)
     this.whole = (added || !!this.spaced) && this.latest?.key === key
     try { return pasteInto(e, data) } finally { this.whole = false }
+  }
+
+  /* ---------- copying ---------- */
+
+  /** The handwriting on the words that are selected. What marks more than those stays behind. */
+  private lift(key: string, e: Editor): string {
+    const { from, to, empty } = e.state.selection
+    if (empty || this.d.list || !this.d.slides.has(key)) return ''
+    const line = lineOf(e.state.doc, from, to), at = new Map(line.at.map((p, k) => [p, k]))
+    const marks = this.marksOn(key, TEXT, e, from, to).flatMap(({ ink, pos, to: end, whole, x, y }) => { const k = at.get(pos); return k === undefined || (end ?? 0) > to ? [] : [{ k, whole, x, y, ink }] })
+    return marks.length ? JSON.stringify({ text: line.text, marks } satisfies Lifted) : ''
+  }
+  /** Those words have just been pasted: a copy of the ink goes on the same letters of them. */
+  private land(key: string, e: Editor, steps: readonly Transaction[]) {
+    const { d } = this, s = d.slides.get(key), in_ = changedIn(steps), now = e.state.doc
+    if (!s || !in_ || d.list) return
+    try {
+      const { text, marks } = JSON.parse(this.coming) as Lifted, line = lineOf(now, in_[0], Math.min(in_[1], now.content.size)), from = line.text.indexOf(text)
+      if (from < 0) return
+      const add = marks.flatMap(m => { const p = this.whereIs(e, s, line.at[from + m.k], m.whole); return p ? m.ink.map(i => ({ ...taken(d.r.doc, i, key, p.x - m.x, p.y - m.y), id: uid() }) as Item) : [] })
+      this.coming = ''
+      if (add.length) { d.r.w.doc.extend(this.latest, [], add); this.held.delete(key) }
+    } catch { this.coming = '' }
   }
 
   /* ---------- to a node and back ---------- */

@@ -125,7 +125,7 @@ export function follow(w: Writer, now: Doc, steps: readonly Transaction[], moved
 export const INK = 'application/x-kalam-ink'
 interface Lifted { text: string; items: { k: number; i: Item }[] }
 /** The letters from one place to another as one line, and where each of them is. Where a paragraph begins counts as one too, and so does a picture. */
-function lineOf(doc: Doc, from: number, to: number) {
+export function lineOf(doc: Doc, from: number, to: number) {
   let text = ''; const at: number[] = []
   doc.nodesBetween(from, to, (n, pos) => {
     if (n.isText) for (let i = Math.max(from, pos) - pos, end = Math.min(to, pos + n.nodeSize) - pos; i < end; i++) { text += n.text![i]; at.push(pos + i) }
@@ -146,14 +146,19 @@ export function lift(e: Editor, w: Writer): string {
   }
   return items.length ? JSON.stringify({ text: line.text, items } satisfies Lifted) : ''
 }
-/** Copies of that ink for the words that have just been pasted, on the same letters of them. */
-export function land(data: string, w: Writer, now: Doc, steps: readonly Transaction[]): Item[] {
+/** Between which places a text has just changed, as it is now. */
+export function changedIn(steps: readonly Transaction[]): [number, number] | null {
   let a = Infinity, b = -Infinity
   steps.forEach((t, n) => t.mapping.maps.forEach((m, k) => m.forEach((_from, _to, start, end) => {
     const on = (p: number, side: -1 | 1) => steps.slice(n + 1).reduce((q, u) => u.mapping.map(q, side), t.mapping.slice(k + 1).map(p, side))
     a = Math.min(a, on(start, -1)); b = Math.max(b, on(end, 1))
   })))
-  if (a > b) return []
+  return a > b ? null : [a, b]
+}
+/** Copies of that ink for the words that have just been pasted, on the same letters of them. */
+export function land(data: string, w: Writer, now: Doc, steps: readonly Transaction[]): Item[] {
+  const [a, b] = changedIn(steps) ?? [0, 0]
+  if (!b) return []
   try {
     const { text, items } = JSON.parse(data) as Lifted, line = lineOf(now, a, Math.min(b, now.content.size)), from = line.text.indexOf(text)
     if (from < 0) return []
