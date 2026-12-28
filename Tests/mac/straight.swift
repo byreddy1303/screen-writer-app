@@ -12,6 +12,7 @@ func wheel() -> CGEvent {
 func send() {
   let e = wheel(), w = { (f: UInt32) in CGEventField(rawValue: f)! }
   switch way {
+  case "none": break
   case "hid": e.post(tap: .cghidEventTap)
   case "session": e.post(tap: .cgSessionEventTap)
   case "annotated": e.post(tap: .cgAnnotatedSessionEventTap)
