@@ -13,6 +13,7 @@ import { blobOf, html, type HtmlPage, judge } from '../export/compose'
 import { inExtension, kv } from '../platform/kv'
 import { files } from '../platform/kv'
 import { backup, dated, fileName, getMeta, inkKey, loadInk, loadPrefs, putMeta, saveInk, savePrefs, watchPrefs, type Added, type Meta, type Paper } from '../platform/library'
+import { markPlaces, placesOf } from './found'
 import { bring, Doc, handout, isNotes, isPdf, keepPdf, keyOf, type Page } from './document'
 import { choosePages } from './choose'
 import { Easel } from './easel'
@@ -484,6 +485,15 @@ function shuffle(next: string[], land?: string, was = doc.slides()) {
 }
 const many = (n: number) => `${n} ${slides() ? 'slide' : 'page'}${n === 1 ? '' : 's'}`
 
+/** Where the words looked for are on the page gone to, and which of them it is at. */
+let hunt: Range[] = [], nth = 0
+function lookThere() {
+  const r = hunt[nth]
+  markPlaces(hunt, r); if (!r) return
+  const b = r.getBoundingClientRect(), pane = beside.contains(r.startContainer) ? beside : null, v = pane?.getBoundingClientRect() ?? { top: HEAD, height: innerHeight - HEAD, left: side(), width: innerWidth - side() }
+  const down = b.top < v.top + 24 || b.bottom > v.top + v.height - 120 ? b.top - v.top - v.height * 0.35 : 0, across = b.left < v.left + 12 || b.right > v.left + v.width - 24 ? b.left - v.left - v.width * 0.3 : 0, at = pane ?? document.scrollingElement!
+  if (down || across) at.scrollTo({ top: at.scrollTop + down, left: at.scrollLeft + across, behavior: 'smooth' })
+}
 export const pages = {
   order: () => doc.order, now: () => now, page: (k: string) => doc.page(k), go,
   inkFor: (k: string) => doc.inkFor(items(), k),
@@ -516,6 +526,14 @@ export const pages = {
     shuffle([...order.slice(0, before).filter(not), ...order.filter(k => keys.includes(k)), ...order.slice(before).filter(not)])
   },
   insert(after: string, at?: HTMLElement) { addMenu(at ?? $('rail'), after) },
+  at: (k: string) => doc.slideOf(k) === doc.slideOf(doc.order[now]),
+  async place(k: string, want: string, d: number) {
+    const p = doc.page(k), el = elOf(k)
+    if (p.words && !el.querySelector('.textLayer')) { await show(p); await layWords(p) }
+    hunt = placesOf(el, want); nth = d < 0 ? hunt.length - 1 : 0; lookThere()
+  },
+  more(want: string, d: number) { if (!want || !hunt[nth + d]?.startContainer.isConnected) return false; nth += d; lookThere(); return true },
+  light(want: string) { hunt = []; nth = 0; const k = doc.slideOf(doc.order[now]); markPlaces(want ? [k, ...doc.notesOf(k)].flatMap(k => placesOf(elOf(k), want)) : []) },
   starred: (k: string) => !!meta.stars?.includes(k),
   star(keys: string[]) {
     const now = new Set(meta.stars), all = keys.every(k => now.has(k))

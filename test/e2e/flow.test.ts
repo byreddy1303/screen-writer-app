@@ -138,3 +138,35 @@ test('pictures that come in late move nothing that was written on the text', asy
   // Undone and done again, the picture is the same one.
   await undo(2); assert.equal((await now()).text, ''); await redo(2); await pause(500); assert.equal(await f.locator('.flow .picture img').evaluate(i => (i as HTMLImageElement).naturalWidth), 600); assert.equal((await now()).ink.length, 1)
 })
+
+test('search goes to the words themselves, one place after another, in a long note as well', async () => {
+  // Slide 2 has the long answer once more, slide 3 says some of it, and slide 4 has the word printed on it.
+  await goto('2'); await p.keyboard.press('Escape'); await paste(answer); await pause(500); await p.keyboard.press('Escape'); await goto('1')
+  const look = () => f.evaluate(() => { const [r] = [...((CSS as any).highlights.get('found-now') ?? [])] as Range[], q = r?.getBoundingClientRect(); return { page: (document.querySelector('#page') as HTMLInputElement).value, on: (e => e?.dataset.own ?? e?.dataset.sheet ?? null)(r?.startContainer.parentElement!.closest<HTMLElement>('[data-own], [data-sheet]')), says: r?.toString().toLowerCase() ?? '', y: q?.y ?? 0, seen: !!q && q.top > 80 && q.bottom < innerHeight - 90, others: (CSS as any).highlights.get('found')?.size ?? 0, nth: r ? r.startContainer.textContent!.slice(0, 30) + r.startOffset : '' } })
+  const say = () => f.locator('#panel output').textContent()
+  await p.keyboard.press('Control+f'); await pause(300); await p.keyboard.type('the rows'); await f.waitForFunction(() => /^On \d+ page/.test(document.querySelector('#panel output')!.textContent!)); assert.equal((await look()).on, null, 'nothing moves while it is typed')
+  const stops: Awaited<ReturnType<typeof look>>[] = []
+  for (let i = 0; i < 4; i++) { await p.keyboard.press('Enter'); await pause(900); stops.push(await look()) }
+  assert.ok(stops.every(x => x.says === 'the rows' && x.page === '2' && x.on?.startsWith('+notes') && x.seen), `each of them is brought into view: ${JSON.stringify(stops)}`)
+  assert.equal(stops[0].others, 2); assert.equal(new Set(stops.slice(0, 3).map(x => x.nth)).size, 3, 'one after another'); assert.equal(stops[3].nth, stops[0].nth, 'and after the last comes the first')
+  // Printed words are found on the slide itself.
+  await p.keyboard.press('Control+f'); await p.keyboard.type('Kleene'); await pause(700); await p.keyboard.press('Enter'); await pause(900); const last = await look(); assert.equal(last.page, '4'); assert.equal(last.says, 'kleene'); assert.equal(last.on, '4', 'on the slide'); assert.match((await say())!, /^On 1 page/)
+  await p.keyboard.press('Escape'); await pause(200); assert.equal(await f.evaluate(() => (CSS as any).highlights.size), 0, 'and no mark is left behind')
+  await f.getByRole('button', { name: 'Pages', exact: true }).click(); await pause(400); await goto('2'); await undo(); assert.doesNotMatch((await now()).text, /truth/i)
+})
+
+test('on A4 a long note goes on from page to page, large enough to read, and nothing of it is cut through', async () => {
+  await goto('2'); await p.keyboard.press('Escape'); await paste(answer); await pause(600); await p.keyboard.press('Escape')
+  const bar = f.locator('#notebar').getByRole('button', { name: 'More', exact: true }); await bar.click(); await f.getByRole('menuitem', { name: /Make a PDF/ }).click(); await f.locator('#maker canvas[data-i]').first().waitFor({ timeout: 30000 })
+  const m = f.locator('#maker'), pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs')
+  for (const [per, most] of [['As many as fit', 14], ['2', 14], ['1', 24]] as const) {
+    await m.getByRole('radio', { name: 'After each slide' }).click(); await m.getByRole('radio', { name: 'A4, to print' }).click(); await m.getByRole('radio', { name: per, exact: true }).click(); await pause(1500)
+    const [dl] = await Promise.all([p.waitForEvent('download', { timeout: 90000 }), m.getByRole('button', { name: /^Save the PDF/ }).click()]), pdf = await pdfjs.getDocument({ data: new Uint8Array(await readFile((await dl.path())!)), standardFontDataUrl: 'node_modules/pdfjs-dist/standard_fonts/' }).promise
+    assert.ok(pdf.numPages <= most, `${per}: ${pdf.numPages} pages`)
+    const said: string[] = [], tall: number[] = []
+    for (let i = 1; i <= pdf.numPages; i++) { const { items } = await (await pdf.getPage(i)).getTextContent(); said.push(items.map(x => ('str' in x ? x.str : '')).join(' ').replace(/\s+/g, ' ')); for (const x of items) if ('str' in x && /choices for all|Two circuits/.test(x.str)) tall.push(Math.hypot(x.transform[2], x.transform[3])) }
+    const all = said.join('\n'); for (const t of ['Two circuits count', 'the choices for all of them', 'One more input squares', 'In the end']) assert.ok(all.includes(t), `${per}: “${t}” is in it`)
+    assert.ok(tall.length && Math.min(...tall) > 8, `${per}: its letters are ${Math.min(...tall).toFixed(1)} points tall`)
+  }
+  await p.keyboard.press('Escape'); await pause(300); assert.equal(await f.locator('#maker').count(), 0); await undo()
+})

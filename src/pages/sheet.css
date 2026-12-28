@@ -38,6 +38,8 @@ select { border: 0; border-radius: 7px; background: var(--page); padding: 4px 6p
 #panel li span { order: -1; font-size: 12.5px; color: var(--dim); font-variant-numeric: tabular-nums }
 #panel li button { border: 0; padding: 0; background: #fff; border-radius: 4px; overflow: hidden; box-shadow: 0 0 0 1px rgb(23 33 58 / .2); cursor: grab }
 #panel li canvas { display: block; width: 100% }
+#panel li.long canvas { mask: linear-gradient(#000 72%, transparent) }
+::highlight(found) { background: rgb(255 206 48 / .5) } ::highlight(found-now) { background: rgb(255 138 20 / .72) }
 #panel li.inked span::after { content: ""; display: block; width: 6px; height: 6px; border-radius: 50%; background: #e0445a; margin-top: 2px }
 /* A white slide sits in under its page, a little smaller. */
 #panel li.mine { padding: 0 0 7px; grid-template-columns: 58px 1fr } #panel li.mine button { box-shadow: 0 0 0 1px rgb(23 33 58 / .16) } #panel li.mine::after { content: ""; position: absolute; left: 40px; top: -5px; bottom: 50%; width: 10px; border: solid var(--rule); border-width: 0 0 2px 2px; border-radius: 0 0 0 6px }
