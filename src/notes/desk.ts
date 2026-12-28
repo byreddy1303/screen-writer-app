@@ -566,7 +566,10 @@ export class Desk implements Hand {
     for (const doc of docs) {
       // On a page, words run from side to side; a picture or a drawing is as large as it would be on a white slide.
       const own = o.size?.w ?? (await widthFor(doc, this.picture)), alone = !!doc.content?.every(n => /^(picture|diagram|webCard|ready)$/.test(n.type ?? '') || (n.type === 'paragraph' && !n.content?.length)), drawing = !!drawingIn({ doc }), box = { w: on ? Math.min(own, on.w - 40) : own, h: o.size?.h ?? 120 }, up = o.from ?? SLIDE
-      const free = o.at && !ids.length ? clearOf(...this.crowd(key, b, size), o.at, box) : this.placed(b, size, key, up, box), p = on && o.at && !ids.length ? { x: free.x, y: seat(on, {}, free.y, true) } : free
+      // Pressed near the edge of a page, words would come out as a thin strip down it. They begin as far to the left as they need to.
+      const wants = on && !alone ? Math.min(box.w, roomAt(on, on.left)) : 0, at = o.at && !ids.length ? (wants && roomAt(on!, o.at.x) < wants ? { x: Math.round(on!.left), y: o.at.y } : o.at) : null
+      let free = at ? clearOf(...this.crowd(key, b, size), at, box) : this.placed(b, size, key, up, box); if (at && wants && roomAt(on!, free.x) < wants) free = this.placed(b, size, key, up, box)
+      const p = on && at ? { x: free.x, y: seat(on, {}, free.y, true) } : free
       // A ready-made drawing takes what room it needs, as that changes with what is put into it.
       const made = addCard(b, { ...p, ...((on && !alone) || drawing ? { w: !on ? 760 : up === SLIDE ? roomAt(on, p.x) : Math.min(own, roomAt(on, p.x)), fit: true } : { w: box.w }), doc, mark: o.mark, h: o.size?.h ?? 60, ...(drawing && { wide: box.w }) }, { id: up, spot: ids.length ? undefined : o.spot })
       b = made.board; ids.push(made.card.id)

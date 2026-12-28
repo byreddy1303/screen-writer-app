@@ -22,6 +22,12 @@ export function dfs(g: G, s: number, all = true) {
   return { order, start, end, up, kind, post }
 }
 export function parts(g: G): number[][] { const seen = new Set<number>(), out: number[][] = [], both = { ...g, to: false, next: graphOf(g.names, g.edges.map(e => ({ a: g.names[e.a], b: g.names[e.b], to: false })), false).next }; for (const v of upTo(g.n)) if (!seen.has(v)) { const l = bfs(both, v).order; l.forEach(x => seen.add(x)); out.push(l) } return out }
+/** Nodes that can all reach one another, as Kosaraju finds them. Edges between the parts only lead from earlier ones to later ones. */
+export function strong(g: G): number[][] {
+  const back = upTo(g.n).map(v => g.edges.filter(e => e.b === v).map(e => e.a)), seen = new Set<number>(), out: number[][] = []
+  for (const v of [...dfs(g, 0).post].reverse()) { if (seen.has(v)) continue; const part: number[] = [], go = (x: number) => { seen.add(x); part.push(x); for (const y of back[x]) if (!seen.has(y)) go(y) }; go(v); out.push(part.sort((a, b) => a - b)) }
+  return out
+}
 /** Taking out nodes that nothing leads to, the first by name each time. Shorter than n if there is a cycle. */
 export function topo(g: G): { order: number[]; ways: number } {
   const deg = upTo(g.n).map(v => g.edges.filter(e => e.b === v).length), left = [...deg], order: number[] = []

@@ -13,7 +13,12 @@ export function sorted(list: number[], how: string, early = false): Sorted {
   else if (how === 'insert') for (let i = 1; i < n; i++) { const x = a[i]; let j = i; while (j > 0) { tests++; if (a[j - 1] <= x) break; a[j] = a[j - 1]; swaps++; j-- } a[j] = x; put(`Insert ${x}`, upTo(i + 1), j) }
   else if (how === 'merge') for (let w = 1; w < n; w *= 2) { for (let s = 0; s < n; s += 2 * w) { const L = a.slice(s, s + w), R = a.slice(s + w, s + 2 * w); let k = s; while (L.length && R.length) { tests++; a[k++] = L[0] <= R[0] ? L.shift()! : R.shift()! } for (const x of [...L, ...R]) a[k++] = x } put(`Runs of ${Math.min(n, 2 * w)}`, []) }
   else if (how === 'radix') { const most = Math.max(...a), least = Math.min(...a); if (least < 0 || a.some(x => !Number.isInteger(x))) throw new Oops('Radix sort takes whole numbers from 0 up.'); for (let p = 1; Math.floor(most / p) > 0; p *= 10) { const b = upTo(10).map(() => [] as number[]); for (const x of a) b[Math.floor(x / p) % 10].push(x); a.splice(0, n, ...b.flat()); put(p === 1 ? 'By ones' : p === 10 ? 'By tens' : p === 100 ? 'By hundreds' : `By ${p}s`, []) } }
-  else {
+  else if (how === 'heap') {
+    const down = (i: number, m: number) => { for (;;) { let b = i; for (const c of [2 * i + 1, 2 * i + 2]) if (c < m) { tests++; if (a[c] > a[b]) b = c } if (b === i) return; swap(i, b); i = b } }
+    for (let i = (n >> 1) - 1; i >= 0; i--) down(i, n)
+    put('As a heap', [])
+    for (let m = n - 1; m > 0; m--) { const x = a[0]; swap(0, m); down(0, m); put(`Take out ${x}`, upTo(n - m).map(k => n - 1 - k)) }
+  } else {
     // Quicksort, with the first or the last as the pivot. Everything else is compared with it once. Rows follow the partitions in the order they are made.
     const part = (lo: number, hi: number) => {
       if (lo >= hi) return

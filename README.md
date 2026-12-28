@@ -65,6 +65,19 @@ Everything a white slide holds can be typed straight on a page of paper, in amon
 - Drag typing anywhere, or on to another page. Handwriting lying on it goes along.
 - It takes the same marks, branches, arranging, Recall and Revise as the notes beside a slide, and is found by search. In a PDF made on the Mac it stays real text.
 
+### Ready-made drawings
+
+![A schedule filled in from the question, with its answer beside it](docs/ready.png)
+
+About 250 drawings that come up in the GATE papers CS and DA, so that you never have to rule a table or draw a tree again: K-maps, truth tables, counters, cache tables, pipelines, trees, heaps, graphs, automata, parsing tables, flow graphs, schedules, page tables, B+ trees, dependencies, subnets, windows, matrices, distributions, clocks and calendars.
+
+Press **K** on a page, or **Ready-made drawings** in the tray, and type its name. In a note, type **/** and its name.
+
+- **It lies under your ink.** Write on it with the pen, or put the pen down, press a place in it and type; ⇥ goes to the next empty one. When it is moved, what you wrote on it goes along.
+- **Change** gives it the question's own numbers. A graph, a grammar, a schedule or a set of dependencies is typed the way a paper prints it, and drawn as you type.
+- **Answer** works it out and shows it beside the drawing, never before you ask. *One by one* covers it again, so that you can look at a single place for a hint. If you typed your own answers, it says how many are right and marks the others.
+- **Empty ones** come first in the list, for when you only want the lines.
+
 ### Handwriting into words
 
 Write, then press **W**. What you have just written is set in handwritten lettering where you wrote it: level, even, and on the printed line. Press W again for what you wrote before that. To choose for yourself, draw around some writing with **Select** (S) and press **Convert**, or W.
@@ -202,7 +215,7 @@ Press ⌥R in Kalam or on any page in Chrome, or ⌃⌥R over any other app, and
 - **In a test in Chrome** it has a sheet for each question, turns to the right one by itself, and notes the time you spent on each. The page never loses the keyboard, because some tests count that as leaving.
 - **The calculator** works like GATE's: the number first, then the function.
 - **Its pen, highlighter and typed words** have all the [colours and textures](#colours-and-textures) of the tray. Press D, or the last colour in the row.
-- **Ready-made drawings**: K-maps, truth tables, trees, timelines, axes and matrices, to write on.
+- **Ready-made drawings**, more than 40 of them, to write on: K-maps, truth tables, trees, timelines, banker's tables, pipelines, parsing steps, headers, axes. Here they are always empty.
 - **Copy a figure** from the page onto the sheet, and look past the sheet with the eye.
 - Sheets are kept, and save as one PDF that begins with the time each question took. In Kalam a sheet can also stay with the notes of the slide it was for, or in a note.
 
@@ -228,6 +241,7 @@ In an online test use the one in Chrome. A test can notice when you click on ano
 | Notes, and typing on a page, with the pen down | |
 |---|---|
 | B, N, S | Show the notes, new note or typing on the page, cut a part out of the slide |
+| K | A ready-made drawing, with the pen in hand as well |
 | ⇥, ⇧↵, ↵ | Add a branch, add the next one, write in it |
 | Arrows, ⌥ with arrows | Go to the note on that side, move it |
 | Space, M, F | Open it large, shrink it, fold what hangs from it |
@@ -251,6 +265,7 @@ If line width doesn't change with pressure, the driver isn't sending pressure. T
 
 - Ink over other Mac apps can't follow their scrolling, because macOS doesn't tell one app how far another has scrolled. In Chrome it can, and does.
 - **Convert** reads words, not mathematics. It notices most formulas and leaves them as ink, but a short one can pass for a word. Abbreviations and unusual words are worth a second look too. In Chrome it works on a Mac only, and what you put right in Kalam isn't known there, nor the other way round.
+- **Ready-made drawings** follow the usual rules of the textbooks, and where books differ, a setting says which rule is meant. They read numbers and symbols, not the question itself, so look at whether what you typed is what was asked.
 - Chrome lets no extension write on its own pages (`chrome://`, the Web Store). Use **Write on screen** there.
 - If you forget Tijori's password and can't use Touch ID, nobody can open it. That is what makes it private.
 - A web page's PDF and HTML copies are pictures, so their text can't be selected.

@@ -88,7 +88,7 @@ test('on a white slide a press is where typing begins, and every letter is a let
   // Every tool for text that a note has is there as well.
   for (const t of ['Text style', 'Typeface', 'Smaller', 'Larger', /^Bold/, /^Italic/, /^Underline/, /^Strike/, 'Colours and textures', 'Highlight', 'Bullets', 'Numbered list', 'Checklist', /^To which side/, /^Link/, 'Picture', 'Formula', 'Table', /^Cover/, /^Insert/]) assert.ok(await f.locator('#notebar .write').getByRole('button', { name: t }).first().isVisible(), String(t))
   // Larger, then bold, and the keyboard is back in the note each time.
-  await p.keyboard.press('Control+a'); await f.locator('#notebar .write').getByRole('button', { name: 'Larger' }).click(); await p.keyboard.press('Control+b'); await pause(150); await p.keyboard.press('End'); await p.keyboard.type(' soon'); await pause(300)
+  await p.keyboard.press('Control+a'); await f.locator('#notebar .write').getByRole('button', { name: 'Larger' }).click(); await p.keyboard.press('Control+b'); await pause(150); await p.keyboard.press('End'); await p.keyboard.type(' soon'); await pause(900)
   assert.match(await f.locator('#beside .card .tiptap').first().innerHTML(), /<strong>[^<]*Next exam|<strong><span[^>]*font-size[^>]*>Next exam|<span[^>]*font-size[^>]*><strong>Next exam/)
   l = await cards(); assert.match(l[0].words, /soon/); await p.keyboard.press('Escape'); await p.keyboard.press('Escape')
 })
@@ -183,7 +183,8 @@ test('long handwriting under a note goes from page to page in its PDF', async ()
 })
 
 test('a pen just picked up stays in hand, and saving never touches what is written', async () => {
-  await go('4', false); await pen(true)
+  // The notes made meanwhile are in front of the slides.
+  await p.getByRole('tab', { name: /Counters/ }).click(); await pause(500); await go('4', false); await pen(true)
   // Two tools, one soon after the other: the first is still being saved when the second is taken.
   const held = await f.evaluate(async () => {
     const w = window.reader.w as any, out = new Set<string>(), until = (ms: number) => new Promise(r => setTimeout(r, ms))
