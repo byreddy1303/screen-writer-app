@@ -6,7 +6,7 @@ final class Prefs {
   static let shared = Prefs()
   private let d = UserDefaults.standard
   private init() {
-    d.register(defaults: ["boost": 1.0, "reach": 1.0, "size": 1.0, "grab": false, "rails": true, "holdKey": true, "holdMiddle": true, "keptX": 0.0, "keptY": 40.0, "labels": true])
+    d.register(defaults: ["boost": 1.0, "reach": 1.0, "size": 1.0, "grab": false, "rails": true, "holdKey": true, "holdMiddle": true, "keptX": 0.0, "keptY": 40.0, "straight": true])
   }
   private func set(_ v: Any, _ k: String) { d.set(v, forKey: k); changed?() }
   var changed: (() -> Void)?
@@ -35,6 +35,8 @@ final class Prefs {
     get { (d.array(forKey: "place") as? [Double]).flatMap { $0.count == 2 ? NSPoint(x: $0[0], y: $0[1]) : nil } }
     set { d.set(newValue.map { [Double($0.x), Double($0.y)] }, forKey: "place") }
   }
+  /// Scrolling goes straight to the window that is moved, not by way of the pointer.
+  var straight: Bool { d.bool(forKey: "straight") }
   var welcomed: Bool { get { d.bool(forKey: "welcomed") } set { d.set(newValue, forKey: "welcomed") } }
   func reset() { for k in ["boost", "reach", "size", "grab", "rails", "slideApps", "holdKey", "holdMiddle", "keptX", "keptY"] { d.removeObject(forKey: k) }; changed?() }
 }

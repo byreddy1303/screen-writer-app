@@ -12,7 +12,7 @@ for c in CommandLine.arguments[1].split(separator: ";") {
   let n = w.dropFirst().compactMap { Double($0) }
   switch what {
   case "move": at = CGPoint(x: n[0], y: n[1]); moved(); wait(12)
-  case "glide": let a = at, k = max(1, Int(n[2] / 8)); for i in 1...k { let q = Double(i) / Double(k); at = CGPoint(x: a.x + (n[0] - a.x) * q, y: a.y + (n[1] - a.y) * q); moved(); wait(8) }
+  case "glide": let a = at, t = Date(); var q = 0.0; while q < 1 { wait(8); q = min(1, Date().timeIntervalSince(t) * 1000 / max(n[2], 1)); at = CGPoint(x: a.x + (n[0] - a.x) * q, y: a.y + (n[1] - a.y) * q); moved() }
   case "hold": let a = at, t = Date(); var i = 0; while Date().timeIntervalSince(t) * 1000 < n[0] { i += 1; at = CGPoint(x: a.x + (n.count > 1 ? n[1] * sin(Double(i) * 1.7) : 0), y: a.y + (n.count > 1 ? n[1] * cos(Double(i) * 2.3) : 0)); moved(); wait(8) }; at = a
   case "wait": wait(n[0])
   case "down": button = w.count > 1 ? (w[1] == "middle" ? 2 : 1) : 0; post(button == 0 ? .leftMouseDown : button == 2 ? .otherMouseDown : .rightMouseDown, button == 0 ? .left : button == 2 ? .center : .right); wait(10)

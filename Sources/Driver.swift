@@ -25,7 +25,7 @@ final class Driver: NSObject, Ground {
     guard let f = target.win?.frame else { return Vec(x: 1200, y: 800) }
     return Vec(x: f.width, y: f.height - min(100, f.height * 0.15))      // less its bars
   }
-  func move(_ dx: Int, _ dy: Int) { Post.scroll(dx, dy, at: target.at) }
+  func move(_ dx: Int, _ dy: Int) { Post.scroll(dx, dy, at: target.at, target.win) }
   func turn(_ d: Int) { Log.say("turn \(d)"); Post.arrow(d) }
 
   // MARK: pressing and letting go

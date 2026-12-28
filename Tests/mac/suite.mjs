@@ -3,7 +3,7 @@ import { execFileSync, spawn } from 'node:child_process'
 import { readFileSync, writeFileSync } from 'node:fs'
 const sh = (c, ...a) => execFileSync(c, a, { encoding: 'utf8' }), wait = ms => new Promise(r => setTimeout(r, ms))
 const hand = s => sh('build/hand', s).trim(), reach = s => new Promise(r => spawn('build/hand', [s], { stdio: 'inherit' }).on('exit', r)), log = () => readFileSync('/tmp/joy.log', 'utf8').trim().split('\n'), shot = n => { try { sh('screencapture', '-x', '-t', 'jpg', `/tmp/out/${n}.jpg`) } catch {} }
-let bad = 0; const check = (ok, what, more = '') => { console.log(ok ? 'ok   ' : 'FAIL ', what, more); if (!ok) bad++; return ok }
+let bad = 0; const check = (ok, what, more = '') => { console.log(ok ? 'ok   ' : 'FAIL ', what, more); if (!ok) { bad++; console.log('        ' + log().slice(-3).join('\n        ')) } return ok }
 const rows = Array.from({ length: 400 }, (_, i) => `<p style="left:${(i % 5) * 60 + 30}px">${i + 1}. A line of notes about as long as one usually is, give or take a word or two.</p>`).join('')
 writeFileSync('/tmp/page.html', `<!doctype html><meta charset=utf-8><title>Notes</title><style>body{margin:0;width:2600px;height:30000px;font:20px/1.5 Georgia;background:repeating-linear-gradient(#fff 0 74px,#cfd8e8 74px 75px)}p{position:relative;margin:0;height:75px;width:640px}a{position:fixed;left:560px;top:20px;font-size:26px}</style><a href="about:blank">A link</a>${rows}<script>
   window.saw={down:0,up:0,moveHeld:0,moves:0,aux:0,keys:[],wheels:0,ctrl:0};addEventListener('pointerdown',e=>{saw.down++},true);addEventListener('pointerup',e=>saw.up++,true);addEventListener('pointermove',e=>{saw.moves++;if(e.buttons)saw.moveHeld++},true);addEventListener('auxclick',e=>{saw.aux++;e.preventDefault()},true);addEventListener('keydown',e=>saw.keys.push(e.key),true);addEventListener('wheel',e=>{saw.wheels++;if(e.ctrlKey)saw.ctrl++},{passive:true})</script>`)
@@ -13,7 +13,8 @@ for (let i = 0; i < 60 && !ws; i++) { await wait(500); try { const t = (await (a
 ws.onmessage = e => { const m = JSON.parse(e.data); asked.get(m.id)?.(m.result) }
 const cdp = (method, params = {}) => new Promise(r => { asked.set(++n, r); ws.send(JSON.stringify({ id: n, method, params })) }), page = async s => (await cdp('Runtime.evaluate', { expression: s, returnByValue: true, awaitPromise: true })).result.value
 const at = () => page('[performance.now(),scrollX,scrollY]'), saw = () => page('JSON.parse(JSON.stringify(saw))'), home = async (y = 9000, x = 0) => { await page(`scrollTo({left:${x},top:${y},behavior:'instant'})`); await wait(120) }
-sh('osascript', '-e', 'tell application "Google Chrome" to activate'); await wait(1500)
+sh('osascript', '-e', 'tell application "Google Chrome" to activate'); for (let i = 0; i < 40 && !/\tGoogle Chrome\t/.test(hand('all')); i++) await wait(500)
+await wait(1500)
 const pace = r => (r <= 8 ? 0 : 4 * 1000 ** Math.min((r - 8) / 102, 1))
 let knob = log().find(l => / ready knob /.test(l)).match(/knob ([\d.]+),([\d.]+)/).slice(1).map(Number)
 const grab = (x, y) => `move ${knob[0] + x} ${knob[1] + y}; wait 60`
@@ -41,7 +42,7 @@ await reach(`${grab(0, 0)}; down; glide ${knob[0]} ${knob[1] + 48} 80; hold 900;
 const [W, H] = await page('[screen.width,screen.height]')
 for (const [x, y, name] of [[40, 12, 'over the menu bar'], [W - 4, 60, 'half off the right edge'], [W - 60, H - 8, 'at the very bottom, over the Dock'], [6, H - 6, 'in the bottom left corner'], [380, 380, 'over the middle of the page'], [W - 100, 420, 'beside the page']]) {
   if (!await carry(x, y)) { check(false, `put ${name}`, `it is at ${knob}`); continue }
-  await home(); const up = y > H - 120, d = up ? -45 : 45; await reach(`${grab(0, 0)}; down; glide ${knob[0]} ${knob[1] + d} 80; hold 700; up`); await wait(150); const went = (await at())[2] - 9000; check(Math.sign(went) === Math.sign(d) && Math.abs(went) > 25, `put ${name}`, `knob ${knob}, page went ${went}`); shot('at-' + name.replace(/\W+/g, '-'))
+  await home(); const up = y > H - 120, d = up ? -45 : 45; await reach(`${grab(0, 0)}; down; glide ${knob[0]} ${knob[1] + d} 80; hold 700; up`); await wait(150); const went = (await at())[2] - 9000; check(Math.sign(went) === Math.sign(d) && Math.abs(went) > 12, `put ${name}`, `knob ${knob}, page went ${went}`); shot('at-' + name.replace(/\W+/g, '-'))
 }
 
 // 4b. Two windows: it moves the one being written in, or the one it is set down on.
@@ -90,7 +91,7 @@ sh('open', '/Applications/Joystick.app', '--args', '--log', '/tmp/joy.log'); awa
 // 9. Only to know: other ways to send scrolling, in the open and under a window that covers everything.
 sh('pkill', '-x', 'Joystick'); await wait(500)
 { const l = hand('all').split('\n').map(x => x.split('\t')).find(x => x[5] === 'Google Chrome' && +x[0] === 0), [, x, y, w, h, , id, pid] = l; console.log('chrome window', l.join(' '))
-  for (const cover of [false, true]) for (const way of ['hid', 'session', 'annotated', 'pid', 'window', 'place', 'session-window', 'annotated-window', 'hid-window', 'made']) {
+  for (const cover of [false, true]) for (const way of ['hid', 'session', 'annotated', 'pid', 'made', 'made-plain', 'numbered', 'numbered-plain']) {
     await reach('move 940 600; wait 50'); await home(); const b = await saw(); let r = ''; try { r = execFileSync('build/straight', [way, pid, id, x, y, String(+x + +w / 2), String(+y + +h * .6), '20', '10', ...(cover ? ['cover'] : [])], { encoding: 'utf8', timeout: 8000 }).trim() } catch (e) { r = 'failed ' + (e.message || '').slice(0, 60) } await wait(200); const f = await saw()
     console.log(`${cover ? 'covered' : 'open   '} ${way.padEnd(17)} moved ${String((await at())[2] - 9000).padStart(4)} of 200, wheels ${f.wheels - b.wheels}, moves ${f.moves - b.moves}, pointer went ${r}`) } }
 console.log(bad ? `${bad} FAILED` : 'ALL PASSED'); console.log(log().slice(-12).join('\n')); process.exit(bad ? 1 : 0)

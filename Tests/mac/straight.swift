@@ -20,11 +20,16 @@ func send() {
     e.setIntegerValueField(w(91), value: win); e.setIntegerValueField(w(92), value: win)
     if way != "window" { setAt?(e, CGPoint(x: p.x - o.x, y: p.y - o.y)) }
     way == "session-window" ? e.post(tap: .cgSessionEventTap) : way == "annotated-window" ? e.post(tap: .cgAnnotatedSessionEventTap) : way == "hid-window" ? e.post(tap: .cghidEventTap) : e.postToPid(pid)
-  case "made":
+  case "numbered", "numbered-plain":
+    // A wheel's event, with the number of its window written in.
+    for f in [UInt32(51), 91, 92] { e.setIntegerValueField(w(f), value: win) }
+    if way == "numbered" { setAt?(e, CGPoint(x: p.x - o.x, y: p.y - o.y)) }
+    e.postToPid(pid)
+  case "made", "made-plain":
     // Begun as a mouse event of that window, and turned into a wheel's.
     let h = CGDisplayBounds(CGMainDisplayID()).height, fr = NSPoint(x: p.x, y: h - p.y)
     guard let n = NSEvent.mouseEvent(with: .mouseMoved, location: fr, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: Int(win), context: nil, eventNumber: 0, clickCount: 0, pressure: 0), let c = n.cgEvent else { print("no event"); return }
-    c.type = .scrollWheel; c.location = p; c.setIntegerValueField(w(91), value: win); c.setIntegerValueField(w(92), value: win); setAt?(c, CGPoint(x: p.x - o.x, y: p.y - o.y))
+    c.type = .scrollWheel; c.location = p; c.setIntegerValueField(w(91), value: win); c.setIntegerValueField(w(92), value: win); if way == "made" { setAt?(c, CGPoint(x: p.x - o.x, y: p.y - o.y)) }
     for f in [CGEventField.scrollWheelEventDeltaAxis1, .scrollWheelEventPointDeltaAxis1, .scrollWheelEventIsContinuous] { c.setIntegerValueField(f, value: e.getIntegerValueField(f)) }
     c.setDoubleValueField(.scrollWheelEventFixedPtDeltaAxis1, value: e.getDoubleValueField(.scrollWheelEventFixedPtDeltaAxis1)); c.postToPid(pid)
   default: print("? \(way)")
