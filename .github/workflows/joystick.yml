@@ -21,5 +21,6 @@ jobs:
         run: bash scripts/dmg.sh
       - if: always()
         run: bash Tests/mac/dmg.sh
+        timeout-minutes: 4
       - if: always()
         run: bash scripts/send.sh /tmp/out/*.jpg build/Joystick-*.dmg
