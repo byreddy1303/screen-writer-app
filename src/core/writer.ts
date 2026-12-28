@@ -6,8 +6,8 @@ import { Bars, BLEND, elementFor, Layer, makeHost, STILL, TOP, type Sight, type 
 import { Steady } from './steady'
 import { shape, type Sample } from './hand'
 import { darkSpot, mostly, type Tones } from './dark'
-import { finishOf, ownColours, pictureOf, spread as reach, styleOf } from './finish'
-import { atNight, isMarker, isWriting, loadFace, loadPictures, luminance, paint, paintStroke, strokeShape, washOf } from './paint'
+import { finishOf, ownColours, pictureOf, spread as reach, standIn, styleOf } from './finish'
+import { atNight, brightInk, isMarker, isWriting, loadFace, loadPictures, luminance, paint, paintStroke, strokeShape } from './paint'
 import { boxOf, dotsOf, endsOf, isFormed, lookUnder, refit, restyled, type Dot } from './fit'
 import { arrow, isScribble, meant, perfect, region, wavy, type Mark } from './recognise'
 import { between, bow, dense, drawn, edges, flat3, gap, hasInside, isLine, isWave, make, pairs, type Looks, type XY } from './shapes'
@@ -114,8 +114,8 @@ export const uid = () => crypto.randomUUID().slice(0, 13)
 const HOLD_MS = 480, HOLD_AREA_MS = 380
 const FADE_AFTER = 2200, FADE_FOR = 900, LASER_MS = 900
 
-/** What a finish can be given to. Highlighter has to let the words through. */
-const canWear = (i: Item): i is Stroke | TextItem => i.type === 'text' || (i.type === 'stroke' && !isMarker(i))
+/** What a finish can be given to. */
+const canWear = (i: Item): i is Stroke | TextItem => i.type === 'text' || i.type === 'stroke'
 /** Something in a new colour. A finish that has colours of its own makes way for it. */
 const plainer = (i: Item): Item => { if (!i.finish || finishOf(i.finish)?.tinted) return i; const { finish: _, ...rest } = i; return rest as Item }
 /** A colour as Convert carries it along, with what the ink is made of. */
@@ -415,9 +415,9 @@ export class Writer {
     this.setPrefs({})
   }
 
-  /** Whether something lies on dark paper, where that makes a difference to it: colours that a finish brings along are paler there. A note's own night is seen to as it is drawn. */
+  /** Whether something lies on dark paper, where that makes a difference to it: colours that a finish brings along are paler there. A note's own night is seen to as it is drawn, and highlighter has its own way with the dark. */
   private clothed<T extends Item>(i: T, l = this.on(i), t = l ? l.tf(i) : STILL): T {
-    const dark = ownColours(i.finish) && !this.env.night && !!l && (this.onDark(l, i, t) ?? !!i.onDark)
+    const dark = ownColours(i.finish) && !isMarker(i) && !this.env.night && !!l && (this.onDark(l, i, t) ?? !!i.onDark)
     if (dark === !!i.onDark) return i
     const { onDark: _, ...rest } = i
     return (dark ? { ...rest, onDark: true } : rest) as T
@@ -432,21 +432,21 @@ export class Writer {
   get finish(): string | undefined {
     if (this.selection.size) return this.selected().find(canWear)?.finish
     if (this.editor) return this.editor.item().finish
-    return this.prefs.tool === 'text' ? this.prefs.text.finish : this.prefs.tool === 'area' ? undefined : (this.style as PenStyle | null)?.finish
+    return this.prefs.tool === 'text' ? this.prefs.text.finish : this.style?.finish
   }
   /** Whether there is something in hand, or selected, that a finish can be given to. */
-  get wearable() { return this.selection.size ? this.selected().some(canWear) : this.editor ? this.editor.item().type === 'text' : this.prefs.tool === 'text' || (!!this.style && this.prefs.tool !== 'area' && !this.bright) }
+  get wearable() { return this.selection.size ? this.selected().some(canWear) : this.editor ? this.editor.item().type === 'text' : this.prefs.tool === 'text' || !!this.style }
   setFinish(id: string | undefined) {
-    const f = finishOf(id), wear = <T extends { color: string; finish?: string }>(x: T): T => {
+    const f = finishOf(id), wear = <T extends { color: string; finish?: string }>(x: T, bright = false): T => {
       const { finish: _, ...rest } = x
       // One with colours of its own brings them.
-      return { ...rest, color: f && !f.tinted ? f.base : x.color, ...(f && { finish: f.id }) } as T
+      return { ...rest, color: f && !f.tinted ? standIn(f, bright) : x.color, ...(f && { finish: f.id }) } as T
     }
-    if (this.selection.size) { const old = this.selected().filter(canWear); return this.doc.change(old, old.map(i => this.clothed(wear(i)))) }
+    if (this.selection.size) { const old = this.selected().filter(canWear); return this.doc.change(old, old.map(i => this.clothed(wear(i, isMarker(i))))) }
     if (this.editor) { this.editor.wear(i => (canWear(i) ? this.clothed(wear(i)) : i)); if (this.prefs.tool !== 'text') return this.emit() }
     const p = this.prefs, s = p.tool === 'text' ? p.text : this.style as PenStyle | null
     if (!s) return
-    const now = wear(s); s.color = now.color; s.finish = now.finish
+    const now = wear(s, this.bright); s.color = now.color; s.finish = now.finish
     if (s === p.text) this.env.typed?.wear({ color: now.color, finish: now.finish })
     this.setPrefs({})
   }
@@ -462,10 +462,11 @@ export class Writer {
   adopt() {
     const i = this.selected().find(canWear), p = this.prefs
     if (!i) return
-    const pen = p.pens[p.pen === 'marker' ? 'fountain' : p.pen]
-    pen.color = i.color; pen.finish = i.finish
-    this.selection.clear(); this.setTool(p.pen === 'marker' ? 'fountain' : p.pen)
-    this.toast('Your pen now writes in this, and W keeps it.')
+    // What a highlighter was given is kept for the highlighters, and the rest for the pen.
+    const bright = isMarker(i), to = bright ? 'marker' : p.pen === 'marker' ? 'fountain' : p.pen
+    for (const s of bright ? [p.pens.marker, p.area] : [p.pens[to]]) { s.color = i.color; s.finish = i.finish }
+    this.selection.clear(); this.setTool(bright && i.type === 'stroke' && i.area ? 'area' : to)
+    this.toast(bright ? 'Your highlighters now have this.' : 'Your pen now writes in this, and W keeps it.')
   }
 
   setSize(size: number) {
@@ -939,7 +940,7 @@ export class Writer {
   private rejudge(items: Item[]) {
     const fresh: Item[] = []
     for (const i of items) {
-      if (ownColours(i.finish) && !this.night) { const now = this.clothed(i); if (now !== i) fresh.push(now); continue }
+      if (ownColours(i.finish) && !isMarker(i) && !this.night) { const now = this.clothed(i); if (now !== i) fresh.push(now); continue }
       const l = (isMarker(i) || this.night) && this.on(i)
       if (!l) continue
       const is = this.onDark(l, i, l.tf(i))
@@ -1314,11 +1315,11 @@ export class Writer {
 
   /** Highlight printed words, given as boxes in the window, one for each line of them. One undo takes it all away. */
   highlight(lines: Rect[]) {
-    const { color, alpha } = this.prefs.pens.marker
+    const { color, alpha, finish } = this.prefs.pens.marker
     const made = lines.map(r => {
       const layer = this.layerAt(r.x + r.w / 2, r.y + r.h / 2), o = layer.origin(), y = r.y + r.h / 2 - o.y, n = Math.max(1, Math.round(r.w / 12)), pts: number[] = []
       for (let i = 0; i <= n; i++) pts.push(r.x - o.x + (r.w * i) / n, y, 0.5)
-      let s: Stroke = { id: '', z: 0, layer: layer.key, type: 'stroke', pen: 'marker', color, alpha, size: Math.max(5, r.h * 0.92), pts, sim: false, smooth: 0 }
+      let s: Stroke = { id: '', z: 0, layer: layer.key, type: 'stroke', pen: 'marker', color, ...(finish && { finish }), alpha, size: Math.max(5, r.h * 0.92), pts, sim: false, smooth: 0 }
       const glow = this.onDark(layer, lookUnder(s)) ?? false
       if (glow) s = { ...s, glow: true }
       this.lastAnchor = null
@@ -2084,7 +2085,7 @@ export class Writer {
   private drawWet(c: CanvasRenderingContext2D, k: number, s: Stroke, dark: boolean) {
     const path = strokeShape(s)
     if (!isMarker(s)) { const i = s as Stroke; return paintStroke(c, !dark ? i : this.night ? atNight(i) : ownColours(i.finish) ? { ...i, onDark: true } : i, path) }
-    const at = c.getTransform(), on = (cv: HTMLCanvasElement, x: CanvasRenderingContext2D, color: string) => {
+    const at = c.getTransform(), on = (cv: HTMLCanvasElement, x: CanvasRenderingContext2D, color: string | CanvasPattern) => {
       this.fitLive(cv, k)
       x.setTransform(1, 0, 0, 1, 0, 0); x.clearRect(0, 0, cv.width, cv.height)
       x.setTransform(at); x.fillStyle = x.strokeStyle = color; x.fill(path)
@@ -2092,7 +2093,7 @@ export class Writer {
       if (s.area && s.smooth) { x.lineWidth = 2.5; x.lineJoin = x.lineCap = 'round'; x.beginPath(); for (let i = 0; i < s.pts.length; i += 3) x.lineTo(s.pts[i], s.pts[i + 1]); x.stroke() }
     }
     if (dark) { on(this.coat, this.cctx, '#fff'); this.coated = true }
-    on(this.wash, this.wctx, this.glassOnly ? s.color : washOf(s, dark)); this.washed = true
+    on(this.wash, this.wctx, brightInk(this.wctx, s, dark, this.glassOnly)); this.washed = true
   }
 
   private beam(c: CanvasRenderingContext2D, now: number) {

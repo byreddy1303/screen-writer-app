@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { opening, SHADES, wordOf } from '../../src/core/colours.ts'
-import { edgeOf, FINISHES, finishOf, ownColours, spread, styleOf } from '../../src/core/finish.ts'
+import { edgeOf, FINISHES, finishOf, ownColours, spread, standIn, styleOf } from '../../src/core/finish.ts'
 import { restyled } from '../../src/core/fit.ts'
 import { make } from '../../src/core/shapes.ts'
 import { DEFAULT_PREFS, mergePrefs, type Stroke } from '../../src/core/types.ts'
@@ -33,11 +33,20 @@ test('the browser’s own words get the same picture, over the plain colour in c
   assert.deepEqual(spread(20), [160, 80]); assert.ok(spread(120)[0] < 120 * 8 && spread(120)[0] > spread(64)[0])
 })
 
-test('a shape is drawn in the finish of its pen, except in highlighter, which has to let words through', () => {
+test('for a highlighter another colour stands in, light enough for words to be read through it', () => {
+  const lin = (c: number) => (c / 255 <= 0.04045 ? c / 255 / 12.92 : ((c / 255 + 0.055) / 1.055) ** 2.4), bright = (hex: string) => { const v = parseInt(hex.slice(1), 16); return 0.2126 * lin(v >> 16) + 0.7152 * lin((v >> 8) & 255) + 0.0722 * lin(v & 255) }
+  for (const f of FINISHES) {
+    if (f.tinted) { assert.equal(f.bright, undefined, `${f.name} takes the highlighter’s own colour`); continue }
+    assert.match(f.bright!, /^#[0-9a-f]{6}$/); assert.ok((bright(f.bright!) + 0.05) / 0.05 > 10, `black on ${f.name}`)
+    assert.equal(standIn(f, true), f.bright); assert.equal(standIn(f, false), f.base)
+  }
+})
+
+test('a shape is drawn in the finish of its pen, and in highlighter as well', () => {
   const p = { ...DEFAULT_PREFS.shape, kind: 'rect' as const, finish: 'copper', color: '#a04a24' }
-  const box = make(p, { x: 0, y: 0 }, { x: 80, y: 50 }); assert.equal(box.finish, 'copper'); assert.equal('finish' in make({ ...p, pen: 'marker' }, { x: 0, y: 0 }, { x: 80, y: 50 }), false)
+  const box = make(p, { x: 0, y: 0 }, { x: 80, y: 50 }); assert.equal(box.finish, 'copper'); assert.equal(make({ ...p, pen: 'marker' }, { x: 0, y: 0 }, { x: 80, y: 50 }).finish, 'copper'); assert.equal('finish' in make({ ...p, finish: undefined }, { x: 0, y: 0 }, { x: 80, y: 50 }), false)
   const made = { id: 'a', z: 1, layer: 'page', ...box } as Stroke
-  assert.equal(restyled(made, { size: 9 }, p).finish, 'copper', 'and keeps it when something else about it is changed'); assert.equal('finish' in restyled(made, { pen: 'marker' }, p), false); assert.equal('finish' in restyled(made, { pen: 'ball', color: '#000000', finish: undefined }, p), false)
+  assert.equal(restyled(made, { size: 9 }, p).finish, 'copper', 'and keeps it when something else about it is changed'); assert.equal(restyled(made, { pen: 'marker' }, p).finish, 'copper'); assert.equal('finish' in restyled(made, { pen: 'ball', color: '#000000', finish: undefined }, p), false)
 })
 
 test('what is shown in the panel is the first word that can be read', () => {
@@ -49,4 +58,5 @@ test('what is shown in the panel is the first word that can be read', () => {
 
 test('settings from before there were finishes are read as they were', () => {
   const old = mergePrefs({ pens: { ...DEFAULT_PREFS.pens, ball: { color: '#0f8a5f', size: 4, alpha: 1 } } }); assert.equal(old.pens.ball.finish, undefined); assert.deepEqual(old.words, { font: 'hand' })
+  const kept = mergePrefs({ pens: { ...DEFAULT_PREFS.pens, marker: { color: '#e8cc57', size: 22, alpha: 0.75, finish: 'zari' } }, area: { color: '#a9d6dd', alpha: 0.75, finish: 'marbling' } }); assert.equal(kept.pens.marker.finish, 'zari'); assert.equal(kept.area.finish, 'marbling', 'and what the highlighters were given is kept')
 })

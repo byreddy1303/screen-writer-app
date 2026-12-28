@@ -21,7 +21,9 @@ age3 = Now | 1990 to today | Fewer saris, and cloth sold by the metre
 ![hill]
 Mangalagiri means the hill of good fortune. [1] At the foot of its stone steps stands a pillar with Telugu writing on all four sides. It is dated 1520, and speaks of villages that were given away, and of the taking of Kondavidu five years before by Timmarusu, the general of King Krishnadevaraya. [1] The king himself is said to have visited the hill. [1]
 
-Weaving in the town is about four hundred years old, if some of its inscriptions are read rightly. [2] ~told It is said that the first cloth was woven for the god. Later the pilgrims wanted to take some home. [3]
+Weaving in the town is about four hundred years old, if some of its inscriptions are read rightly. [2]
+
+~told It is said that the first cloth was woven for the god. Later the pilgrims wanted to take some home. [3]
 
 @1 1600 | A tax, and how it was taken back
 Muhammad Quli Qutb Shah, who built Hyderabad, put a heavy tax on the cloth of Mangalagiri. It grew dearer, fewer people bought it, and many weavers gave up or moved away. Then he took the tax back. [3] It is one of the oldest lessons there is about taxes. You can only collect them from somebody who is still there.
@@ -31,6 +33,7 @@ Muhammad Quli Qutb Shah, who built Hyderabad, put a heavy tax on the cloth of Ma
 The great gate tower was built by Raja Vasireddy Venkatadri Nayudu. It is 47 metres high and 15 metres wide, with eleven storeys. [4] He ruled over 552 villages, and was one of the first landowners who stood up to the East India Company. [5] Since then you can find your way home to Mangalagiri without a map.
 
 @2 1960 | The sari of the women who worked
+![saris]
 From the 1960s to the early 1990s the town wove above all one thing: a strong cotton sari for women who worked for a daily wage. [6] It wasn’t called art. It was called clothing.
 
 @3 1990 | From the sari to the metre
@@ -160,7 +163,9 @@ In the shop such a sari cost 1,500 to 2,500 rupees, and 800 if you bought many. 
 
 @1 1890 | A god who takes only half
 ![panakala]
-Halfway up the hill is a small temple. You don’t see a figure there, only a wide open mouth. Pilgrims have jaggery water poured into it, *panakam*. ~told It is said that the god drinks exactly half of what you bring, no matter how much it is. You can hear him swallow. The other half comes back, and you drink it yourself. And in spite of all the sugar, they say, there isn’t an ant to be seen. [11] [14]
+Halfway up the hill is a small temple. You don’t see a figure there, only a wide open mouth. Pilgrims have jaggery water poured into it, *panakam*.
+
+~told It is said that the god drinks exactly half of what you bring, no matter how much it is. You can hear him swallow. The other half comes back, and you drink it yourself. And in spite of all the sugar, they say, there isn’t an ant to be seen. [11] [14]
 
 Since 1890 there have been stone steps to it. A man called Channapragada Balaramadasu had them built. [12]
 

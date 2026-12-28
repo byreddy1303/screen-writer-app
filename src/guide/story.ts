@@ -126,6 +126,7 @@ export function faults(s: Story): string[] {
   const out: string[] = [], bad = (m: string) => out.push(`${s.id}: ${m}`)
   const used = new Set<number>(), said = new Set<string>()
   const words = (t: string, where: string) => {
+    if (/~(told|argued|unsure)/.test(t)) bad(`a mark of doubt in ${where} stands in the middle of a paragraph, where it isn't read`)
     for (const m of t.matchAll(/\[(\d+)\]/g)) { used.add(+m[1]); if (!s.sources.some(x => x.n === +m[1])) bad(`source [${m[1]}] in ${where} is not listed`) }
     for (const m of t.matchAll(/\{([^}]+)\}/g)) { said.add(m[1]); if (!s.words.some(w => w.id === m[1])) bad(`the word {${m[1]}} in ${where} is not explained`) }
   }
@@ -143,6 +144,8 @@ export function faults(s: Story): string[] {
     }
     for (const x of s.sources) if (!used.has(x.n) && !s.threads.some(t => t.scenes.some(c => c.beats.some(b => b.parts.some(p => p.t === 'chart' && p.chart.source === x.n))))) bad(`source ${x.n} is listed and never used`)
     for (const x of s.words) if (!said.has(x.id)) bad(`“${x.id}” is explained and never used`)
+    /* Each age has a tile near the top, and the tile shows the first picture of that age. */
+    if (s.eras) for (const n of [1, 2, 3] as const) if (!s.threads.some(t => t.scenes.some(c => c.age === n && c.beats.some(b => b.pics.length)))) bad(`“${s.eras[n - 1].name}” has no picture, so its tile would be empty`)
   }
   for (const x of s.sources) if (!/^https:\/\//.test(x.url)) bad(`source ${x.n} has no address`)
   return out

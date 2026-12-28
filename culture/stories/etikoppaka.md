@@ -29,6 +29,7 @@ Around 1900 the landowners of Etikoppaka settled craftsmen from Nakkapalli in th
 Until about 1910 there was only one colour, red, in different shades. It came from a tree called divi-divi. Today it no longer grows here. [3] Then dyes came from the factory. Suddenly there was blue, green, yellow and violet, ready in a bag. Who would go on boiling bark?
 
 @2 1988 | The man with the degree
+![fields]
 In the family of the old landowners there was a young man who had studied agriculture: C. V. Raju. In 1988 he decided to look after the craft. [4] Many turners had gone to the towns by then, to work as labourers. [3] Raju looked for better designs, and from 1992 he sold abroad as well. [4]
 
 Then came the blow. Buyers sent goods back, because there was lead in the paint. [3]
@@ -101,7 +102,9 @@ In August 2026 the state opened stores for craftsmen’s wood. The one at Etikop
 > For a long time men turned the wood, and women helped. For a few years now that has been changing.
 
 @1 1900 | Secrets
-In Nakkapalli the recipe for lac was guarded. [1] We don’t know who was allowed to learn it. ~unsure Women gathered the lac in the forest. [1] Nobody wrote down whether they also knew what happened to it afterwards.
+In Nakkapalli the recipe for lac was guarded. [1] We don’t know who was allowed to learn it.
+
+~unsure Women gathered the lac in the forest. [1] Nobody wrote down whether they also knew what happened to it afterwards.
 
 @2 1950 | Gone to the town
 After Independence there was little demand in the neighbourhood, and prices were low. Many went to the towns. [3] People who could turn a bowl to a hair’s breadth were unskilled labourers there.
@@ -144,7 +147,9 @@ On 26 January 2025 the float of Andhra Pradesh drove along Kartavya Path in Delh
 > You pay for the lead that isn’t there. It is hard to see, and that is why it is hard to sell.
 
 @1 1900 | On the platform
-Small kitchens of coloured wood were sold at fairs and weekly markets, at railway stations and bus stands. [1] ~unsure We found no price from that time. They were things for everybody, and not for palaces.
+Small kitchens of coloured wood were sold at fairs and weekly markets, at railway stations and bus stands. [1]
+
+~unsure We found no price from that time. They were things for everybody, and not for palaces.
 
 @3 Lately | Two hundred a month
 A hundred and sixty craftsmen make between 30,000 and 33,000 toys a month. [4] That is about two hundred for each of them, or eight on every working day.

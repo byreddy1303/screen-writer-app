@@ -1,8 +1,9 @@
 import { InkDoc } from '../core/doc'
 import { boxOf, dotsOf, endsOf, isFormed, refit, type Dot } from '../core/fit'
 import { bounds, dist, inPolygon, LINE, overlaps, piece, rub, samples, textFont, touches, transform, union } from '../core/geometry'
+import { finishOf, ownColours, standIn } from '../core/finish'
 import { shape, type Sample } from '../core/hand'
-import { atNight, isMarker, loadPictures, luminance, paint, paintStroke, path2d, strokeShape, washOf } from '../core/paint'
+import { atNight, brightInk, isMarker, loadPictures, luminance, paint, paintStroke, path2d, strokeShape } from '../core/paint'
 import { arrow, isScribble, meant, perfect, wavy, type Mark } from '../core/recognise'
 import { dense, drawn, edges, flat3, gap, pairs, type XY } from '../core/shapes'
 import type { Item, Picture, Pt, Rect, Shape, Stroke, TextItem } from '../core/types'
@@ -15,8 +16,10 @@ export interface Style {
   tool: Tool
   pen: 'ball' | 'fountain' | 'pencil'
   color: string
+  /** What the ink is made of, such as gold. Empty for plain ink. */
+  finish: string
   size: number
-  marker: { color: string; size: number }
+  marker: { color: string; size: number; finish: string }
   eraser: { precise: boolean; size: number }
   paper: Paper
   dark: boolean
@@ -57,6 +60,8 @@ type Gesture =
 const HOLD_MS = 480, GRID = 24, KEY = '#b0135a'
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v))
 export const uid = () => crypto.randomUUID().slice(0, 13)
+/** What can be given another colour, or be made of something else. */
+export const inky = (i: Item): i is Stroke | TextItem => i.type === 'stroke' || i.type === 'text'
 const make = <K extends keyof HTMLElementTagNameMap>(tag: K, cls: string) => { const e = document.createElement(tag); e.className = cls; return e }
 
 /** A sheet of paper without end, and everything a hand does to it. */
@@ -190,8 +195,8 @@ export class Board {
     const c = this.mc, glass = this.style.dark || this.style.clear > 0.04
     c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, this.marks.width, this.marks.height)
     this.to(c)
-    for (const s of list) { c.fillStyle = glass ? s.color : washOf(s, false); c.fill(path2d(s)) }
-    if (extra) { c.fillStyle = glass ? extra.color : washOf(extra, false); c.fill(strokeShape(extra)) }
+    for (const s of list) { c.fillStyle = brightInk(c, s, false, glass); c.fill(path2d(s)) }
+    if (extra) { c.fillStyle = brightInk(c, extra, false, glass); c.fill(strokeShape(extra)) }
     this.marks.style.opacity = this.style.dark ? '.42' : glass ? '.55' : '1'
     this.marked = !!list.length || !!extra
   }
@@ -480,8 +485,8 @@ export class Board {
   }
 
   private blank(marker: boolean): Stroke {
-    const s = this.style
-    return { id: '', z: 0, layer: 'page', type: 'stroke', pen: marker ? 'marker' : s.pen, color: marker ? s.marker.color : s.color, size: marker ? s.marker.size : s.size, alpha: marker ? 0.75 : s.pen === 'pencil' ? 0.92 : 1, pts: [], sim: false, smooth: 0 }
+    const s = this.style, finish = marker ? s.marker.finish : s.finish
+    return { id: '', z: 0, layer: 'page', type: 'stroke', pen: marker ? 'marker' : s.pen, ...(finish && { finish }), color: marker ? s.marker.color : s.color, size: marker ? s.marker.size : s.size, alpha: marker ? 0.75 : s.pen === 'pencil' ? 0.92 : 1, pts: [], sim: false, smooth: 0 }
   }
   /** Handwriting is kept as the hand made it, just as on the page: see `liveStroke` in the Writer. */
   private stroke(l: Live, done = false): Stroke {
@@ -572,8 +577,14 @@ export class Board {
   }
   removeChosen() { const all = this.chosen; if (all.length) { this.selection.clear(); this.doc.change(all, []) } }
   recolour(c: string) {
-    const all = this.chosen.filter(i => i.type === 'stroke' || i.type === 'text')
-    if (all.length) this.doc.change(all, all.map(i => ({ ...i, color: c })))
+    const all = this.chosen.filter(inky)
+    // Something that has colours of its own makes way for the new one.
+    if (all.length) this.doc.change(all, all.map(i => { const { finish, ...rest } = i; return { ...rest, color: c, ...(finish && !ownColours(finish) && { finish }) } as Item }))
+  }
+  /** Make what is chosen of something, such as gold, or of plain ink again. */
+  dress(id: string | undefined) {
+    const f = finishOf(id), all = this.chosen.filter(inky)
+    if (all.length) this.doc.change(all, all.map(i => { const { finish: _, ...rest } = i; return { ...rest, ...(f && { finish: f.id }), ...(f && !f.tinted && { color: standIn(f, isMarker(i)) }) } as Item }))
   }
   /** Put copies down beside what they were copied from, or in view on another sheet. */
   paste(items: readonly Item[], beside = false) {
@@ -613,7 +624,7 @@ export class Board {
   type(text: string) {
     const l = this.latest, s = this.seen, size = 18
     const at = l && overlaps(l, s) ? { x: Math.max(s.x + 12, Math.min(l.x, s.x + s.w - 120)), y: l.y + l.h + 8 } : { x: s.x + 16, y: s.y + 16 }
-    const item: Item = { id: uid(), z: this.doc.topZ + 1, layer: 'page', type: 'text', text, size, font: 'sans', color: this.style.color, at }
+    const item: Item = { id: uid(), z: this.doc.topZ + 1, layer: 'page', type: 'text', text, size, font: 'sans', color: this.style.color, ...(this.style.finish && { finish: this.style.finish }), at }
     const b = bounds(item)
     this.doc.change([], [b.x + b.w > s.x + s.w - 12 ? { ...item, w: Math.max(140, s.x + s.w - 16 - b.x) } : item])
     this.latest = bounds(this.doc.items[this.doc.items.length - 1])
@@ -623,7 +634,7 @@ export class Board {
   /** Type at a place, or into words that are there already. */
   private write(old: TextItem | null, at: Pt) {
     if (!this.heard.mayType()) return
-    const size = old?.size ?? 18, t: TextItem = old ?? { id: uid(), z: this.doc.topZ + 1, layer: 'page', type: 'text', text: '', size, font: 'sans', color: this.style.color, at: { x: at.x, y: at.y - (size * LINE) / 2 } }
+    const size = old?.size ?? 18, t: TextItem = old ?? { id: uid(), z: this.doc.topZ + 1, layer: 'page', type: 'text', text: '', size, font: 'sans', color: this.style.color, ...(this.style.finish && { finish: this.style.finish }), at: { x: at.x, y: at.y - (size * LINE) / 2 } }
     const el = make('textarea', 'editor typing')
     el.value = t.text; el.spellcheck = false; el.setAttribute('aria-label', 'Type on the sheet')
     const place = () => {

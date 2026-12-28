@@ -60,6 +60,7 @@ All this is in an article published by the Museum of Art and Photography in Beng
 !try telia | Weave one yourself. Both sets of threads are dyed. Let them slip, and see how quickly the pattern swims.
 
 @2 1920 | Aeroplanes
+![street]
 Until then there had been only what is easy to count: diamonds, stars, dots, squares. They were called *cat’s paw*, *chickpea*, *tortoise shell*, *jasmine*. In the 1920s and 1930s the weavers of Chirala became bold. Lions, elephants, clocks, gramophones and aeroplanes turn up. [1] Somebody must have seen one, gone home, and tied it into the threads.
 
 @3 2026 | What is left of the smell

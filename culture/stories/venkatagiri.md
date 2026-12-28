@@ -25,11 +25,14 @@ A family that owed so much to a man who washed clothes ought to have known good 
 
 @1 1720 | Forty weavers
 ![fort]
-About three hundred years ago the rulers took some forty weavers into their service. They wove dhotis and turbans for the raja’s house. [2] ~told In the town it is said that Venkatadri Naidu liked to honour people with turbans edged in gold or silver. At first these came from Vizianagaram. Then he sent weavers there to learn how it was done. [2]
+About three hundred years ago the rulers took some forty weavers into their service. They wove dhotis and turbans for the raja’s house. [2]
+
+~told In the town it is said that Venkatadri Naidu liked to honour people with turbans edged in gold or silver. At first these came from Vizianagaram. Then he sent weavers there to learn how it was done. [2]
 
 After the turbans came shawls and dhotis, and only then saris: first plain ones, and later ones with figures laid in by hand. Silk came last of all. [2] The women of the palace wanted them. So did the houses of Bobbili, Pithapuram, Challapalli and Srikalahasti. [2]
 
 @2 1949 | The raja loses his land
+![fort]
 On 7 September 1949 the estate was taken over by the state, as all such estates were. [4] The weavers’ first customer was gone. They found others. From 1964 the saris were carried to the former royal houses in Calcutta, Bombay, Delhi, Madras and Kerala, and the best years of all came in the 1980s and 1990s. [2]
 
 @3 2026 | What is left
@@ -148,7 +151,9 @@ In 1938 a weaver in the district made six shoulder cloths in six days. The maste
 
 Whoever can lay in figures earns two or three times as much as somebody who weaves plain cotton. And yet there are few who learn it.
 
-A silk sari takes about five days. The weaver gets 2,000 to 4,000 rupees for it, and it costs 6,000 to 25,000. [3] Simple ones begin at 1,300. [3] ~unsure For a cotton sari with hand-laid figures the same office writes 1,800 rupees in wages and 30,000 for the sari. If that isn’t a slip of the pen, then somebody other than the weaver is living very well on it.
+A silk sari takes about five days. The weaver gets 2,000 to 4,000 rupees for it, and it costs 6,000 to 25,000. [3] Simple ones begin at 1,300. [3]
+
+~unsure For a cotton sari with hand-laid figures the same office writes 1,800 rupees in wages and 30,000 for the sari. If that isn’t a slip of the pen, then somebody other than the weaver is living very well on it.
 
 More than half of all the cloth is still sold from door to door, by the smaller masters. [2]
 

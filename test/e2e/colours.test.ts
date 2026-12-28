@@ -5,7 +5,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import type { Frame } from 'playwright'
 import { reset, write } from '../unit/scribe.ts'
 import { app, inner, type App } from './apprig.ts'
-import { colours, OUT, pause } from './helpers.ts'
+import { colours, OUT, pause, stroke } from './helpers.ts'
 
 type It = { id: string; type: string; text?: string; color: string; finish?: string; onDark?: true; size: number; font?: string; face?: string; at?: { x: number; y: number } }
 interface One { id: string; finish?: string; ink?: string; font?: string; size?: number; doc: unknown }
@@ -88,6 +88,35 @@ test('what is typed straight on a page takes on the text tool’s colours, typef
   const [d] = await Promise.all([p.waitForEvent('download', { timeout: 60000 }), n.getByRole('menuitem', { name: /^PDF with/ }).click()]); await writeFile(`${OUT}/colours.pdf`, await readFile((await d.path())!))
   const html = (await p.evaluate('window.printed')) as string; assert.match(html, /<span class="cut"><span class="cloth c-marbling"[^>]*>Database<\/span><\/span>/); assert.match(html, /<span class="cut"><span class="cloth c-silver"[^>]*>work!<\/span><\/span>/); assert.match(html, /span\.cloth\.c-marbling,[^{]*\{background:[^}]*url\("data:image\/webp/)
   await n.evaluate(`Object.assign(reader.w.prefs.text, { finish: undefined, color: '#1d2f8f', font: 'sans' })`)
+})
+
+test('both highlighters, and shapes in highlighter, have all of them, light enough to read through', async () => {
+  const { n, x, line } = await book(), p = page(), clear = () => p.mouse.move(x + 500, line(12))
+  /** Lightness and number of colours in a strip with nothing written on it, and the darkest place in one that has. */
+  const strip = async (x0: number, y0: number, w: number, h: number) => { await clear(); await pause(250); const c = colours(await p.screenshot()), seen = new Set<number>(); let dark = 255; for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) { const [r, g, b] = c(x0 + i, y0 + j); dark = Math.min(dark, r * 0.2126 + g * 0.7152 + b * 0.0722); seen.add(((r >> 4) << 8) | ((g >> 4) << 4) | (b >> 4)) } return { dark, many: seen.size } }
+  await hand('heap sort', x, line(1)); const words = await strip(x, line(0) + 8, 120, 24); assert.ok(words.dark < 80)
+  // From the highlighter's own panel, and from the round button beside its colours.
+  await n.getByRole('button', { name: 'Highlighter' }).first().click(); await n.getByRole('button', { name: 'Highlighter' }).first().click(); await n.locator('.pop').getByRole('button', { name: /^Colours and textures/ }).click(); await pause(300)
+  assert.equal(await panel(n).locator('.make').count(), 24, 'the same as for the pens'); assert.equal(await panel(n).getByRole('button', { name: 'Plain' }).getAttribute('aria-pressed'), 'true'); await pick(n, 'Pochampally'); await pause(900); await p.screenshot({ path: `${OUT}/colours-highlighter.png` }); await p.keyboard.press('Escape')
+  const over = (k: number, from = -14, to = 420) => stroke(p, [[x + from, line(k) - 9], [x + 200, line(k) - 9], [x + to, line(k) - 9]], 8)
+  await over(1); let l = (await items(n)).at(-1)!; assert.deepEqual([(l as any).pen, l.finish, l.color, l.onDark], ['marker', 'ikat', '#f0b7c4', undefined])
+  const bare = await strip(Math.round(x + 260), Math.round(line(1) - 14), 120, 10); assert.ok(bare.many > 5, `woven, not flat: ${bare.many}`); assert.ok(bare.dark > 150, `light all over: ${bare.dark}`)
+  assert.ok((await strip(x, line(0) + 8, 120, 24)).dark < 80, 'and the words are as dark as they were')
+  // Another colour in the row makes it an ordinary highlighter; one that takes the ink's colour stays.
+  await n.getByRole('button', { name: /^Colour 2, / }).click(); await over(3); l = (await items(n)).at(-1)!; assert.equal(l.finish, undefined); await dye(n); await pick(n, 'Crayon'); await p.keyboard.press('Escape'); await n.getByRole('button', { name: /^Colour 3, / }).click(); await over(4); const crayon = (await items(n)).at(-1)!; assert.equal(crayon.finish, 'crayon'); assert.notEqual(crayon.color, l.color)
+  // The free-form one has its own.
+  const ring = (cx: number, cy: number, rx: number, ry: number) => Array.from({ length: 41 }, (_, i) => [cx + Math.cos((i / 40) * 6.3) * rx, cy + Math.sin((i / 40) * 6.3) * ry] as [number, number])
+  await n.getByRole('button', { name: 'Free-form highlight' }).first().click(); await dye(n); await pick(n, 'Marbling'); await p.keyboard.press('Escape'); await stroke(p, ring(x + 130, line(7), 120, 44), 2); await pause(300)
+  l = (await items(n)).at(-1)!; assert.deepEqual([(l as any).area, l.finish, l.color], [true, 'marbling', '#a9d6dd']); const pool = await strip(Math.round(x + 60), Math.round(line(7) - 16), 140, 32); assert.ok(pool.many > 6 && pool.dark > 150, `${pool.many} colours, ${pool.dark}`)
+  assert.equal(await n.evaluate('reader.w.prefs.pens.marker.finish'), 'crayon', 'and the other is left alone')
+  // What is there already can be given one, and the highlighters can go on with it.
+  await lasso(x - 40, line(2) + 2, x + 470, line(3) + 12); await acts(n, 'Colour'); await pause(200); await pick(n, 'Holi'); assert.deepEqual((await items(n)).filter(i => i.finish === 'holi').map(i => i.color), ['#ffb3cf']); await n.getByRole('button', { name: 'Write with this from now on' }).click(); await pause(200)
+  assert.deepEqual(await n.evaluate('[reader.w.prefs.tool, reader.w.prefs.pens.marker.finish, reader.w.prefs.area.finish]'), ['marker', 'holi', 'holi']); await clear(); await pause(300); await p.screenshot({ path: `${OUT}/colours-highlighters.png` })
+  // In a PDF the edge is still a line, with a picture inside it, and words under it can still be read.
+  await p.keyboard.press('Escape'); await n.locator('#save').click(); const [d] = await Promise.all([p.waitForEvent('download', { timeout: 60000 }), n.getByRole('menuitem', { name: /^PDF with/ }).click()]), bytes = await readFile((await d.path())!); await writeFile(`${OUT}/colours-highlighters.pdf`, bytes)
+  const { PDFDocument, PDFRawStream, PDFName } = await import('pdf-lib'), pdf = await PDFDocument.load(bytes), names = pdf.context.enumerateIndirectObjects().flatMap(([, o]) => (o instanceof PDFRawStream ? [String(o.dict.lookup(PDFName.of('Resources')) ?? '')] : [])).join(' ')
+  assert.ok(['Cloth0', 'Cloth1', 'Cloth2', 'Cloth3'].every(k => names.includes(`/${k}`)), 'Pochampally, Holi, Crayon and Marbling'); assert.ok(!names.includes('/Cloth4'), 'each of them once')
+  await n.evaluate(`{ const w = reader.w, p = w.prefs; Object.assign(p.pens.marker, { color: '#ffe03d', finish: undefined }); Object.assign(p.area, { color: '#ffe03d', finish: undefined }); w.setTool('fountain') }`)
 })
 
 test('on a blackboard and at night the same finishes are paler', async () => {
