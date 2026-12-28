@@ -144,21 +144,24 @@ export function run(L: Loops, n: number, most = 1.5e6): Ran | null {
 const lg = Math.log2
 /** How things grow, from slow to fast. */
 export const GROW: readonly (readonly [string, (n: number) => number])[] = [
-  ['1', () => 1], ['log log n', n => lg(lg(n))], ['log n', lg], ['(log n)²', n => lg(n) ** 2], ['(log n)³', n => lg(n) ** 3], ['√n', Math.sqrt], ['√n log n', n => Math.sqrt(n) * lg(n)], ['n', n => n], ['n log log n', n => n * lg(lg(n))], ['n log n', n => n * lg(n)], ['n (log n)²', n => n * lg(n) ** 2],
+  ['1', () => 1], ['log log n', n => lg(lg(n))], ['log n', lg], ['(log n)²', n => lg(n) ** 2], ['(log n)³', n => lg(n) ** 3], ['n^{1/3}', Math.cbrt], ['√n', Math.sqrt], ['√n log n', n => Math.sqrt(n) * lg(n)], ['n^{2/3}', n => Math.cbrt(n) ** 2], ['n', n => n], ['n log log n', n => n * lg(lg(n))], ['n log n', n => n * lg(n)], ['n (log n)²', n => n * lg(n) ** 2], ['n^{4/3}', n => n * Math.cbrt(n)],
   ['n√n', n => n ** 1.5], ['n√n log n', n => n ** 1.5 * lg(n)], ['n²', n => n * n], ['n² log n', n => n * n * lg(n)], ['n² (log n)²', n => n * n * lg(n) ** 2], ['n²√n', n => n ** 2.5], ['n³', n => n ** 3], ['n³ log n', n => n ** 3 * lg(n)], ['n⁴', n => n ** 4], ['n⁴ log n', n => n ** 4 * lg(n)], ['n⁵', n => n ** 5], ['n⁶', n => n ** 6],
 ]
 /**
  * What the count keeps in step with, judged by running the loops for one n after
- * another, each twice the last. The one whose ratio changes least is taken. Null
- * if there is too little to go by.
+ * another, each twice the last. The one whose ratio changes least is taken. Where
+ * two of them come close, larger n are tried before it is settled. Null if there
+ * is too little to go by.
  */
-export function pace(count: (n: number) => number | null): { k: number; to: number; at: [number, number][] } | null {
+export function pace(count: (n: number, most: number) => number | null, most = 3e5): { k: number; to: number; at: [number, number][] } | null {
   const at: [number, number][] = []
-  for (let k = 2; k <= 44; k++) { const c = count(2 ** k); if (c === null) break; at.push([2 ** k, c]) }
-  const late = at.slice(-Math.max(4, Math.ceil(at.length / 2))); if (late.length < 4) return null
+  for (let k = 2; k <= 44; k++) { const c = count(2 ** k, most); if (c === null) break; at.push([2 ** k, c]) }
+  const late = at.slice(-Math.max(4, Math.ceil(at.length / 2))), further = () => (most < 3e6 ? pace(count, most * 10) : null); if (late.length < 4) return further()
   if (late.every(p => p[1] === late[0][1])) return { k: 0, to: at[at.length - 1][0], at }
   // How far the ratio drifts from the early ones to the late ones. Middles of three, since whole numbers make it jump.
   const mid = (a: number[]) => [...a].sort((x, y) => x - y)[Math.floor(a.length / 2)]
   const drift = GROW.map(([, f]) => { const r = late.map(([n, c]) => Math.log(Math.max(c, 1e-9) / f(n))), third = Math.max(1, Math.min(3, Math.floor(r.length / 2))); return Math.abs(mid(r.slice(-third)) - mid(r.slice(0, third))) })
-  return { k: drift.indexOf(Math.min(...drift)), to: at[at.length - 1][0], at }
+  const [first, second] = [...drift].sort((a, b) => a - b); if ((first > 0.15 || second - first < 0.2) && most < 3e6) return further()
+  // None of them settles, so it grows like something else.
+  return first > 0.2 ? null : { k: drift.indexOf(first), to: at[at.length - 1][0], at }
 }
