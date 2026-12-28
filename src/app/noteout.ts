@@ -47,7 +47,7 @@ export async function noteHtml(o: Out): Promise<string> {
   const measured = new Set<unknown>(), layerOf = (i: Item) => { const l = w.layers.get(i.layer); if (l && !measured.has(l)) { measured.add(l); l.measure() } return l }
   for (const i of o.items) {
     const k = i.anchor?.path.match(/^\[data-id="(.+)"\]$/)?.[1], l = layerOf(i)
-    if (!k) continue
+    if (!k || (l && !l.shows(i))) continue
     // What was written at the title belongs to that, though it is measured from the text under it, which lies elsewhere in the copy.
     if (title && head && l) { const b = l.box(i), y = l.origin().y + b.y + b.h / 2; if (y < head.bottom - 4) { top.push(i); continue } }
     by.set(k, [...(by.get(k) ?? []), i])

@@ -994,7 +994,7 @@ export class Writer {
       const own = this.env.homeAt?.(x, y)
       const { home, around } = this.env.homeAt ? { home: own ? { how: 'in' as const, el: own } : null, around: null } : this.env.kind === 'note' ? { home: null, around: null } : chooseHome(x, y, share)
       const to = (home && this.layer(`${home.how}:${pathTo(home.el)}`, home.el)) ?? this.layer('page')!, p = to.origin()
-      const a = makeAnchor(x, y, p, this.slide !== null, around, to.how === 'in' ? to.el : null)
+      const a = makeAnchor(x, y, p, this.slide !== null, around, to.how === 'in' ? to.el : null, alone ? { r: win, line: flat && on ? on.y : null } : null)
       if (a && !around) {
         const el = thingOf(a, to.el), seen = el && windowOf(el, false, to.el)
         if (seen && share(seen) >= 0.92) a.within = true

@@ -15,7 +15,7 @@ import { Find, findBar } from './find'
 import { enliven, inRoom, lively, petals } from './flourish'
 import { I } from './icons'
 import { hand } from './hand'
-import { follow, lettersOf, swap, type Typed } from './letters'
+import { follow, INK, land, lettersOf, lift, swap, type Typed } from './letters'
 import { native } from './native'
 import { noteHtml } from './noteout'
 import { Seams, TALL } from './seams'
@@ -97,7 +97,7 @@ const host: Host = {
  * of the two it was. So every stretch of typing that the editor would take back
  * in one go is remembered among the strokes.
  */
-let deep = 0, turning = false, latest: Typed | null = null
+let deep = 0, turning = false, latest: Typed | null = null, coming = ''
 const turn = (f: () => unknown) => { turning = true; try { f() } finally { turning = false; deep = undoDepth(e.state) } }
 function typed(): Typed {
   const moved: Typed['moved'] = new Map(), go = (f: () => unknown) => () => { turn(f); swap(w, moved) }
@@ -108,12 +108,34 @@ function changed(steps: readonly Transaction[]) {
   const now = undoDepth(e.state), more = now > deep
   deep = now
   if (!inked || turning) return
-  if (more) { latest = typed(); if (making) w.doc.along(latest); else w.doc.alongside(latest) }
+  if (more) latest = typed()
   follow(w, e.state.doc, steps, latest?.moved)
+  const brought = coming ? land(coming, w, e.state.doc, steps) : []
+  coming = ''
+  if (!more) w.doc.change([], brought); else if (making) w.doc.along(latest!); else w.doc.alongside(latest!, [], brought)
 }
 function undo(forth = false) {
   if (forth) w.redo(); else if (w.doc.canUndo) w.undo(); else if (undoDepth(e.state)) e.commands.undo()
   if (!penning()) e.view.focus()
+}
+
+/**
+ * Handwriting goes along with the words it is on when they are copied or
+ * moved, in this note or to another. Pasted as plain text they come without.
+ */
+function carryInk(text: HTMLElement) {
+  let had = '', bare = false
+  for (const k of ['copy', 'cut'] as const) {
+    text.addEventListener(k, () => { had = inked ? lift(e, w) : '' }, true)
+    text.addEventListener(k, c => { if (had && c.defaultPrevented) c.clipboardData?.setData(INK, had) })
+  }
+  addEventListener('keydown', k => { if (k.metaKey || k.ctrlKey) bare = k.shiftKey }, true)
+  text.addEventListener('paste', c => { coming = bare ? '' : (c.clipboardData?.getData(INK) ?? ''); if (coming) e.view.dispatch(closeHistory(e.state.tr)) }, true)
+  text.addEventListener('paste', () => { coming = '' })
+  // The same for words dragged to another place.
+  text.addEventListener('dragstart', () => { had = inked ? lift(e, w) : '' }, true)
+  text.addEventListener('drop', () => { if (had && e.view.dragging) coming = had }, true)
+  text.addEventListener('drop', () => { coming = '' })
 }
 
 /* ---------- pen ---------- */
@@ -369,7 +391,7 @@ async function main() {
   if (!had && !day) { document.body.replaceChildren(h('p', { class: 'lost' }, safe ? 'Unlock Tijori to read this note.' : 'This note was deleted.')); return }
   meta = had ?? (await entry(day!))
   const saved = await box.body(), first = new URLSearchParams(location.search).get('from')
-  ink = saved?.items ?? []
+  ink = (saved?.items ?? []).filter(i => !i.anchor?.lost)
   const start = saved?.doc ?? (first ? (await import('./templates')).TEMPLATES.find(t => t.id === first)?.html : undefined) ?? ''
   title.value = meta.title; document.title = name()
   const asks = PROMPTS[Math.floor(dateOf(meta.day ?? dayOf()).getTime() / 864e5) % PROMPTS.length]
@@ -412,6 +434,7 @@ async function main() {
   grow(); count(); bar(); tell('title', { id, title: name() })
   if (!meta.title && !meta.day && !meta.peek) title.focus()
   addEventListener('resize', () => { grow(); w.inset($('top').offsetHeight, 0) }); void document.fonts.ready.then(() => { grow(); w.relayout() })
+  carryInk($('text'))
   // From the Edit menu.
   $('text').addEventListener('beforeinput', b => { if (/^history/.test(b.inputType)) { b.preventDefault(); b.stopPropagation(); undo(b.inputType === 'historyRedo') } }, true)
   $('page').addEventListener('click', c => { if (c.target === $('page') && !testing()) e.commands.focus('end') })
