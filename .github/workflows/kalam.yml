@@ -7,8 +7,9 @@ permissions: { contents: read }
 jobs:
   # The real Kalam, as it is on the main branch, moved by the joystick.
   kalam:
-    runs-on: macos-26
-    timeout-minutes: 20
+    strategy: { fail-fast: false, matrix: { mac: [macos-26, macos-26-intel] } }
+    runs-on: ${{ matrix.mac }}
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
