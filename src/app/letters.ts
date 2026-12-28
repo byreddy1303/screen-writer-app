@@ -9,7 +9,7 @@ import { uid, type Writer } from '../core/writer'
 /** Every block that has a name, and where it begins. */
 type Blocks = Map<string, { node: Doc; pos: number }>
 const known = new WeakMap<Doc, Blocks>()
-function blocksOf(doc: Doc): Blocks {
+export function blocksOf(doc: Doc): Blocks {
   let all = known.get(doc)
   if (!all) { known.set(doc, (all = new Map())); const m = all; doc.descendants((node, pos) => { const { id } = node.attrs; if (id && !m.has(id)) m.set(id, { node, pos }); return !node.isTextblock }) }
   return all

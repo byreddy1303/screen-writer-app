@@ -9,7 +9,7 @@ import type { Item } from '../core/types'
 import { Writer, type Env } from '../core/writer'
 import { kv } from '../platform/kv'
 import { fileName, loadPrefs, savePrefs, watchPrefs, type Meta } from '../platform/library'
-import { borderMenu, editMath, putIn } from './asks'
+import { borderMenu, editMath, followLink, putIn } from './asks'
 import { blocks, coverAll, freshId, type Host } from './blocks'
 import { Find, findBar } from './find'
 import { enliven, inRoom, lively, petals } from './flourish'
@@ -79,7 +79,7 @@ const name = () => meta.title || meta.peek?.split('\n')[0].slice(0, 60) || 'Unti
 const urls = new Map<string, Promise<string | null>>()
 const pictureUrl = (src: string) => { let u = urls.get(src); if (!u) urls.set(src, (u = box.getFile(src).then(b => (b ? URL.createObjectURL(b) : null)).catch(() => null))); return u }
 setPictures(src => box.getFile(src))
-const typing = new Typing({ own: id, safe, addFile: b => box.addFile(b), way: () => coverOf(meta).way, hand: true, busy: () => penning(), undo: forth => undo(forth) })
+const typing = new Typing({ own: id, safe, addFile: b => box.addFile(b), way: () => coverOf(meta).way, hand: () => true, busy: () => penning(), undo: forth => undo(forth) })
 
 /** A picture pasted from a website is fetched and kept. Private notes ask no one, so theirs must come with the text. */
 const adopt = async (src: string) => { const b = safe && !src.startsWith('data:') ? null : await fetchPicture(src); return b ? box.addFile(b) : null }
@@ -411,11 +411,7 @@ async function main() {
         if (moved || !files.length) return false
         void typing.putPictures(files, v.posAtCoords({ left: ev.clientX, top: ev.clientY })?.pos); return true
       },
-      handleClickOn: (_v, _p, _n, _np, ev) => {
-        const a = (ev.target as HTMLElement).closest('a[href]')
-        if (a && !a.classList.contains('doclink') && (ev.metaKey || ev.ctrlKey || !e.isEditable || !e.state.selection.empty === false)) { window.open((a as HTMLAnchorElement).href, '_blank'); return true }
-        return false
-      },
+      handleClickOn: (_v, _p, _n, _np, ev) => followLink(e, ev),
     },
     onUpdate: () => { void remember(); touch(); count(); requestAnimationFrame(() => w?.relayout()) },
     onTransaction: ({ transaction: t, appendedTransactions: more }) => { if (e) { if (t.docChanged || more.some(x => x.docChanged)) changed([t, ...more]); bar(); typing.around(); if (t.docChanged) finished(t.before, t.doc) } }, onBlur: () => setTimeout(() => { if (!e.isFocused) typing.float.hidden = true }, 150),

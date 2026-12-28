@@ -1295,7 +1295,7 @@ export class Writer {
       if (!s) { if (this.pointer) this.pick(this.pointer.x, this.pointer.y); return false }
     }
     if (l.fade) { this.fading.push({ layer: l.layer, item: s, t: performance.now() }); return true }
-    if (!l.hub) { const made = this.place(l.layer, s, l.glow); this.when.set(made.id, performance.now()); this.neatSoon(made); return true }
+    if (!l.hub) { const made = this.place(l.layer, s, l.glow); this.when.set(made.id, performance.now()); return true }
     const first = this.home(l.layer, s)
     if (this.night) this.lit.set(first.id, l.glow)
     // Repeats share the first one's place, so the whole figure moves as one.
@@ -1407,31 +1407,14 @@ export class Writer {
 
   /* ---------- neatening ---------- */
 
-  private fresh: string[] = []
-  private neatTimer = 0
   private static writes(i: Item): i is Stroke { return i.type === 'stroke' && i.pen !== 'marker' && !i.kind }
 
-  /** Once a word is finished, tidy it to match the writing around it. */
-  private neatSoon(i: Item) {
-    clearTimeout(this.neatTimer)
-    if (!this.prefs.neat || !Writer.writes(i)) return
-    this.fresh.push(i.id)
-    this.neatTimer = window.setTimeout(() => {
-      if (this.gesture) return this.neatSoon(i)
-      const mine = this.fresh.map(id => this.doc.get(id)).filter((x): x is Stroke => !!x && Writer.writes(x))
-      this.fresh = []
-      if (!mine.length) return
-      const layer = this.homeOf(mine[0]), path = mine[0].anchor?.path, near = this.doc.items.filter((x): x is Stroke => Writer.writes(x) && this.homeOf(x) === layer && x.anchor?.path === path && !mine.includes(x)).slice(-40)
-      this.neaten([...near, ...mine], this.prefs.neat, new Set(mine), true)
-    }, 900)
-  }
-
-  /** Neaten what is selected, or everything on show. */
+  /** Neaten what is selected, or everything on show. Only ever when asked: what has been written stays where it was written. */
   neatenNow(amount = 0.75) {
     const all = (this.selection.size ? this.selected() : this.doc.items.filter(i => this.visible(i))).filter(Writer.writes)
     if (!all.length) return this.toast('There is no handwriting here to neaten.')
     this.doc.begin()
-    for (const g of this.together(all)) this.neaten(g, amount, new Set(g))
+    for (const g of this.together(all)) this.neaten(g, amount)
     this.doc.end()
     this.toast('Neatened.', { label: 'Undo', run: () => this.doc.undo() })
   }
@@ -1454,12 +1437,12 @@ export class Writer {
     return { l, ts, flat, line }
   }
 
-  private neaten(group: Stroke[], amount: number, change: Set<Stroke>, still = false) {
+  private neaten(group: Stroke[], amount: number) {
     const at = this.laid(group)
     if (!at) return
-    const { ts, flat, line } = at, done = tidy(flat, amount, { line, still }), del: Item[] = [], add: Item[] = []
+    const { ts, flat, line } = at, done = tidy(flat, amount, { line }), del: Item[] = [], add: Item[] = []
     group.forEach((i, n) => {
-      if (!change.has(i) || !this.doc.has(i.id)) return
+      if (!this.doc.has(i.id)) return
       const t = ts[n], pts = done[n].map((v, j) => (j % 3 === 2 ? v : Math.round(((v - (j % 3 ? t.dy : t.dx)) / t.s) * 100) / 100))
       if (pts.every((v, j) => Math.abs(v - i.pts[j]) < 0.05)) return
       del.push(i); add.push({ ...i, pts })
@@ -1506,8 +1489,6 @@ export class Writer {
     if (!all.length) return this.toast(this.selection.size ? 'There is no handwriting in what is selected.' : this.doc.items.some(i => this.unread.has(i.id) && this.visible(i)) ? 'What is left as ink couldn’t be read. Select it to try again.' : 'There is no handwriting left here to convert.')
     const letters = this.prefs.words
     this.reading = true
-    // Neatening would change the ink while it is being read.
-    clearTimeout(this.neatTimer); this.fresh = []
     const slow = setTimeout(() => this.toast('Reading your handwriting…', undefined, 2e5), 350)
     let aside = ''
     try {

@@ -22,7 +22,7 @@ export async function app(o: { width?: number; height?: number; dpr?: number; da
     try { const b = await readFile(`dist/mac/app/${name}`); s.setHeader('content-type', TYPES[name.split('.').pop()!] ?? 'application/octet-stream'); s.end(b) } catch { s.statusCode = 404; s.end() }
   })
   await new Promise<void>(r => server.listen(0, '127.0.0.1', r))
-  const base = `http://localhost:${(server.address() as AddressInfo).port}/`, browser = await chromium.launch({ channel: 'chromium', headless: true })
+  const base = `http://localhost:${(server.address() as AddressInfo).port}/`, browser = await chromium.launch({ channel: 'chromium', headless: true, ignoreDefaultArgs: ['--hide-scrollbars'] })
   const ctx = await browser.newContext({ viewport: { width: o.width ?? 1440, height: o.height ?? 860 }, deviceScaleFactor: o.dpr ?? 1, colorScheme: o.dark ? 'dark' : 'light', acceptDownloads: true, permissions: ['clipboard-read', 'clipboard-write'] })
   if (o.print) await ctx.exposeFunction('printIt', async (html: string) => {
     const p = await browser.newPage()

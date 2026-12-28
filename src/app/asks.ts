@@ -37,6 +37,12 @@ export async function askLink(had: string | undefined): Promise<string | null> {
   return r.button === 'also' || !r.url.trim() ? '' : webAddress(r.url) ?? `https://${r.url.trim()}`
 }
 
+/** A link in a text was pressed. */
+export function followLink(e: Editor | null, x: MouseEvent): boolean {
+  const a = (x.target as HTMLElement).closest<HTMLAnchorElement>('a[href]')
+  if (!e || !a || a.classList.contains('doclink') || !(x.metaKey || x.ctrlKey || !e.isEditable || e.state.selection.empty)) return false
+  window.open(a.href, '_blank'); return true
+}
 /**
  * Put what was copied into the text being written, mended first. Returns
  * false when it is best left to the editor, such as words from another note.

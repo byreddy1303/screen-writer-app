@@ -110,7 +110,9 @@ const paired = () => document.body.classList.contains('pair')
 /** What lies on the desk itself. With notes open beside it, their slides are over there instead. */
 const laid = () => (paired() ? doc.slides() : doc.order)
 const wide = () => Math.round(alone ? innerWidth - side() : Math.max(320, Math.min(innerWidth - side() - 220, (innerWidth - side()) * part)))
-const zoomOf = (k: string) => (isNotes(k) && paired() ? (mag * (wide() - 44)) / doc.page(k).own.w : zoom)
+/** What is beside a note slide in its pane: the margins, and the bar it is scrolled by. With a hair less, it could be scrolled sideways too. */
+const EDGES = 46
+const zoomOf = (k: string) => (isNotes(k) && paired() ? (mag * (wide() - EDGES)) / doc.page(k).own.w : zoom)
 
 const reader: Reader = {
   get doc() { return doc }, get meta() { return meta }, get w() { return w },
@@ -143,7 +145,7 @@ const notes = () => (opening ??= Promise.all([import('../notes/desk'), import('.
       if (!paired()) { if (k === 'fit' || k === 'all') { custom = false; refit() } else { custom = true; setZoom(zoom * k) } return }
       auto = k === 'fit' || k === 'all'; whole = k === 'all' ? key : ''
       if (k === 'fit') mag = p.own.w / p.w
-      else if (k === 'all') { const z = Math.min((wide() - 44) / p.w, (innerHeight - beside.getBoundingClientRect().top - 78) / p.h); mag = z / ((wide() - 44) / p.own.w) } else mag = Math.max(0.15, Math.min(6, mag * k))
+      else if (k === 'all') { const z = Math.min((wide() - EDGES) / p.w, (innerHeight - beside.getBoundingClientRect().top - 78) / p.h); mag = z / ((wide() - EDGES) / p.own.w) } else mag = Math.max(0.15, Math.min(6, mag * k))
       zoomPane(was)
       if (k === 'all' || k === 'fit') elOf(key).scrollIntoView({ block: 'start', inline: 'center', behavior: 'instant' })
     },

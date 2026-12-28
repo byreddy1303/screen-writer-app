@@ -3,7 +3,7 @@ import { colours, dyes, faceMenu } from '../app/typing'
 import { h, iconButton, menu, type Choice } from '../app/ui'
 import { blobOf } from '../export/compose'
 import type { Desk } from './desk'
-import { addCard, cardOf, EMPTY, folded, HUES, MARKS, SLIDE, treeOf, type Board, type Look, type Spot, type Way } from './graph'
+import { addCard, cardOf, EMPTY, folded, HUES, MARKS, nodesOf, SLIDE, TEXT, treeOf, type Board, type Look, type Spot, type Way } from './graph'
 import { titleOf } from './keep'
 import { boxed, framed, seat, shows } from './onpage'
 import { sections } from './paste'
@@ -55,7 +55,7 @@ export class DeskBar {
 
   private build() {
     const b = (i: Icon, label: string, run: (at: HTMLElement) => void, key?: string) => { const x = iconButton(i, label, () => { run(x) }, key); return x }
-    const note = (this.note = h('button', { type: 'button', class: 'act', title: 'New note  N', html: I.plus, onclick: () => this.d.add('free', this.d.target(), null) })); note.append('Note')
+    const note = (this.note = h('button', { type: 'button', class: 'act', title: 'New note, to move about and join to others  N', html: I.plus, onclick: () => this.d.add('free', this.d.target(), null) })); note.append('Note')
     this.small = b('small', 'Shrink every note to its title', () => this.shrinkAll())
     this.listed = b('list', 'Read them as a list', () => this.d.setList(!this.d.list))
     this.percent.onclick = () => this.rooms.zoom('fit')
@@ -66,7 +66,7 @@ export class DeskBar {
     this.writing.append(...this.d.typing.row(), h('span', { class: 'gap' }), fin); this.writing.hidden = true
     this.el.append(this.usual, this.writing)
   }
-  private shrinkAll() { const key = this.d.target(), b = this.d.boardOf(key), all = b.cards.length > 0 && b.cards.every(c => c.min); this.d.shrink(!all, undefined, key) }
+  private shrinkAll() { const key = this.d.target(), l = nodesOf(this.d.boardOf(key)), all = l.length > 0 && l.every(c => c.min); this.d.shrink(!all, undefined, key) }
   private arrangeMenu(at: HTMLElement | { x: number; y: number }) { const key = this.d.target(); menu(at, [{ title: 'Arrange the notes' }, ...WAYS.map(([w, label, hint]): Choice => ({ label, hint, run: () => this.d.tidy(w, key) })), '-', { label: 'Trim the empty space', hint: 'Back to the size the notes need', run: () => this.d.widenSlide(undefined, key) }]) }
   private more(at: HTMLElement) {
     const { d, rooms } = this, key = d.target(), many = d.notesOf(d.r.slide()).length > 1
@@ -84,13 +84,13 @@ export class DeskBar {
   }
   /** Bring the bars in line with what is picked and written in. */
   look() {
-    const { d } = this, key = d.target(), b = d.boardOf(key), all = b.cards.length > 0 && b.cards.every(c => c.min), typing = !!d.editing, page = !!d.setting(key), word = page ? 'Text' : 'Note'
+    const { d } = this, key = d.target(), b = d.boardOf(key), nodes = nodesOf(b), all = nodes.length > 0 && nodes.every(c => c.min), typing = !!d.editing, page = !!d.setting(key), word = page ? 'Text' : 'Note'
     this.usual.hidden = typing; this.writing.hidden = !typing
     // On a page of paper there is no slide to cut from, and it is read as it lies.
-    if (this.note.lastChild!.textContent !== word) { this.note.lastChild!.textContent = word; this.note.title = page ? 'Type on this page  N' : 'New note  N'; this.tidier.title = page ? 'Arrange what is typed' : 'Arrange the notes  L'; this.tidier.setAttribute('aria-label', page ? 'Arrange what is typed' : 'Arrange the notes'); this.snipper.hidden = this.listed.hidden = page }
+    if (this.note.lastChild!.textContent !== word) { this.note.lastChild!.textContent = word; this.note.title = page ? 'Type on this page  N' : 'New note, to move about and join to others  N'; this.tidier.title = page ? 'Arrange what is typed' : 'Arrange the notes  L'; this.tidier.setAttribute('aria-label', page ? 'Arrange what is typed' : 'Arrange the notes'); this.snipper.hidden = this.listed.hidden = page }
     this.tidier.disabled = page && !b.cards.length; this.recaller.hidden = page && !d.r.doc.slides().some(k => d.r.doc.boardsOf(k).length)
     const say = (x: HTMLButtonElement, i: Icon, label: string) => { if (x.title !== label) { x.innerHTML = I[i]; x.title = label; x.setAttribute('aria-label', label) } }
-    say(this.small, all ? 'big' : 'small', all ? 'Open every note' : 'Shrink every note to its title'); this.small.disabled = !b.cards.length
+    say(this.small, all ? 'big' : 'small', all ? 'Open every note' : 'Shrink every note to its title'); this.small.disabled = !nodes.length
     say(this.listed, d.list ? 'graph' : 'list', d.list ? 'See them as a map' : 'Read them as a list')
     this.percent.textContent = this.rooms.zoomed()
     this.cardbar(); this.place(); this.threads()
@@ -119,6 +119,7 @@ export class DeskBar {
       ...(picked.length === 1 ? [b('child', 'Add a branch', () => d.add('under', d.at!, id), '⇥'), b('join', 'Join to something', () => d.startJoining(id), 'J')] : []),
       b(picked.every(c => c.min) ? 'big' : 'small', picked.every(c => c.min) ? 'Open' : 'Shrink to its title', () => d.shrink(!picked.every(c => c.min), picked.map(c => c.id), d.at!), 'M'),
       ...(picked.length === 1 ? [b('widen', 'Open it large', () => this.large(d.at!, id), 'Space')] : []),
+      ...(white ? [b('text', picked.length > 1 ? 'Put them on the page, as text' : 'Put it on the page, as text', () => d.flow.take(d.at!, new Set(d.chosen.map(c => c.id))))] : []),
       b('trash', 'Delete', () => d.erase(), '⌫'), b('more', 'More', at => menu(at, this.cardMenu(d.at!, id))))
   }
   private markMenu(at: HTMLElement | { x: number; y: number }) { const now = this.d.chosen[0]?.mark; menu(at, [...MARKS.map((m, i): Choice => ({ label: m.name, hint: `${m.te}. ${m.hint}`, key: String(i + 1), checked: now === m.id, run: () => this.d.mark(m.id) })), ...(now ? ['-' as const, { label: 'No mark', key: '0', run: () => this.d.set({ mark: undefined, done: undefined }) } as Choice] : [])]) }
@@ -138,7 +139,7 @@ export class DeskBar {
    * and stays there until that is done with.
    */
   private dodge() {
-    const { d, el } = this, at = d.editing ?? (d.at && d.chosen.length === 1 ? { key: d.at, id: d.chosen[0].id } : null), r = at && !el.hidden && !d.r.paired() ? d.view(at)?.el.getBoundingClientRect() : null, b = el.getBoundingClientRect(), tray = this.w.bar.place, foot = (tray?.edge === 'bottom' ? tray.deep : 0) + 12
+    const { d, el } = this, at = d.editing ?? (d.at && d.chosen.length === 1 ? { key: d.at, id: d.chosen[0].id } : null), r = at && !el.hidden && !d.r.paired() ? (at.id === TEXT ? d.flow.cursor(at.key) : d.view(at)?.el.getBoundingClientRect()) : null, b = el.getBoundingClientRect(), tray = this.w.bar.place, foot = (tray?.edge === 'bottom' ? tray.deep : 0) + 12
     // Something that reaches down there as well is better covered where it begins.
     const fits = !!r && r.bottom < innerHeight - foot - b.height - 6, over = fits && r.top < 60 + b.height && r.bottom > 54 && r.left < b.right && r.right > b.left
     this.shy = at && fits && (over || this.shy === at.id) ? at.id : ''
@@ -175,6 +176,7 @@ export class DeskBar {
       ...(n === 1 ? [{ label: 'Add a branch', icon: 'child', key: '⇥', run: () => d.add('under', key, id) } as Choice, { label: 'Add one after it', icon: 'plus', key: '⇧↵', run: () => d.add('after', key, id) } as Choice, { label: 'Join to something…', icon: 'join', key: 'J', run: () => d.startJoining(id) } as Choice,
         ...(page ? [] : [{ label: spot ? 'Move it to another place on the slide…' : 'Attach to a place on the slide…', icon: 'pin', run: () => this.aim(s => { d.pin(key, id, s); d.pick(key, [id]) }) } as Choice]), ...(spot ? [{ label: 'Take it off that place', icon: 'close', run: () => d.pin(key, id, undefined) } as Choice] : []), '-' as const] : []),
       { label: c.min ? 'Open' : 'Shrink to its title', icon: c.min ? 'big' : 'small', key: 'M', run: () => d.shrink(!c.min, d.chosen.map(x => x.id), key) }, ...(kids ? [{ label: c.fold ? 'Open what is folded away' : 'Fold away what hangs from it', icon: 'fold', key: 'F', run: () => d.foldUp(id, key) } as Choice] : []),
+      ...(page ? [] : [{ label: n > 1 ? 'Put them on the page, as text' : 'Put it on the page, as text', hint: 'With nothing round it, as in any note', icon: 'text', run: () => d.flow.take(key, new Set(d.chosen.map(x => x.id))) } as Choice]),
       ...(cut && n === 1 ? [{ label: 'Split it by its headings', hint: 'A note for each part', icon: 'graph', run: () => d.split(key, id) } as Choice] : []), '-',
       { label: 'Duplicate', icon: 'copy', key: '⌘D', run: () => d.duplicate() }, { label: 'Copy as text', hint: 'For ChatGPT', icon: 'copy', run: () => void this.copyText(d.chosen.map(x => x.id)) }, { label: `Move to another ${page ? 'page' : 'slide'}…`, icon: 'arrow', run: () => this.sendMenu() }, '-',
       { label: n > 1 ? `Delete ${n} notes` : 'Delete', icon: 'trash', key: '⌫', danger: true, run: () => d.erase() }, ...(kids ? [{ label: 'Delete with everything hanging from it', icon: 'trash', key: '⇧⌫', danger: true, run: () => d.erase(true) } as Choice] : []),
@@ -184,18 +186,19 @@ export class DeskBar {
   private spot(key: string, id: string) { const r = this.d.view({ key, id })?.el.getBoundingClientRect(); return { x: r ? Math.min(innerWidth - 340, r.left + 12) : innerWidth / 2, y: r ? Math.max(60, r.top + 12) : 120 } }
   private lineMenu(): (Choice | '-')[] { const { d } = this, l = d.chosenLine; if (!l) return []; return [{ label: l.text ? 'Change the words on it' : 'Write on the line', icon: 'pen', key: '↵', run: () => d.wordsOn(d.at!, l.id) }, '-', ...LOOKS.map(([k, label, icon]): Choice => ({ label, icon, checked: (l.look ?? 'line') === k, run: () => d.look(k) })), { label: 'Turn it round', icon: 'redo', run: () => d.setLine({ a: l.b, b: l.a }) }, '-', { label: 'Take the line away', icon: 'trash', key: '⌫', danger: true, run: () => d.cut() }] }
   private boardMenu(key: string, at: { x: number; y: number }): (Choice | '-')[] {
-    const { d } = this, b = d.boardOf(key), any = b.cards.length > 0, p = { x: Math.round(at.x), y: Math.round(at.y) }, page = !!d.setting(key)
+    const { d } = this, b = d.boardOf(key), nodes = nodesOf(b), any = nodes.length > 0, p = { x: Math.round(at.x), y: Math.round(at.y) }, page = !!d.setting(key)
+    const paste = (apart: boolean) => () => void fromClipboard().then(x => d.paste(x, key, p, undefined, apart)).then(ok => { if (!ok) this.w.toast('There is nothing on the clipboard to paste.') }, () => this.w.toast('Press ⌘V to paste.'))
     return [
-      { label: page ? 'Type here' : 'New note here', icon: page ? 'text' : 'plus', run: () => d.add('free', key, null, page ? d.startAt(key, at) : p) }, { label: 'Paste here', icon: 'import', key: '⌘V', run: () => void fromClipboard().then(x => d.paste(x, key, p)).then(ok => { if (!ok) this.w.toast('There is nothing on the clipboard to paste.') }, () => this.w.toast('Press ⌘V to paste.')) },
+      { label: page ? 'Type here' : 'New note here', icon: page ? 'text' : 'plus', run: () => d.add('free', key, null, page ? d.startAt(key, at) : p) }, { label: 'Paste here', icon: 'import', key: '⌘V', run: paste(false) }, ...(page ? [] : [{ label: 'Paste as a new note', hint: 'To move about and join to others', icon: 'graph', run: paste(true) } as Choice]),
       { label: 'Start from a layout…', icon: 'graph', run: () => this.startMenu({ x: innerWidth / 2, y: 120 }, key) }, '-',
-      ...(any ? [{ label: 'Pick everything', icon: 'check', key: '⌘A', run: () => d.pick(key, b.cards.map(c => c.id)) } as Choice, { label: b.cards.every(c => c.min) ? 'Open every note' : 'Shrink every note to its title', icon: b.cards.every(c => c.min) ? 'big' : 'small', run: () => d.shrink(!b.cards.every(c => c.min), undefined, key) } as Choice, { label: page ? 'Arrange what is typed…' : 'Arrange the notes…', icon: 'tidy', run: () => this.arrangeMenu({ x: innerWidth / 2, y: 120 }) } as Choice, '-' as const] : []),
+      ...(any ? [{ label: 'Pick everything', icon: 'check', key: '⌘A', run: () => d.pick(key, nodes.map(c => c.id)) } as Choice, { label: nodes.every(c => c.min) ? 'Open every note' : 'Shrink every note to its title', icon: nodes.every(c => c.min) ? 'big' : 'small', run: () => d.shrink(!nodes.every(c => c.min), undefined, key) } as Choice, { label: page ? 'Arrange what is typed…' : 'Arrange the notes…', icon: 'tidy', run: () => this.arrangeMenu({ x: innerWidth / 2, y: 120 }) } as Choice, '-' as const] : []),
       ...(([['More space on the right', 'r'], ['More space on the left', 'l'], ['More space below', 'b'], ['More space above', 't']] as const).filter(([, side]) => !page || side === 'b').map(([label, side]): Choice => ({ label, run: () => d.widenSlide({ [side]: (b.more?.[side] ?? 0) + 240 }, key) }))),
     ]
   }
   private startMenu(at: HTMLElement | { x: number; y: number }, key: string) { menu(at, [{ title: 'Start from a layout' }, ...TEMPLATES.map((t): Choice => ({ label: t.name, hint: t.hint, icon: t.icon, run: () => this.plant(key, t.seeds, t.way) }))]) }
   /** Put a ready-made set of notes on the slide, and open the first to be written in. */
   plant(key: string, seeds: Seed[], way?: Way) {
-    const { d } = this, had = d.boardOf(key).cards.length > 0
+    const { d } = this, had = nodesOf(d.boardOf(key)).length > 0
     let b: Board = d.boardOf(key), first = ''
     const grow = (l: Seed[], on: string) => { let was = ''; for (const s of l) { const m = addCard(b, { x: 40, y: 40, w: s.w ?? 220, h: 60, doc: d.parse(s.html), mark: s.mark }, { id: s.next && was ? was : on }); b = m.board; if (s.next && was) b = { ...b, links: b.links.map(x => (x.b === m.card.id ? { ...x, look: 'arrow' as const } : x)) }; first ||= m.card.id; was = m.card.id; if (s.kids) grow(s.kids, m.card.id) } }
     grow(seeds, SLIDE)

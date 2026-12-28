@@ -3,7 +3,7 @@ import { clothOf } from '../app/cloths'
 import { h } from '../app/ui'
 import { HOUSE } from '../core/frames'
 import type { Item } from '../core/types'
-import { ACROSS, APART, around, boxOf, branch, cardOf, EDGE, folded, HUES, lineOf, makeWay, markOf, meets, sizeIn, SLIDE, treeOf, wideOf, type Board, type Box, type Card, type Pin, type Size, type Tree } from './graph'
+import { ACROSS, APART, around, boxOf, branch, cardOf, EDGE, folded, HUES, lineOf, makeWay, markOf, meets, sizeIn, SLIDE, TEXT, textOf, treeOf, wideOf, type Board, type Box, type Card, type Pin, type Size, type Tree } from './graph'
 import { crowded, uncrowded, type Patch } from './carry'
 import { titleOf } from './keep'
 import { boxed, CHALK, dress, seat, shows, TYPE, typeOf, type Setting } from './onpage'
@@ -19,7 +19,15 @@ export interface Hand {
   setting(key: string): Setting | null
   /** Shown as a plain list from top to bottom, rather than as a map. */
   list: boolean
-  editor(card: Card): Partial<ConstructorParameters<typeof Editor>[0]>
+  editor(card: Card, key: string): Partial<ConstructorParameters<typeof Editor>[0]>
+  /** Only to be looked at or printed, so a slide without any text has no place for it either. */
+  still?: boolean
+  /** Where the text of a white slide begins while there is none. */
+  begins?(key: string): number
+  /** The text of a slide has become something else without anybody typing it. */
+  refill?(e: Editor, doc: JSONContent | null): void
+  /** The nodes that were put on the text itself, and mean to lie there. */
+  lying?(key: string): Set<string>
   /** Something settled by itself, such as how tall a card is. Nothing to undo. */
   quiet(key: string, b: Board, ink?: Item[]): void
   /** Handwriting that lies on no note, and the same so much further down. */
@@ -45,7 +53,7 @@ export class NoteSlide {
   readonly cards = new Map<string, CardView>()
   private lines = svg('svg', { class: 'lines', width: '1', height: '1' }) as SVGSVGElement
   private words = h('div', { class: 'linewords' })
-  private hint = h('p', { class: 'hint' }, 'Press anywhere and type. Double-click for a note. Paste text, pictures or links with ⌘V. Or pick up your pen.')
+  private hint = h('p', { class: 'hint' }, 'Press anywhere and type, or paste, as in any note. For one you can move about and join to others, press + Note. Or pick up your pen.')
   private guides = h('div', { class: 'guides' })
   private ro = new ResizeObserver(() => this.settleSoon())
   private queued = 0
@@ -87,21 +95,25 @@ export class NoteSlide {
   fit(own: Size, shift: { x: number; y: number }, z: number) {
     const s = this.origin.style
     s.left = `${shift.x * z}px`; s.top = `${shift.y * z}px`; s.width = `${own.w * z}px`; s.height = `${own.h * z}px`
-    this.board.style.zoom = String((own.w * z) / ACROSS)
+    // Drawn larger or smaller rather than laid out again, so lines end at the same word however large it is shown, and in print.
+    this.board.style.transform = `scale(${(own.w * z) / ACROSS})`
   }
 
   /* ---------- drawing ---------- */
 
   /** Bring what is shown in line with what is on the board. */
   draw() {
-    const { b, hand, on: page } = this, t = treeOf(b), gone = folded(b, t), { cards: on, line } = hand.picked(this.key), pins = new Map(hand.pins(this.key).flatMap(p => p.cards.map(c => [c, p.n] as const))), have = new Set(b.cards.map(c => c.id))
+    const { b, hand, on: page } = this, t = treeOf(b), gone = folded(b, t), { cards: on, line } = hand.picked(this.key), pins = new Map(hand.pins(this.key).flatMap(p => p.cards.map(c => [c, p.n] as const)))
+    // A white slide can always be written on, so its text has a place there before there is any.
+    const all = page || hand.still || textOf(b) ? b.cards : [{ id: TEXT, x: 0, y: hand.begins?.(this.key) ?? EDGE, w: ACROSS, doc: null, at: 0 } satisfies Card, ...b.cards], have = new Set(all.map(c => c.id))
     for (const [id, v] of this.cards) if (!have.has(id)) { this.ro.unobserve(v.el); v.editor?.destroy(); v.el.remove(); this.cards.delete(id) }
     if (page) dress(this.el, page)
     this.board.classList.toggle('list', this.listed); this.hint.hidden = b.cards.length > 0
     const place = new Map(t.order.map((o, i) => [o.id, { i, deep: o.deep }]))
-    for (const c of b.cards) {
+    for (const c of all) {
       let v = this.cards.get(c.id)
       if (!v) this.cards.set(c.id, (v = this.make(c)))
+      if (c.id === TEXT) { v.card = c; v.el.style.cssText = `left:${c.x}px;top:${c.y}px;width:${c.w}px`; this.fill(v); continue }
       const { el } = v, s = el.style, mark = markOf(c.mark), kids = t.kids.get(c.id)?.length ?? 0, n = pins.get(c.id)
       v.card = c
       el.hidden = gone.has(c.id)
@@ -140,6 +152,7 @@ export class NoteSlide {
 
   private make(c: Card): CardView {
     const text = h('div', { class: 'text' }), short = h('p', { class: 'short' })
+    if (c.id === TEXT) { const el = h('article', { class: 'card flow', 'data-card': TEXT, 'aria-label': 'Text of this slide' }, text); this.lines.before(el); this.ro.observe(el); return { el, text, short, editor: null, doc: null, card: c } }
     const el = h('article', { class: 'card', 'data-card': c.id },
       h('span', { class: 'mark', hidden: true }), h('span', { class: 'pin', hidden: true }), short, text,
       ...(['l', 'r', 't', 'b'] as const).map(s => h('i', { class: 'port', 'data-side': s, title: 'Drag to join this to something' })), h('i', { class: 'edge', title: 'Drag to change the width. Double-click for the usual width' }),
@@ -151,9 +164,9 @@ export class NoteSlide {
   private fill(v: CardView) {
     const { card: c } = v
     if (!v.editor) {
-      const o = this.hand.editor(c)
+      const o = this.hand.editor(c, this.key)
       v.editor = new Editor({ element: v.text, content: c.doc ?? '', editable: false, ...o }); v.doc = c.doc
-    } else if (v.doc !== c.doc) { v.doc = c.doc; v.editor.commands.setContent(c.doc ?? '', { emitUpdate: false }) }
+    } else if (v.doc !== c.doc) { v.doc = c.doc; if (c.id === TEXT && this.hand.refill) this.hand.refill(v.editor, c.doc); else v.editor.commands.setContent(c.doc ?? '', { emitUpdate: false }) }
   }
 
   private wires = new Map<string, { g: SVGElement; hit: SVGElement; ink: SVGElement; words: HTMLElement | null }>()
@@ -198,17 +211,20 @@ export class NoteSlide {
     const tall = new Map<string, { h: number; wide?: number }>(), grew: string[] = []
     for (const [id, v] of this.cards) {
       const c = cardOf(b, id), now = v.el.hidden ? 0 : v.el.offsetHeight, was = c?.h ?? 0, wide = c?.fit ? v.el.offsetWidth : undefined
-      if (!now || (Math.abs(now - was) < 1 && (wide === undefined || Math.abs(wide - (c?.wide ?? 0)) < 1))) continue
-      tall.set(id, { h: now, ...(wide !== undefined && { wide }) }); if (now > was || (wide ?? 0) > (c?.wide ?? 0)) grew.push(id)
+      if (!c || !now || (Math.abs(now - was) < 1 && (wide === undefined || Math.abs(wide - (c.wide ?? 0)) < 1))) continue
+      tall.set(id, { h: now, ...(wide !== undefined && { wide }) }); if (now > was || (wide ?? 0) > (c.wide ?? 0)) grew.push(id)
     }
     if (!tall.size) return
     b = { ...b, cards: b.cards.map(c => (tall.has(c.id) ? { ...c, ...tall.get(c.id) } : c)) }
     // On ruled paper, what is moved down goes on to the next line.
-    const { on } = this, before = this.b, ink = on || !grew.length ? [] : this.hand.loose?.(this.key, before, sizeIn(before)) ?? [], was = new Map(ink.map(p => [p.id, p.y]))
+    const { on } = this, before = this.b, ink = on || !grew.length ? [] : this.hand.loose?.(this.key, before, sizeIn(before)) ?? [], was = new Map(ink.map(p => [p.id, p.y])), lying = on ? new Set<string>() : this.hand.lying?.(this.key) ?? new Set<string>()
     for (const id of grew) {
       if (on) { b = makeWay(b, sizeIn(b), id, (k, y) => seat(on, cardOf(b, k)!, y - APART / 2, true)); continue }
       // On a white slide the handwriting under it makes way as well, unless it touched the note before it grew, and so belongs to it.
-      const old = boxOf(cardOf(before, id)!, sizeIn(before)), free = ink.filter(p => !p.parts.some(q => meets(old, q, 6))), next = makeWay(crowded(b, free), i => { const c = cardOf(b, i) ?? free.find(p => p.id === i); return { w: c && 'items' in c ? c.w : wideOf(c), h: c?.h ?? 44 } }, id)
+      // What only touches the text of the slide isn't on it. A node put on that text stays on it, and the text doesn't get out of its way.
+      const old = boxOf(cardOf(before, id)!, sizeIn(before)), text = textOf(before), stay = new Set(lying)
+      if (text && id !== TEXT && (lying.has(id) || meets(old, boxOf(text, sizeIn(before))))) stay.add(TEXT)
+      const free = id === TEXT ? ink : ink.filter(p => !p.parts.some(q => meets(old, q, 6))), next = makeWay(crowded(b, free), i => { const c = cardOf(b, i) ?? free.find(p => p.id === i); return { w: c && 'items' in c ? c.w : wideOf(c), h: c?.h ?? 44 } }, id, undefined, stay)
       for (const p of free) p.y = cardOf(next, p.id)!.y
       b = uncrowded(next)
     }
@@ -217,8 +233,9 @@ export class NoteSlide {
 
   /* ---------- finding things ---------- */
 
-  boxes(skip?: Set<string>) { const { b } = this, gone = folded(b); return b.cards.filter(c => !gone.has(c.id) && !skip?.has(c.id)).map(c => ({ id: c.id, ...boxOf(c, this.size) })) }
-  cardAt(e: { clientX: number; clientY: number }, skip?: Set<string>): string | null { const p = this.at(e); return this.boxes(skip).findLast(b => meets(b, { ...p, w: 0.1, h: 0.1 }))?.id ?? null }
+  /** The cards that are to be seen, and where. The text of the slide itself is counted in only when asked for. */
+  boxes(skip?: Set<string>, text = false) { const { b } = this, gone = folded(b); return b.cards.filter(c => !gone.has(c.id) && !skip?.has(c.id) && (text || c.id !== TEXT)).map(c => ({ id: c.id, ...boxOf(c, this.size) })) }
+  cardAt(e: { clientX: number; clientY: number }, skip?: Set<string>, text = false): string | null { const p = this.at(e); return this.boxes(skip, text).findLast(b => meets(b, { ...p, w: 0.1, h: 0.1 }))?.id ?? null }
   within(r: Box) { return this.boxes().filter(b => meets(b, r)).map(b => b.id) }
   /** The card nearest in a direction, for the arrow keys. */
   next(from: string, dx: number, dy: number): string | null {

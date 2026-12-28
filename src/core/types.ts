@@ -151,8 +151,6 @@ export interface Prefs {
   inks: string[]
   markerInks: string[]
   smooth: number
-  /** How much handwriting is neatened after each word. 0 leaves it alone. */
-  neat: number
   /** 0 = needs a firm hand, 1 = reacts to a light touch. */
   touch: number
   pressure: boolean
@@ -192,7 +190,6 @@ export const DEFAULT_PREFS: Prefs = {
   inks: ['#14181f', '#1d2f8f', '#d3233b', '#0f8a5f', '#ef7d1a', '#ffffff'],
   markerInks: ['#ffe03d', '#8ff07c', '#ff9ccb', '#86d8ff', '#ffc265', '#c9b2ff'],
   smooth: 0.45,
-  neat: 0,
   touch: 0.5,
   pressure: true,
   snapShapes: true,
@@ -212,7 +209,8 @@ export const FONTS: Record<FontKind, string> = {
 export function mergePrefs(saved: Partial<Prefs> | undefined): Prefs {
   const base = structuredClone(DEFAULT_PREFS)
   if (!saved) return base
-  const out = { ...base, ...saved }
+  // Handwriting used to be neatened by itself, word by word, for those who had set it so. It looked as if somebody were moving the ink about.
+  const { neat: _, ...rest } = saved as Partial<Prefs> & { neat?: number }, out = { ...base, ...rest }
   out.pens = { ...base.pens, ...saved.pens }
   for (const k of ['shape', 'area', 'text', 'words', 'note', 'eraser', 'dock', 'stamp'] as const) {
     // Up to 2.0 a marker was saved over `stamp` by mistake, so take only what has the right shape.

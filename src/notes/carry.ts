@@ -2,7 +2,7 @@ import { bounds, transform } from '../core/geometry'
 import type { Item } from '../core/types'
 import type { Artist, Doc } from '../pages/document'
 import { keyOf, pathOf } from '../pages/keys'
-import { ACROSS, amend, around, boxOf, cardOf, folded, meets, wideOf, type Board, type Box, type Card, type Size } from './graph'
+import { ACROSS, amend, around, boxOf, cardOf, folded, meets, TEXT, wideOf, type Board, type Box, type Card, type Size } from './graph'
 
 /**
  * Handwriting belongs to the card it lies on. It goes wherever that card goes,
@@ -44,12 +44,18 @@ function piecesOf(i: Item): Box[] {
   end(0, 0)
   return out
 }
-export function patches(doc: Doc, items: readonly Item[], key: string, b: Board, size: (id: string) => Size): Patch[] {
-  const p = doc.page(key), u = p.own.w / ACROSS, at = p.shift ?? { x: 0, y: 0 }, gone = folded(b), cards = b.cards.filter(c => !gone.has(c.id)).map(c => boxOf(c, size))
+/** Where each stroke by itself lies on the board. */
+export function boxesOf(doc: Doc, items: readonly Item[], key: string): { item: Item; box: Box }[] {
+  const p = doc.page(key), u = p.own.w / ACROSS, at = p.shift ?? { x: 0, y: 0 }
+  return doc.inkFor(items, key).map(({ item, tf }) => { const k = bounds(item); return { item, box: { x: (k.x * tf.s + tf.dx - at.x) / u, y: (k.y * tf.s + tf.dy - at.y) / u, w: (k.w * tf.s) / u, h: (k.h * tf.s) / u } } })
+}
+/** `upon` asks for the other kind: what lies on that card. What lies on a node in the text of a slide belongs to the node, not to that text. */
+export function patches(doc: Doc, items: readonly Item[], key: string, b: Board, size: (id: string) => Size, upon?: string): Patch[] {
+  const p = doc.page(key), u = p.own.w / ACROSS, at = p.shift ?? { x: 0, y: 0 }, gone = folded(b), it = upon && cardOf(b, upon), inside = it && boxOf(it, size), cards = b.cards.filter(c => !gone.has(c.id) && (!upon || (upon === TEXT && c.id !== TEXT))).map(c => boxOf(c, size))
   let out: Omit<Patch, 'id'>[] = []
   for (const { item, tf } of doc.inkFor(items, key)) {
     const on = (k: Box): Box => ({ x: (k.x * tf.s + tf.dx - at.x) / u, y: (k.y * tf.s + tf.dy - at.y) / u, w: (k.w * tf.s) / u, h: (k.h * tf.s) / u }), one = on(bounds(item)), x = one.x + one.w / 2, y = one.y + one.h / 2
-    if (cards.some(o => x > o.x && x < o.x + o.w && y > o.y && y < o.y + o.h)) continue
+    if (cards.some(o => x > o.x && x < o.x + o.w && y > o.y && y < o.y + o.h) || (inside && !(x > inside.x && x < inside.x + inside.w && y > inside.y && y < inside.y + inside.h))) continue
     const parts = piecesOf(item).map(on), near = out.filter(o => meets(one, o, 12) && o.parts.some(a => parts.some(b => meets(a, b, 12))))
     out = out.filter(o => !near.includes(o))
     out.push({ ...around([one, ...near]), items: [item, ...near.flatMap(o => o.items)], parts: [...parts, ...near.flatMap(o => o.parts)] })
