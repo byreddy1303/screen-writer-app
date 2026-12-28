@@ -25,7 +25,7 @@ final class Knob {
   /// Put away while it is pulled, so that the scrolling reaches what is under it.
   func hide(_ y: Bool) { guard y != hidden else { return }; hidden = y; if y { view.forget(); window.orderOut(nil) } else { window.orderFrontRegardless() } }
   /// Turns a second. Nought sets the painted dots straight.
-  func spin(_ s: Double) { if s == 0 { if turning != 0 { turning = 0; view.spin = 0 }; return }; turning -= s * 2 * .pi / 60; view.spin = CGFloat(turning) }
+  func spin(_ s: Double) { if s == 0 || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion { if turning != 0 { turning = 0; view.spin = 0 }; return }; turning -= s * 2 * .pi / 60; view.spin = CGFloat(turning) }
   /// Out of the way while the pen writes.
   func fade(_ y: Bool) {
     later?.cancel(); let w = DispatchWorkItem { [weak self] in guard let self, self.faded != y else { return }; self.faded = y; NSAnimationContext.runAnimationGroup { $0.duration = 0.15; self.window.animator().alphaValue = y ? 0.3 : 1 } }
