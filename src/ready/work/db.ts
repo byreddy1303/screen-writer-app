@@ -1,5 +1,6 @@
 // Functional dependencies and schedules, taken apart.
 import { Oops } from '../scene'
+import type { Table } from './sql'
 import { upTo } from '../read'
 
 /* ---------- dependencies ---------- */
@@ -77,3 +78,25 @@ export function judge(A: Act[]): Judged {
 }
 /** How many schedules of the same steps are conflict equivalent to this one, itself included. */
 export function alike(A: Act[]): number { const S = A.filter(a => 'rw'.includes(a.k)), n = S.length; if (n > 20) return NaN; const pre = S.map((b, j) => S.reduce((m, a, i) => (i < j && (a.t === b.t || clash(a, b)) ? m | 1 << i : m), 0)), memo = new Map<number, number>(), go = (m: number): number => { if (m === 2 ** n - 1) return 1; const w = memo.get(m); if (w !== undefined) return w; let c = 0; for (let j = 0; j < n; j++) if (!(m >> j & 1) && (pre[j] & m) === pre[j]) c += go(m | 1 << j); memo.set(m, c); return c }; return go(0) }
+
+/* ---------- keys that point elsewhere ---------- */
+
+export type Rule = 'cascade' | 'null' | 'refuse'
+/** Column `c` of table `t` points to column `kc` of table `k`. */
+export interface Points { t: number; c: number; k: number; kc: number; rule: Rule }
+export interface Taken { /** For every row that goes: in which wave, 0 being the one that was asked for. */ gone: Map<string, number>; /** Places that become NULL. */ empty: Set<string>; /** A row that stands in the way. */ no: [number, number] | null }
+/** What taking rows out of a table takes along. Rows are named “table,row”. */
+export function takeOut(T: Table[], P: Points[], first: [number, number][]): Taken {
+  const gone = new Map(first.map(([t, r]) => [`${t},${r}`, 0])), empty = new Set<string>(), line = [...first]
+  for (let i = 0; i < line.length; i++) {
+    const [t, r] = line[i], wave = gone.get(`${t},${r}`)!
+    for (const p of P) if (p.k === t && p.rule !== 'refuse') T[p.t].rows.forEach((row, j) => {
+      if (row[p.c] === null || row[p.c] !== T[t].rows[r][p.kc] || gone.has(`${p.t},${j}`)) return
+      if (p.rule === 'cascade') { gone.set(`${p.t},${j}`, wave + 1); line.push([p.t, j]) } else empty.add(`${p.t},${j},${p.c}`)
+    })
+  }
+  for (const s of [...empty]) if (gone.has(s.split(',').slice(0, 2).join())) empty.delete(s)
+  let no: Taken['no'] = null
+  for (const [t, r] of line) for (const p of P) if (p.k === t && p.rule === 'refuse') T[p.t].rows.forEach((row, j) => { if (!no && row[p.c] !== null && row[p.c] === T[t].rows[r][p.kc] && !gone.has(`${p.t},${j}`)) no = [p.t, j] })
+  return { gone, empty, no }
+}

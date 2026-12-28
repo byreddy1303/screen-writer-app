@@ -80,6 +80,66 @@ export function hamilton(g: G): 'cycle' | 'path' | 'no' {
 /** Nodes and edges without which it falls apart. */
 export function weak(g: G): { nodes: number[]; edges: number[] } { const c = parts(g).length, nodes = upTo(g.n).filter(v => { const keep = upTo(g.n).filter(x => x !== v), h = graphOf(keep.map(x => g.names[x]), g.edges.filter(e => e.a !== v && e.b !== v).map(e => ({ a: g.names[e.a], b: g.names[e.b], to: false })), false); return parts(h).length > c }), edges = upTo(g.edges.length).filter(i => parts({ ...g, edges: g.edges.filter((_, j) => j !== i) }).length > c); return { nodes, edges } }
 
+/** As many nodes as there can be with no edge between any two of them. */
+export function loose(g: G): number[] {
+  const m = near(g), own = new Set(g.edges.filter(e => e.a === e.b).map(e => e.a)); let best: number[] = []
+  const go = (left: number[], have: number[]) => { if (have.length + left.length <= best.length) return; if (!left.length) { best = have; return } const [v, ...rest] = [...left].sort((a, b) => m[b].size - m[a].size); go(rest.filter(x => !m[v].has(x)), [...have, v]); go(rest, have) }
+  go(upTo(g.n).filter(v => !own.has(v)), []); return best.sort((a, b) => a - b)
+}
+/** The graph with an edge just where this one has none. */
+export const other = (g: G): G => { const m = near(g); return graphOf(g.names, upTo(g.n).flatMap(i => upTo(g.n).filter(j => j > i && !m[i].has(j)).map(j => ({ a: g.names[i], b: g.names[j], to: false }))), false) }
+/** Longest of all shortest ways, the shortest there is from anywhere to its farthest node, and the shortest cycle. */
+export function spans(g: G): { far: number; near: number; mid: number[]; loop: number } {
+  const flat = { ...g, to: false, next: graphOf(g.names, g.edges.map(e => ({ a: g.names[e.a], b: g.names[e.b], to: false })), false).next }, ecc = upTo(g.n).map(v => Math.max(...bfs(flat, v).far)), low = Math.min(...ecc), seen = new Set<string>()
+  let loop = Infinity
+  for (const [i, e] of g.edges.entries()) { if (e.a === e.b) { loop = 1; continue } const k = `${Math.min(e.a, e.b)},${Math.max(e.a, e.b)}`; if (seen.has(k)) loop = Math.min(loop, 2); seen.add(k); const less = { ...flat, next: flat.next.map(l => l.filter(x => x.e !== i)) }; loop = Math.min(loop, 1 + bfs(less, e.a).far[e.b]) }
+  return { far: Math.max(...ecc), near: low, mid: upTo(g.n).filter(v => ecc[v] === low), loop }
+}
+/** Edges that lie on a cycle with one another. An edge on no cycle is alone. */
+export function blocks(g: G): number[][] {
+  const home = upTo(g.edges.length), find = (x: number): number => (home[x] === x ? x : find(home[x])), m = near(g)
+  for (const v of upTo(g.n)) {
+    const piece = new Array<number>(g.n).fill(-1); let k = 0
+    for (const s of upTo(g.n)) if (s !== v && piece[s] < 0) { const q = [s]; piece[s] = k; for (let i = 0; i < q.length; i++) for (const y of m[q[i]]) if (y !== v && piece[y] < 0) { piece[y] = k; q.push(y) } k++ }
+    const first = new Map<number, number>(); g.edges.forEach((e, i) => { if (e.a === e.b || (e.a !== v && e.b !== v)) return; const p = piece[e.a === v ? e.b : e.a], f = first.get(p); if (f === undefined) first.set(p, i); else home[find(i)] = find(f) })
+  }
+  const by = new Map<number, number[]>(); g.edges.forEach((_, i) => { const r = find(i); by.set(r, [...(by.get(r) ?? []), i]) }); return [...by.values()]
+}
+/** Whether it can be drawn with no edges crossing, by laying one way after another into the faces there are (Demoucron, Malgrange and Pertuiset). */
+export function planar(g: G): boolean {
+  const key = (a: number, b: number) => `${Math.min(a, b)},${Math.max(a, b)}`
+  return blocks(g).every(B => {
+    const adj = upTo(g.n).map(() => new Set<number>()); let n = 0, m = 0; for (const i of B) { const { a, b } = g.edges[i]; if (a !== b && !adj[a].has(b)) { adj[a].add(b); adj[b].add(a); m++ } } const nodes = upTo(g.n).filter(v => adj[v].size); n = nodes.length
+    if (n < 5 || m < 9) return true; if (m > 3 * n - 6) return false
+    // Any cycle to begin with.
+    const up = new Map([[nodes[0], -1]]), q = [nodes[0]]; let ring: number[] = []; for (let i = 0; i < q.length && !ring.length; i++) for (const y of adj[q[i]]) { if (y === up.get(q[i])) continue; if (!up.has(y)) { up.set(y, q[i]); q.push(y); continue } const way = (v: number): number[] => (v < 0 ? [] : [v, ...way(up.get(v)!)]), a = way(q[i]), b = way(y), meet = a.find(x => b.includes(x))!; ring = [...a.slice(0, a.indexOf(meet) + 1), ...b.slice(0, b.indexOf(meet)).reverse()]; break }
+    const on = new Set(ring), laid = new Set(ring.map((v, i) => key(v, ring[(i + 1) % ring.length]))), faces = [ring, [...ring]]
+    for (;;) {
+      const bits: { touch: number[]; way: number[] }[] = [], seen = new Set<number>()
+      for (const a of on) for (const b of adj[a]) if (a < b && on.has(b) && !laid.has(key(a, b))) bits.push({ touch: [a, b], way: [a, b] })
+      for (const s of nodes) if (!on.has(s) && !seen.has(s)) {
+        const part = [s], touch = new Set<number>(); seen.add(s); for (let i = 0; i < part.length; i++) for (const y of adj[part[i]]) if (on.has(y)) touch.add(y); else if (!seen.has(y)) { seen.add(y); part.push(y) }
+        const t0 = [...touch][0], from = new Map<number, number>(), line = part.filter(x => adj[t0].has(x)); line.forEach(x => from.set(x, t0)); let way: number[] = []; for (let i = 0; i < line.length && !way.length; i++) { const end = [...adj[line[i]]].find(y => y !== t0 && touch.has(y)); if (end !== undefined) { way = [end]; for (let x = line[i]; x !== t0; x = from.get(x)!) way.push(x); way.push(t0) } else for (const y of adj[line[i]]) if (!on.has(y) && !from.has(y)) { from.set(y, line[i]); line.push(y) } }
+        bits.push({ touch: [...touch], way })
+      }
+      if (!bits.length) return true
+      let best: { way: number[]; fit: number[] } | null = null; for (const b of bits) { const fit = upTo(faces.length).filter(i => b.touch.every(t => faces[i].includes(t))); if (!fit.length) return false; if (!best || fit.length < best.fit.length) best = { way: b.way, fit } }
+      const { way, fit } = best!, face = faces[fit[0]], i = face.indexOf(way[0]), j = face.indexOf(way[way.length - 1]), lo = Math.min(i, j), hi = Math.max(i, j), mid = (i < j ? way : [...way].reverse()).slice(1, -1)
+      faces.splice(fit[0], 1, [...face.slice(0, lo + 1), ...mid, ...face.slice(hi)], [...face.slice(lo, hi + 1), ...[...mid].reverse()]); way.forEach((v, k) => { on.add(v); if (k) laid.add(key(way[k - 1], v)) })
+    }
+  })
+}
+/** Which node of the second each node of the first is, if the two are the same graph. */
+export function alike(g: G, h: G): number[] | null {
+  if (g.n !== h.n || g.edges.length !== h.edges.length || g.to !== h.to) return null
+  const count = (x: G) => { const m = upTo(x.n).map(() => new Array<number>(x.n).fill(0)); for (const e of x.edges) { m[e.a][e.b]++; if (!x.to && e.a !== e.b) m[e.b][e.a]++ } return m }, A = count(g), B = count(h)
+  // Nodes are told apart by their neighbours, and by those of their neighbours, before any are tried.
+  const kinds = [A, B].map(m => m.map((r, i) => `${r[i]};${[...r].sort().join()};${m.map(q => q[i]).sort().join()}`)); for (let k = 0; k < g.n; k++) { const next = [A, B].map((m, z) => m.map((r, i) => `${kinds[z][i]}|${r.map((c, j) => (c ? `${c}${kinds[z][j]}` : '')).sort().join()}|${m.map((q, j) => (q[i] ? `${q[i]}${kinds[z][j]}` : '')).sort().join()}`)), short = new Map([...new Set(next.flat())].sort().map((s, i) => [s, String(i)])); next.forEach((l, z) => l.forEach((s, i) => { kinds[z][i] = short.get(s)! })) }
+  if ([...kinds[0]].sort().join() !== [...kinds[1]].sort().join()) return null
+  const to: number[] = [], used = new Set<number>(), go = (i: number): boolean => { if (i === g.n) return true; for (const j of upTo(g.n)) if (!used.has(j) && kinds[0][i] === kinds[1][j] && A[i][i] === B[j][j] && upTo(i).every(k => A[i][k] === B[j][to[k]] && A[k][i] === B[to[k]][j])) { to[i] = j; used.add(j); if (go(i + 1)) return true; used.delete(j) } to.length = i; return false }
+  return go(0) ? to : null
+}
+
 /** Graphs that go by a name. */
 export function family(kind: string, n: number, m: number): { names: string[]; edges: [number, number][]; rows?: number } {
   const all = (a: number[]) => a.flatMap((x, i) => a.slice(i + 1).map((y): [number, number] => [x, y])), loop = (k: number, from = 0) => upTo(k).map((i): [number, number] => [from + i, from + ((i + 1) % k)])

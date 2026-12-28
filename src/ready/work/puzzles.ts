@@ -1,5 +1,6 @@
 // Seats, families, statements and paths, as reasoning questions have them.
 import { Oops } from '../scene'
+import { add, div, mul, num, q, sub, type Q } from './matrix'
 import { upTo } from '../read'
 
 /* ---------- seats ---------- */
@@ -69,3 +70,49 @@ export const netOf = (k: number): { at: [number, number][] } => { const at: [num
 /** Rolls a cube over the net. Gives for each square which side of the cube it becomes. */
 export function fold(at: [number, number][]): number[] { const side = new Array<number>(6).fill(-1), go = (i: number, c: number[]) => { side[i] = c[0]; const [x, y] = at[i], [b, t, n, s, e, w] = c; for (const [dx, dy, r] of [[1, 0, [e, w, n, s, t, b]], [-1, 0, [w, e, n, s, b, t]], [0, -1, [n, s, t, b, e, w]], [0, 1, [s, n, b, t, e, w]]] as [number, number, number[]][]) { const j = at.findIndex(p => p[0] === x + dx && p[1] === y + dy); if (j >= 0 && side[j] < 0) go(j, r) } }; go(0, [0, 1, 2, 3, 4, 5]); return side }
 export const opposite = (i: number) => i ^ 1
+
+/* ---------- letters written as others ---------- */
+
+const place = (c: string) => c.toUpperCase().charCodeAt(0) - 64, letter = (n: number) => String.fromCharCode(65 + (((n - 1) % 26) + 26) % 26)
+export interface Cipher { s: string; /** Only as many letters as the example had can be written with it. */ most?: number; as(w: string): string }
+/** The simplest rule that turns one word into the other. */
+export function cipher(word: string, code: string): Cipher | null {
+  if (word.length !== code.length || !word.length) return null
+  const near = (n: number) => { const m = ((n % 26) + 26) % 26; return m > 13 ? m - 26 : m }, far = (n: number) => (n > 0 ? `${n} further on` : n < 0 ? `${-n} back` : 'as it is'), step = (n: number) => (n > 0 ? `+${n}` : n < 0 ? `−${-n}` : '0')
+  const tries = (w: string, first: string, turn: (x: string) => string, plainly: boolean): Cipher | null => {
+    const p = [...w].map(place), q = [...code].map(place), s = p.map((x, i) => near(q[i] - x)), write = (f: (x: number, i: number) => number) => (x: string) => [...turn(x)].map((c, i) => letter(f(place(c), i))).join('')
+    if (plainly && s.every(x => x === s[0])) return { s: `${first}${first ? 'then ' : ''}every letter ${far(s[0])}`, as: write(x => x + s[0]) }
+    if (plainly && p.every((x, i) => q[i] === 27 - x)) return { s: `${first}${first ? 'then ' : ''}mirrored: A for Z, B for Y`, as: write(x => 27 - x) }
+    if (plainly) return null
+    if (s.length > 2 && s.every((x, i) => x === s[i % 2])) return { s: `${first}by turns ${step(s[0])} and ${step(s[1])}`, as: write((x, i) => x + s[i % 2]) }
+    const g = near(s[1] - s[0]); if (s.length > 2 && s.every((x, i) => near(s[0] + g * i - x) === 0)) return { s: `${first}${step(s[0])}, ${step(s[1])}, ${step(s[2])} and so on`, as: write((x, i) => x + s[0] + g * i) }
+    return null
+  }
+  const same = (x: string) => x, back = (x: string) => [...x].reverse().join('')
+  // One and the same step for all of them comes first, written forwards or backwards. Only then steps that change.
+  for (const plainly of [true, false]) { const r = tries(word, '', same, plainly) ?? tries(back(word), 'written backwards, ', back, plainly); if (r) return r }
+  if ([...word].sort().join() === [...code].sort().join() && new Set(word).size === word.length) { const at = [...code].map(c => word.indexOf(c)); return { s: `the same letters in another order: ${at.map(i => i + 1).join(' ')}`, most: word.length, as: x => at.map(i => x[i]).join('') } }
+  const s2 = [...word].map((c, i) => near(place(code[i]) - place(c))); return { s: `letter by letter: ${s2.map(step).join(', ')}`, most: word.length, as: x => [...x].map((c, i) => letter(place(c) + s2[i])).join('') }
+}
+
+/* ---------- work and pipes ---------- */
+
+export interface Shift { who: number[]; /** Null: until it is done. */ days: Q | null }
+/** How long it takes until all of it is done, each doing so much in a day. Null if it never is. */
+export function finished(rate: Q[], plan: Shift[]): { t: Q; steps: { who: number[]; t: Q; done: Q }[] } | null {
+  let left = q(1), t = q(0); const steps: { who: number[]; t: Q; done: Q }[] = []
+  for (const s of plan) {
+    const r = s.who.reduce((a, i) => add(a, rate[i]), q(0)), need = r.n > 0n ? div(left, r) : null
+    if (need && (s.days === null || num(sub(need, s.days)) <= 1e-12)) { t = add(t, need); steps.push({ who: s.who, t: need, done: left }); return { t, steps } }
+    if (s.days === null) return null
+    const d = mul(r, s.days); left = sub(left, d); t = add(t, s.days); steps.push({ who: s.who, t: s.days, done: d })
+  }
+  return null
+}
+/** By turns, a day each, one after another. */
+export function turns(rate: Q[]): { t: Q; days: number; last: number } | null {
+  const round = rate.reduce((a, r) => add(a, r), q(0)); if (round.n <= 0n && !rate.some(r => num(r) >= 1)) return null
+  let left = q(1)
+  for (let i = 0; i < 100000; i++) { const r = rate[i % rate.length]; if (r.n > 0n && num(sub(left, r)) <= 1e-12) return { t: add(q(i), div(left, r)), days: i + 1, last: i % rate.length }; left = sub(left, r) }
+  return null
+}
