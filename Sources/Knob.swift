@@ -62,11 +62,12 @@ protocol KnobOwner: AnyObject {
   func close()
   func swapSlides()
   func hint(_ s: String?)
+  func askForLeave()
 }
 
 /// The knob: the middle is the stick, the woven band is what it is moved by, and three small buttons show when the pen is near.
 final class KnobView: NSView {
-  enum Part { case stick, band, close, menu, slides }
+  enum Part { case stick, band, close, menu, slides, leave }
   weak var owner: KnobOwner?
   var k: CGFloat = 1 { didSet { needsDisplay = true } }
   var spin: CGFloat = 0 { didSet { needsDisplay = true } }
@@ -83,7 +84,8 @@ final class KnobView: NSView {
     let a: CGFloat = p == .close ? .pi / 4 : p == .menu ? 3 * .pi / 4 : -.pi / 2, d = Self.bandOut * k + 5
     return CGPoint(x: c.x + cos(a) * d, y: c.y + sin(a) * d)
   }
-  private var buttons: [Part] { near ? [.close, .menu, .slides] : slides ? [.slides] : [] }
+  /// Without the permission the mark for it takes the place of the button for slides, and always shows.
+  private var buttons: [Part] { (near ? [.close, .menu] : []) + (needsLeave ? [.leave] : near || slides ? [.slides] : []) }
   func part(at p: CGPoint) -> Part? {
     for b in buttons { let s = spot(b); if hypot(p.x - s.x, p.y - s.y) <= Self.buttonR + 1.5 { return b } }
     let d = hypot(p.x - c.x, p.y - c.y)
@@ -107,6 +109,7 @@ final class KnobView: NSView {
     case .menu: s = "Settings"
     case .slides: s = slides ? "Turning slides. Press to scroll" : "Scrolling. Press to turn slides"
     case .band: s = "Drag to put it anywhere"
+    case .leave: s = "One switch to turn on first"
     case .stick: return
     }
     let w = DispatchWorkItem { [weak self] in self?.owner?.hint(s) }; soon = w; DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: w)
@@ -129,7 +132,7 @@ final class KnobView: NSView {
     if was == .band { let m = NSEvent.mouseLocation; owner?.moved(to: NSPoint(x: m.x + grip.x, y: m.y + grip.y), done: true) }
     let now = part(at: convert(e.locationInWindow, from: nil)); if now == nil { near = false; over = nil }
     guard was == now else { return }
-    if was == .close { owner?.close() }; if was == .slides { owner?.swapSlides() }; if was == .menu { showMenu(e) }
+    if was == .close { owner?.close() }; if was == .slides { owner?.swapSlides() }; if was == .menu { showMenu(e) }; if was == .leave { owner?.askForLeave() }
   }
   override func rightMouseDown(with e: NSEvent) { showMenu(e) }
   private func showMenu(_ e: NSEvent) { down = nil; guard let m = owner?.menu() else { return }; m.popUp(positioning: nil, at: NSPoint(x: spot(.menu).x + 14, y: spot(.menu).y), in: self) }
@@ -144,10 +147,9 @@ final class KnobView: NSView {
     Lacquer.stick(g, c, Self.stickR * k, spin: spin)
     if over == .stick { g.setStrokeColor(NSColor(white: 1, alpha: 0.8).cgColor); g.setLineWidth(1.5); let q = Self.stickR * k - 1; g.strokeEllipse(in: CGRect(x: c.x - q, y: c.y - q, width: 2 * q, height: 2 * q)) }
     for b in buttons { button(g, b) }
-    if needsLeave { let s = CGPoint(x: c.x, y: c.y - R + 3); g.setFillColor(Ink.magenta.cgColor); g.fillEllipse(in: CGRect(x: s.x - 10, y: s.y - 10, width: 20, height: 20)); let t = NSAttributedString(string: "!", attributes: [.font: NSFont.systemFont(ofSize: 14, weight: .heavy), .foregroundColor: NSColor.white]), z = t.size(); t.draw(at: NSPoint(x: s.x - z.width / 2, y: s.y - z.height / 2)) }
   }
   private func button(_ g: CGContext, _ p: Part) {
-    let s = spot(p), r = Self.buttonR, lit = over == p
+    let s = spot(p), r = Self.buttonR, lit = over == p || p == .leave
     g.saveGState(); g.setShadow(offset: CGSize(width: 0, height: -1), blur: 3, color: NSColor(white: 0, alpha: 0.4).cgColor); g.setFillColor((lit ? Ink.magenta : Ink.rgb(0xfdfefc)).cgColor); g.fillEllipse(in: CGRect(x: s.x - r, y: s.y - r, width: 2 * r, height: 2 * r)); g.restoreGState()
     let ink = (lit ? NSColor.white : Ink.ink).cgColor; g.setStrokeColor(ink); g.setFillColor(ink); g.setLineWidth(2); g.setLineCap(.round); g.setLineJoin(.round)
     switch p {
@@ -156,6 +158,7 @@ final class KnobView: NSView {
     case .slides:
       if slides { g.setLineWidth(1.7); g.stroke(CGRect(x: s.x - 5.5, y: s.y - 3.8, width: 11, height: 7.6)); g.move(to: CGPoint(x: s.x - 1.2, y: s.y + 1.9)); g.addLine(to: CGPoint(x: s.x + 1.6, y: s.y)); g.addLine(to: CGPoint(x: s.x - 1.2, y: s.y - 1.9)); g.closePath(); g.fillPath() }
       else { g.setLineWidth(1.8); for q in [CGFloat(1), -1] { g.move(to: CGPoint(x: s.x - 3, y: s.y + 2.4 * q)); g.addLine(to: CGPoint(x: s.x, y: s.y + 5.6 * q)); g.addLine(to: CGPoint(x: s.x + 3, y: s.y + 2.4 * q)) }; g.strokePath() }
+    case .leave: g.setLineWidth(2.6); g.move(to: CGPoint(x: s.x, y: s.y + 5.2)); g.addLine(to: CGPoint(x: s.x, y: s.y - 0.4)); g.strokePath(); g.fillEllipse(in: CGRect(x: s.x - 1.6, y: s.y - 6.4, width: 3.2, height: 3.2))
     default: break
     }
   }

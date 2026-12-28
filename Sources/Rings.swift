@@ -60,12 +60,17 @@ final class Rings {
   let window = Floating(NSSize(width: RingsView.half * 2, height: RingsView.half * 2), clicks: false), view = RingsView(frame: NSRect(x: 0, y: 0, width: RingsView.half * 2, height: RingsView.half * 2))
   init() { window.contentView = view }
   var apart: Double { get { view.apart } set { view.apart = newValue } }
+  private var words: (say: String, at: Vec)?
   func show(_ s: Stick, rings: Bool, say: (name: String, rest: String, ring: Int)?, screen: Edge) {
+    // Words alone are drawn once, and again only when they change.
+    let now: (String, Vec)? = rings ? nil : ("\(say?.name ?? "")|\(say?.rest ?? "")|\(apart)", s.centre)
+    if let a = now, let b = words, a.0 == b.say, a.1 == b.at { return }
+    words = now
     let h = Double(RingsView.half), o = Vec(x: (s.centre.x - h).rounded(), y: (s.centre.y - h).rounded())
     view.stick = s; view.origin = o; view.screen = screen; view.say = say; view.showsRings = rings; view.needsDisplay = true
     let at = Spot.fromBottom(Vec(x: o.x, y: o.y + 2 * h))
     if window.frame.origin != at { window.setFrameOrigin(at) }
     if !window.isVisible { window.orderFrontRegardless() }
   }
-  func hide() { if window.isVisible { window.orderOut(nil) } }
+  func hide() { words = nil; if window.isVisible { window.orderOut(nil) } }
 }

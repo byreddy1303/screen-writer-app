@@ -57,7 +57,7 @@ final class App: NSObject, NSApplicationDelegate, KnobOwner {
       self.p.app = a.bundleIdentifier ?? ""; self.settled()
     }
     Log.say("ready knob \(knob.centre.x),\(knob.centre.y) allowed \(Post.allowed) window \(knob.window.windowNumber)")
-    if !Post.allowed || !p.welcomed { askForLeave() }
+    if !Post.allowed || !p.welcomed || Login.loose { askForLeave() }
   }
   func applicationShouldTerminateAfterLastWindowClosed(_ a: NSApplication) -> Bool { false }
   /// Opened again while it is already on: come to where it can be seen.
@@ -91,11 +91,34 @@ final class App: NSObject, NSApplicationDelegate, KnobOwner {
   // MARK: the one permission it needs
 
   func askForLeave() {
-    if welcome == nil { welcome = WelcomeWindow { [weak self] in self?.welcome = nil; self?.p.welcomed = true } }
+    if welcome == nil { welcome = WelcomeWindow(ask: { [weak self] in self?.openSetting() }, closed: { [weak self] in self?.welcome = nil; self?.p.welcomed = true }) }
     welcome?.show(allowed: Post.allowed)
     guard watch == nil, !Post.allowed else { return }
     // macOS doesn't say when the switch is turned on, so look now and then until it is.
-    watch = Timer.scheduledTimer(withTimeInterval: 0.8, repeats: true) { [weak self] t in guard Post.allowed else { return }; t.invalidate(); self?.watch = nil; self?.settled(); self?.welcome?.show(allowed: true); Log.say("allowed") }
+    var n = 0
+    watch = Timer.scheduledTimer(withTimeInterval: 0.8, repeats: true) { [weak self] t in
+      if Post.allowed { t.invalidate(); self?.watch = nil; self?.settled(); self?.welcome?.show(allowed: true); self?.driver.tell("Ready"); Log.say("allowed"); return }
+      n += 1; if n % 4 == 0, n < 1500 { Self.askAfresh() }
+    }
+  }
+  private func openSetting() {
+    Post.ask(); if let u = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") { NSWorkspace.shared.open(u) }
+    driver.tell("Turn on Joystick in that list", 60_000)
+  }
+  /// macOS can go on giving an app that is running the answer it had at first. If a fresh copy is told that the switch is on, start again.
+  private static func askAfresh() {
+    let c = Process(); c.executableURL = Bundle.main.executableURL; c.arguments = ["--allowed"]
+    c.terminationHandler = { c in
+      guard c.terminationStatus == 0 else { return }
+      DispatchQueue.main.async {
+        guard !Post.allowed else { return }
+        Log.say("starting again")
+        let s = Process(); s.executableURL = URL(fileURLWithPath: "/bin/sh")
+        s.arguments = ["-c", "p=$1; a=$2; shift 2; while kill -0 $p 2>/dev/null; do sleep 0.1; done; exec open \"$a\" --args \"$@\"", "sh", String(ProcessInfo.processInfo.processIdentifier), Bundle.main.bundlePath] + CommandLine.arguments.dropFirst()
+        do { try s.run(); NSApp.terminate(nil) } catch {}
+      }
+    }
+    try? c.run()
   }
 
   // MARK: the menu, on the knob and in the menu bar

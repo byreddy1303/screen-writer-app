@@ -20,4 +20,6 @@ jobs:
       - if: always()
         run: bash scripts/dmg.sh
       - if: always()
-        run: bash scripts/send.sh /tmp/out/*.jpg
+        run: bash Tests/mac/dmg.sh
+      - if: always()
+        run: bash scripts/send.sh /tmp/out/*.jpg build/Joystick-*.dmg
