@@ -1,8 +1,14 @@
 name: Joystick
 on: { push: { branches: [joystick] } }
 permissions: { contents: read }
-concurrency: { group: joystick, cancel-in-progress: true }
 jobs:
+  # A quick look for mistakes, on whichever Mac is free first.
+  look:
+    runs-on: macos-15
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - run: swiftc -swift-version 5 -typecheck -target arm64-apple-macos14.0 Sources/*.swift && swiftc -swift-version 5 -typecheck Tests/mac/hand.swift && swiftc -swift-version 5 -typecheck Sources/Engine.swift Sources/Prefs.swift Sources/Knob.swift Tools/icon/main.swift && swiftc -swift-version 5 -O Sources/Engine.swift Tests/engine/main.swift -o /tmp/e && /tmp/e Tests/pulls.json
   mac:
     strategy: { fail-fast: false, matrix: { mac: [xcode-27, macos-26] } }
     runs-on: ${{ matrix.mac }}
@@ -11,6 +17,7 @@ jobs:
       - uses: actions/checkout@v4
       - run: bash scripts/build.sh
       - run: bash Tests/mac/run.sh
-      - run: bash scripts/dmg.sh
+      - if: always()
+        run: bash scripts/dmg.sh
       - if: always()
         run: bash scripts/send.sh /tmp/out/*.jpg

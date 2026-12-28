@@ -19,6 +19,8 @@ for c in CommandLine.arguments[1].split(separator: ";") {
   case "up": let b = button; button = -1; post(b == 0 ? .leftMouseUp : b == 2 ? .otherMouseUp : .rightMouseUp, b == 0 ? .left : b == 2 ? .center : .right); wait(10)
   case "keydown", "keyup": let e = CGEvent(keyboardEventSource: src, virtualKey: CGKeyCode(n[0]), keyDown: what == "keydown")!; e.flags = flags(w.count > 2 ? w[2] : nil); e.post(tap: .cghidEventTap); wait(10)
   case "pos": let p = CGEvent(source: nil)!.location; print("\(Int(p.x.rounded())) \(Int(p.y.rounded()))")
+  case "windows":
+    for w in CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as! [[String: Any]] where (w[kCGWindowOwnerName as String] as? String) == "Joystick" { let b = CGRect(dictionaryRepresentation: w[kCGWindowBounds as String] as! NSDictionary as CFDictionary)!; print("\(w[kCGWindowLayer as String]!) \(Int(b.minX)) \(Int(b.minY)) \(Int(b.width)) \(Int(b.height))") }
   default: print("? \(what)")
   }
 }

@@ -6,7 +6,7 @@ final class Prefs {
   static let shared = Prefs()
   private let d = UserDefaults.standard
   private init() {
-    d.register(defaults: ["boost": 1.0, "reach": 1.0, "size": 1.0, "grab": false, "rails": true, "slides": false, "holdKey": true, "holdMiddle": true, "keptX": 0.0, "keptY": 40.0, "labels": true])
+    d.register(defaults: ["boost": 1.0, "reach": 1.0, "size": 1.0, "grab": false, "rails": true, "holdKey": true, "holdMiddle": true, "keptX": 0.0, "keptY": 40.0, "labels": true])
   }
   private func set(_ v: Any, _ k: String) { d.set(v, forKey: k); changed?() }
   var changed: (() -> Void)?
@@ -20,8 +20,12 @@ final class Prefs {
   /// The page follows the pen, as it does under two fingers on a trackpad.
   var grab: Bool { get { d.bool(forKey: "grab") } set { set(newValue, "grab") } }
   var rails: Bool { get { d.bool(forKey: "rails") } set { set(newValue, "rails") } }
-  /// Turn slides with the arrow keys instead of scrolling.
-  var slides: Bool { get { d.bool(forKey: "slides") } set { set(newValue, "slides") } }
+  /// Turn slides with the arrow keys instead of scrolling. Each app keeps its own answer, and `app` is the one in use.
+  var app = ""
+  var slides: Bool {
+    get { (d.stringArray(forKey: "slideApps") ?? []).contains(app) }
+    set { var a = (d.stringArray(forKey: "slideApps") ?? []).filter { $0 != app }; if newValue { a.append(app) }; set(a, "slideApps") }
+  }
   var holdKey: Bool { get { d.bool(forKey: "holdKey") } set { set(newValue, "holdKey") } }
   var holdMiddle: Bool { get { d.bool(forKey: "holdMiddle") } set { set(newValue, "holdMiddle") } }
   /// The pace last held, for a double tap, also after the app was closed.
@@ -32,7 +36,7 @@ final class Prefs {
     set { d.set(newValue.map { [Double($0.x), Double($0.y)] }, forKey: "place") }
   }
   var welcomed: Bool { get { d.bool(forKey: "welcomed") } set { d.set(newValue, forKey: "welcomed") } }
-  func reset() { for k in ["boost", "reach", "size", "grab", "rails", "slides", "holdKey", "holdMiddle", "keptX", "keptY"] { d.removeObject(forKey: k) }; changed?() }
+  func reset() { for k in ["boost", "reach", "size", "grab", "rails", "slideApps", "holdKey", "holdMiddle", "keptX", "keptY"] { d.removeObject(forKey: k) }; changed?() }
 }
 
 /// Kalam's colours: green, turmeric and lac red are the three rings, saffron and magenta the woven border.

@@ -1,0 +1,61 @@
+// Uses the joystick as a person would, on a long page in Chrome, and checks what the page saw.
+import { execFileSync, spawn } from 'node:child_process'
+import { readFileSync, writeFileSync } from 'node:fs'
+const sh = (c, ...a) => execFileSync(c, a, { encoding: 'utf8' }), wait = ms => new Promise(r => setTimeout(r, ms))
+const hand = s => sh('build/hand', s).trim(), reach = s => new Promise(r => spawn('build/hand', [s], { stdio: 'inherit' }).on('exit', r)), log = () => readFileSync('/tmp/joy.log', 'utf8').trim().split('\n'), shot = n => { try { sh('screencapture', '-x', '-t', 'jpg', `/tmp/out/${n}.jpg`) } catch {} }
+let bad = 0; const check = (ok, what, more = '') => { console.log(ok ? 'ok   ' : 'FAIL ', what, more); if (!ok) bad++; return ok }
+const rows = Array.from({ length: 400 }, (_, i) => `<p style="left:${(i % 5) * 60 + 30}px">${i + 1}. A line of notes about as long as one usually is, give or take a word or two.</p>`).join('')
+writeFileSync('/tmp/page.html', `<!doctype html><meta charset=utf-8><title>Notes</title><style>body{margin:0;width:2600px;height:30000px;font:20px/1.5 Georgia;background:repeating-linear-gradient(#fff 0 74px,#cfd8e8 74px 75px)}p{position:relative;margin:0;height:75px;width:640px}a{position:fixed;left:560px;top:20px;font-size:26px}</style><a href="about:blank">A link</a>${rows}<script>
+  window.saw={down:0,up:0,moveHeld:0,aux:0,keys:[],wheels:0,ctrl:0};addEventListener('pointerdown',e=>{saw.down++},true);addEventListener('pointerup',e=>saw.up++,true);addEventListener('pointermove',e=>{if(e.buttons)saw.moveHeld++},true);addEventListener('auxclick',e=>{saw.aux++;e.preventDefault()},true);addEventListener('keydown',e=>saw.keys.push(e.key),true);addEventListener('wheel',e=>{saw.wheels++;if(e.ctrlKey)saw.ctrl++},{passive:true})</script>`)
+spawn('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', ['--remote-debugging-port=9333', '--user-data-dir=/tmp/chrome', '--no-first-run', '--no-default-browser-check', '--disable-search-engine-choice-screen', '--window-position=0,30', '--window-size=760,690', 'file:///tmp/page.html'], { stdio: 'ignore', detached: true }).unref()
+let ws, n = 0; const asked = new Map()
+for (let i = 0; i < 60 && !ws; i++) { await wait(500); try { const t = (await (await fetch('http://127.0.0.1:9333/json')).json()).find(x => x.type === 'page' && x.url.includes('page.html')); if (t) { ws = new WebSocket(t.webSocketDebuggerUrl); await new Promise((r, x) => { ws.onopen = r; ws.onerror = x }) } } catch { ws = null } }
+ws.onmessage = e => { const m = JSON.parse(e.data); asked.get(m.id)?.(m.result) }
+const cdp = (method, params = {}) => new Promise(r => { asked.set(++n, r); ws.send(JSON.stringify({ id: n, method, params })) }), page = async s => (await cdp('Runtime.evaluate', { expression: s, returnByValue: true, awaitPromise: true })).result.value
+const at = () => page('[performance.now(),scrollX,scrollY]'), saw = () => page('JSON.parse(JSON.stringify(saw))'), home = async (y = 9000, x = 0) => { await page(`scrollTo({left:${x},top:${y},behavior:'instant'})`); await wait(120) }
+sh('osascript', '-e', 'tell application "Google Chrome" to activate'); await wait(1500)
+const pace = r => (r <= 8 ? 0 : 4 * 1000 ** Math.min((r - 8) / 102, 1))
+let knob = log().find(l => / ready knob /.test(l)).match(/knob ([\d.]+),([\d.]+)/).slice(1).map(Number)
+const grab = (x, y) => `move ${knob[0] + x} ${knob[1] + y}; wait 60`
+console.log('knob at', knob, 'page', await page('[screenX,screenY,outerWidth,outerHeight,innerHeight,devicePixelRatio]'), 'windows', hand('windows').replace(/\n/g, ' | ')); shot('start')
+
+// 1. The pace, on a page that the joystick isn't even over.
+for (const r of [30, 60, 88]) {
+  await home(); const b = await saw(), job = reach(`${grab(0, 0)}; down; glide ${knob[0]} ${knob[1] + r} 80; hold 2600 0.6; up; pos`); await wait(1100); const p = await at(); if (r === 60) shot('pull'); await wait(1200); const q = await at(); await job
+  const v = (q[2] - p[2]) / ((q[0] - p[0]) / 1000); check(Math.abs(v / pace(r) - 1) < 0.08, `a pull of ${r} goes at ${pace(r).toFixed(0)} px/s`, `measured ${v.toFixed(1)}`)
+  const s = (await at())[2]; await wait(400); const f = await saw(); if (r < 88) check((await at())[2] === s, '  and stops dead'); check(q[1] === 0, '  straight down'); check(f.down === b.down && f.up === b.up && f.moveHeld === b.moveHeld, '  the page saw no pen', JSON.stringify([f.down - b.down, f.up - b.up, f.moveHeld - b.moveHeld]))
+}
+check(await page('document.hasFocus()'), 'the page kept the keyboard all along'); { const [x, y] = hand('pos').split(' ').map(Number); check(Math.abs(x - knob[0]) < 3 && Math.abs(y - knob[1] - 88) < 3, 'the pointer is where the pen left it', `${x},${y}`) }
+
+// 2. Every way.
+for (const [x, y, name] of [[0, -60, 'up'], [60, 0, 'right'], [-60, 0, 'left'], [45, 45, 'slanting']]) { await home(9000, 900); const [, a, b] = await at(); await reach(`${grab(0, 0)}; down; glide ${knob[0] + x} ${knob[1] + y} 80; hold 700; up`); await wait(150); const [, c, d] = await at(), dx = c - a, dy = d - b; check(Math.sign(dx) === Math.sign(x) && Math.sign(dy) === Math.sign(y), `pulling ${name}`, `went ${dx},${dy}`) }
+
+// 3. A flick, and two taps.
+await home(); await reach(`${grab(0, 0)}; down; glide ${knob[0]} ${knob[1] + 40} 80; up`); await wait(600); check(Math.abs((await at())[2] - 9000 - 236) <= 6, 'a flick is one step', `went ${(await at())[2] - 9000}`)
+await reach(`${grab(0, 0)}; down; glide ${knob[0]} ${knob[1] + 48} 80; hold 900; up`); await home(); await reach(`${grab(0, 0)}; down; wait 60; up; wait 90; down; wait 60; up`); await wait(700); { const p = await at(); shot('going'); await wait(1200); const q = await at(), v = (q[2] - p[2]) / ((q[0] - p[0]) / 1000); check(Math.abs(v / pace(48) - 1) < 0.1, 'two taps go on at the pace last held', `${v.toFixed(1)} of ${pace(48).toFixed(1)}`) }
+{ const b = await saw(); await reach('move 300 400; down; glide 330 410 120; up'); await wait(150); const s = (await at())[2]; await wait(500); check((await at())[2] === s, 'and stop where the pen touches the page'); check((await saw()).down === b.down + 1, 'which is an ordinary touch for the page') }
+
+// 4. Anywhere on the screen, and each time it still moves the page.
+const [W, H] = await page('[screen.width,screen.height]')
+for (const [x, y, name] of [[40, 12, 'over the menu bar'], [W - 4, 60, 'half off the right edge'], [W - 60, H - 8, 'at the very bottom, over the Dock'], [6, H - 6, 'in the bottom left corner'], [380, 380, 'over the middle of the page'], [W - 100, 420, 'beside the page']]) {
+  await reach(`${grab(0, -37)}; down; glide ${x} ${y - 37 < 0 ? 0 : y - 37} 260; wait 60; ${y - 37 < 0 ? '' : ''} up`); await wait(150)
+  const m = log().filter(l => / moved to /.test(l)).at(-1)?.match(/to ([\d.-]+),([\d.-]+)/)?.slice(1).map(Number); if (!m) { check(false, `put ${name}`); continue }
+  knob = m; await home(); const up = y > H - 120, d = up ? -45 : 45; await reach(`${grab(0, 0)}; down; glide ${knob[0]} ${knob[1] + d} 80; hold 700; up`); await wait(150); const went = (await at())[2] - 9000; check(Math.sign(went) === Math.sign(d) && Math.abs(went) > 25, `put ${name}`, `knob ${knob}, page went ${went}`); shot('at-' + name.replace(/\W+/g, '-'))
+}
+
+// 5. Under the pen.
+await home(); { const b = await saw(); await reach('move 300 400; wait 50; keydown 38 ctrl+opt; wait 40; glide 300 465 80; hold 900 0.5'); const job = reach('move 300 465; hold 500; keyup 38 ctrl+opt'); shot('under'); await job; await wait(150); const s = (await at())[2]; await wait(300); const f = await saw(); check(s > 9080, 'held key: opens where the pen is', `went ${s - 9000}`); check((await at())[2] === s, '  letting the key go stops it'); check(f.ctrl === b.ctrl, '  and the held keys don’t turn it into zooming') }
+await home(); { const b = await saw(); await reach('move 300 400; wait 50; down middle; glide 300 465 80; hold 700; up'); await wait(200); const f = await saw(); check((await at())[2] > 9080, 'middle button: opens where the pen is', `went ${(await at())[2] - 9000}`); check(f.aux === b.aux && f.down === b.down, '  and the page sees no click'); await reach('move 300 300; wait 40; down middle; wait 40; up'); await wait(250); const g = await saw(); check(g.aux === f.aux + 1, 'a plain middle click still reaches the page', String(g.aux - f.aux)) }
+
+// 6. Slides.
+await reach(`${grab(0, 0)}; wait 200; move ${knob[0]} ${knob[1] + 49}; wait 200; down; wait 50; up`); await wait(400); shot('slides'); { const k = (await saw()).keys.length, y = (await at())[2]; await reach(`${grab(0, 0)}; down; glide ${knob[0] + 40} ${knob[1]} 80; up`); await wait(300); const a = (await saw()).keys.slice(k); check(a.join() === 'ArrowRight', 'slides: a flick to the right is one arrow', a.join()); await reach(`${grab(0, 0)}; down; glide ${knob[0] - 104} ${knob[1]} 80; hold 1500; up`); await wait(200); const c = (await saw()).keys.slice(k + 1); check(c.length >= 3 && c.every(x => x === 'ArrowLeft'), 'slides: a long pull to the left turns several back', c.length + ' ' + [...new Set(c)]) }
+await reach(`${grab(0, 0)}; wait 200; move ${knob[0]} ${knob[1] + 49}; wait 200; down; wait 50; up`); await wait(300); check(/slides false/.test(log().at(-1)) , 'and back to scrolling', log().at(-1))
+
+// 7. Full screen.
+{ const { windowId } = await cdp('Browser.getWindowForTarget'); await cdp('Browser.setWindowBounds', { windowId, bounds: { windowState: 'fullscreen' } }); await wait(3500); check(await page('innerHeight>=screen.height-2'), 'the page is in full screen', String(await page('[innerHeight,screen.height]'))); const w = hand('windows'); check(/ 1\d\d 1\d\d$/m.test(w), 'the knob is over it', w.replace(/\n/g, ' | ')); await home(); await reach(`${grab(0, 0)}; down; glide ${knob[0]} ${knob[1] + 60} 80; hold 700`); shot('full'); await reach(`move ${knob[0]} ${knob[1] + 60}; up`); await wait(200); check((await at())[2] > 9080, 'and moves it', `went ${(await at())[2] - 9000}`); await cdp('Browser.setWindowBounds', { windowId, bounds: { windowState: 'normal' } }); await wait(2500) }
+
+// 8. What it costs, and closing and opening again.
+const cost = () => sh('sh', '-c', "ps -axo %cpu,rss,command | grep '[M]acOS/Joystick' | head -1").trim(); await wait(6000); console.log('at rest (%cpu, KB):', cost().slice(0, 40))
+await reach(`${grab(0, 0)}; wait 250; move ${knob[0] + 34} ${knob[1] - 34}; wait 200`); shot('buttons'); await reach(`move ${knob[0] + 34} ${knob[1] - 34}; down; wait 50; up`); await wait(1200); check(!cost(), 'the small cross closes it')
+sh('open', '/Applications/Joystick.app', '--args', '--log', '/tmp/joy.log'); await wait(2500); const again = log()[0]?.match(/knob ([\d.]+),([\d.]+) allowed (\w+)/); check(again && Math.abs(again[1] - knob[0]) < 1.5 && Math.abs(again[2] - knob[1]) < 1.5 && again[3] === 'true', 'opened again, it is where it was', again?.[0])
+console.log(bad ? `${bad} FAILED` : 'ALL PASSED'); console.log(log().slice(-12).join('\n')); process.exit(bad ? 1 : 0)

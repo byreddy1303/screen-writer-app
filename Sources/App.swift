@@ -45,10 +45,16 @@ final class App: NSObject, NSApplicationDelegate, KnobOwner {
     driver.refused = { [weak self] in self?.askForLeave() }
     summon.opened = { [weak self] in self?.driver.press(.key) }; summon.closed = { [weak self] in self?.driver.letGo() }; summon.pulled = { [weak self] in self?.driver.pulled ?? false }
     p.changed = { [weak self] in self?.settled() }
+    p.app = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? ""
     listen(); statusItem(); settled()
     let c = NotificationCenter.default, w = NSWorkspace.shared.notificationCenter
     c.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in guard let self else { return }; self.driver.halt(); self.knob.put(self.p.place ?? self.knob.middle) }
     for q in [NSWorkspace.didActivateApplicationNotification, NSWorkspace.willSleepNotification, NSWorkspace.screensDidSleepNotification, NSWorkspace.sessionDidResignActiveNotification, NSWorkspace.activeSpaceDidChangeNotification] { w.addObserver(forName: q, object: nil, queue: .main) { [weak self] _ in if self?.driver.going == true { self?.driver.halt() } } }
+    // Whether it scrolls or turns slides is remembered for each app by itself.
+    w.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [weak self] n in
+      guard let self, let a = n.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication, a.processIdentifier != ProcessInfo.processInfo.processIdentifier else { return }
+      self.p.app = a.bundleIdentifier ?? ""; self.settled()
+    }
     Log.say("ready knob \(knob.centre.x),\(knob.centre.y) allowed \(Post.allowed) window \(knob.window.windowNumber)")
     if !Post.allowed || !p.welcomed { askForLeave() }
   }
