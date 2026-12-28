@@ -1,8 +1,9 @@
 import { A, bowed, type Cell, Draw, Oops, sub, wide, type XY } from './scene'
 import type { Figure } from './catalogue'
-import { letters, need, num, numsOf, pick, rowsOf, sum, text, long, tick, upTo, V, wordsOf } from './read'
+import { letters, neat, need, num, numsOf, pick, rowsOf, sum, text, long, tick, upTo, V, wordsOf } from './read'
 import { levels, net, ring, type Wire } from './plot'
 import { covers, formOf, mintermsIn, parse, primes, say, table, termOf, value, varsOf, type Ex, type Term } from './work/bool'
+import { adding } from './work/many'
 
 const GRAY = ['00', '01', '11', '10'], ordered = (n: number) => (n === 1 ? ['0', '1'] : GRAY)
 /** Names for so many variables, as typed or A, B, C and so on. */
@@ -216,6 +217,18 @@ const decoder: Figure['draw'] = (v, d) => {
   }
   d.say(kind === 'enc' ? 'Outputs' : 'Outputs', out, true, 'outs')
 }
+/** Carries worked out from what each place makes and passes on, all at once. */
+const lookahead: Figure['draw'] = (v, d) => {
+  const n = v.n('n'), W = 92, gap = 16, at = (i: number) => 60 + (n - 1 - i) * (W + gap), all = n * (W + gap) - gap, mid = (i: number) => at(i) + W / 2, t = v.s('t') ? need(v.s('t'), 'how long an AND or OR takes, then an XOR', 2, 2) : null
+  for (const i of upTo(n)) {
+    d.word(`${sub('A', i)}  ${sub('B', i)}`, mid(i), 2, { size: 14 }); d.arrow([mid(i), 14], [mid(i), 32], { c: 'ink' }); d.rect(at(i), 32, W, 34, { c: 'ink', fill: 'tint' }); d.word(`${sub('P', i)}  ${sub('G', i)}`, mid(i), 49, { bold: true, size: 14 }); d.arrow([mid(i) - 22, 66], [mid(i) - 22, 92], { c: 'ink' }); d.arrow([mid(i) + 4, 66], [mid(i) + 4, 92], { c: 'ink' })
+    d.arrow([mid(i) + 28, 132], [mid(i) + 28, 158], { c: 'ink' }); d.word(sub('C', i), mid(i) + 42, 146, { size: 13 }); d.rect(at(i), 158, W, 34, { c: 'ink', fill: 'tint' }); d.word(`${sub('P', i)} ⊕ ${sub('C', i)}`, mid(i), 175, { size: 14 }); d.arrow([mid(i), 192], [mid(i), 212], { c: 'ink' }); d.word(sub('S', i), mid(i), 224, { size: 14 })
+  }
+  d.rect(60, 92, all, 40, { c: 'ink', w: 1.8 }); d.word('carries, looked ahead', 60 + all / 2, 112, { bold: true, size: 14 }); d.arrow([60, 112], [34, 112], { c: 'ink' }); d.word(sub('C', n), 28, 112, { at: 'end', size: 14 }); d.arrow([60 + all + 26, 112], [60 + all, 112], { c: 'ink' }); d.word(sub('C', 0), 60 + all + 32, 112, { at: 'start', size: 14 })
+  d.say('What a place makes and passes on', 'G = AB, P = A ⊕ B', true, 'pg')
+  for (const i of upTo(n)) d.says.push({ k: `C${i + 1} =`, v: [...upTo(i + 1).map(j => `${upTo(j).map(k => `P${i - k}`).join('')}G${i - j}`), `${upTo(i + 1).map(k => `P${i - k}`).join('')}C0`].join(' + '), ans: true, id: `c${i + 1}` })
+  d.say('ANDs in the carries', (n * (n + 1)) / 2, true, 'and'); d.say('ORs', n, true, 'or'); if (t) { const w = adding(n, t[0], t[1], true); d.say('Carries are there after', neat(w.carry[1], 3), true, 'carries'); d.say('All of it after', neat(w.all, 3), true, 'delay'); d.say('Rippling, it would be', neat(adding(n, t[0], t[1], false).all, 3), true, 'ripple') }
+}
 const adder: Figure['draw'] = (v, d) => {
   const kind = v.s('kind'), box = (x: number, s: string, w = 74, h = 58) => { d.rect(x, 40, w, h, { c: 'ink', w: 1.8, fill: 'tint' }); d.word(s, x + w / 2, 40 + h / 2, { bold: true }) }
   if (kind === 'half' || kind === 'full') {
@@ -226,6 +239,7 @@ const adder: Figure['draw'] = (v, d) => {
     const n = pins.length, t = d.table({ x: 300, y: -14, id: 't', head: [...(full ? ['A', 'B', sub('C', 'in')] : ['A', 'B']), 'Sum', 'Carry'], w: 40, h: 25, size: 14, cells: upTo(2 ** n).map(r => { const c = bin(r, n).split('1').length - 1; return [...bin(r, n).split(''), { answer: String(c & 1), cycle: ['1', '0'] }, { answer: String(c >> 1), cycle: ['1', '0'] }] as Cell[] }) }); void t
     d.says.push({ k: 'Sum =', v: full ? 'A ⊕ B ⊕ Cin' : 'A ⊕ B', ans: true, id: 'sum' }, { k: 'Carry =', v: full ? 'AB + Cin(A ⊕ B)' : 'AB', ans: true, id: 'carry' }); return
   }
+  if (kind === 'ahead') return lookahead(v, d)
   const n = v.n('n'), a = numsOf(v.s('a'))[0], b = numsOf(v.s('b'))[0], m = 2 ** n, known = v.s('a') !== '' && v.s('b') !== '', minus = kind === 'sub', X = ((a % m) + m) % m, Yb = ((b % m) + m) % m, Y = minus ? m - 1 - Yb : Yb
   const bit = (x: number, i: number) => (x >> i) & 1, c = [minus ? 1 : 0]
   for (const i of upTo(n)) c.push((bit(X, i) + bit(Y, i) + c[i]) >> 1)
@@ -238,7 +252,8 @@ const adder: Figure['draw'] = (v, d) => {
   }
   d.arrow([40, 69], [10, 69], { c: 'ink' }); d.slot('cn', 8, 49, 26, 18, known ? { answer: String(c[n]), size: 12 } : { size: 12 }); d.word(minus ? '1' : '0', at(0) + W + gap + 8, 69, { at: 'start', size: 13 })
   if (known) { const s = (X + Y + c[0]) % m, V2 = c[n] ^ c[n - 1], si = (x: number) => (x >= m / 2 ? x - m : x); d.say('Unsigned', `${s}${minus ? (c[n] ? '' : ', with a borrow') : c[n] ? ', with a carry out' : ''}`, true, 'u'); d.say('As two’s complement', `${si(s)}${V2 ? ', which is an overflow' : ''}`, true, 's'); d.say('Overflow', V2 ? 'yes' : 'no', true, 'v') }
-  d.say('Delay, if each full adder takes one unit', `${n} units`, true, 'delay')
+  const t = v.s('t') ? need(v.s('t'), 'how long an AND or OR takes, then an XOR', 2, 2) : null
+  if (t) { const w = adding(n, t[0], t[1], false); d.say('Carries are there after', w.carry.slice(1).map((x, i) => `C${i + 1} ${neat(x, 3)}`).join(', '), true, 'carries'); d.say('Sums after', w.sum.map((x, i) => `S${i} ${neat(x, 3)}`).join(', '), true, 'sums'); d.say('All of it after', neat(w.all, 3), true, 'delay') } else d.say('Delay, if each full adder takes one unit', `${n} units`, true, 'delay')
 }
 
 /* ---------- flip-flops, counters, state ---------- */
@@ -351,7 +366,7 @@ export const LOGIC: Figure[] = [
   { id: 'circuit', name: 'Circuit of an expression', in: 'logic', words: 'gates nand only nor only realisation implementation levels boolean algebra logic diagram', answers: true, asks: [text('f', 'Expression', "AB + C'D", "As in (A + B')C, A xor B"), pick('of', 'Built from', 'any', [['any', 'Any gates'], ['NAND', 'NAND only'], ['NOR', 'NOR only']]), tick('bar', 'A′ is there already', false), text('out', 'Output', 'F')], draw: circuit },
   { id: 'mux', name: 'Multiplexer', in: 'logic', words: 'mux selector data select implement function', answers: true, asks: [num('s', 'Select lines', 2, 1, 3), text('names', 'Variables', 'ABCD'), text('f', 'Function to build', '', "One variable more than select lines. As in 1, 2, 6, 7 or A'B + C"), pick('last', 'On the data inputs', 'last', [['last', 'The last variable'], ['first', 'The first variable']], v => !!v.s('f'))], draw: mux },
   { id: 'decoder', name: 'Decoder, encoder, DEMUX', in: 'logic', words: 'binary to octal demultiplexer enable minterms', answers: true, asks: [pick('kind', 'Kind', 'dec', [['dec', 'Decoder'], ['enc', 'Encoder'], ['demux', 'DEMUX']]), num('n', 'Bits', 3, 1, 4), text('names', 'Names', 'ABCD', undefined, v => v.s('kind') !== 'demux'), tick('en', 'Enable', true, v => v.s('kind') !== 'demux'), tick('low', 'Outputs active low', false, v => v.s('kind') !== 'enc'), text('f', 'Minterms to join', '', 'Builds a function, as in 1, 2, 4, 7', v => v.s('kind') === 'dec')], draw: decoder },
-  { id: 'adder', name: 'Adder and subtractor', in: 'logic', words: 'half adder full adder ripple carry overflow subtract', answers: true, asks: [pick('kind', 'Kind', 'ripple', [['half', 'Half'], ['full', 'Full'], ['ripple', 'Ripple carry'], ['sub', 'Subtractor']]), num('n', 'Bits', 4, 2, 6, v => /ripple|sub/.test(v.s('kind'))), text('a', 'A', '', undefined, v => /ripple|sub/.test(v.s('kind'))), text('b', 'B', '', 'Decimal. Negative numbers are taken as two’s complement.', v => /ripple|sub/.test(v.s('kind')))], draw: adder },
+  { id: 'adder', name: 'Adder and subtractor', in: 'logic', words: 'half adder full adder ripple carry lookahead look ahead propagation delay generate propagate overflow subtract', answers: true, asks: [pick('kind', 'Kind', 'ripple', [['half', 'Half'], ['full', 'Full'], ['ripple', 'Ripple carry'], ['ahead', 'Carry lookahead'], ['sub', 'Subtractor']]), num('n', 'Bits', 4, 2, 6, v => /ripple|sub|ahead/.test(v.s('kind'))), text('a', 'A', '', undefined, v => /ripple|sub/.test(v.s('kind'))), text('b', 'B', '', 'Decimal. Negative numbers are taken as two’s complement.', v => /ripple|sub/.test(v.s('kind'))), text('t', 'An AND or OR takes, and an XOR', '', 'As in 1.2, 2.4. Each full adder is two half adders and an OR', v => /ripple|ahead/.test(v.s('kind')))], draw: adder },
   { id: 'flipflop', name: 'Flip-flop', in: 'logic', words: 'sr jk d t latch characteristic excitation table', answers: true, asks: [pick('kind', 'Kind', 'JK', [['SR', 'SR'], ['JK', 'JK'], ['D', 'D'], ['T', 'T']])], draw: flipflop },
   { id: 'counter', name: 'Counter or state machine', in: 'logic', words: 'sequential circuit synchronous state table state diagram mod sequence flip-flops', answers: true, asks: [long('eq', 'What goes into each flip-flop', "J1 = Q0\nK1 = 1\nJ0 = Q1'\nK0 = 1", 'J, K, D, T, S or R, then its flip-flop. Other letters are inputs. An output is written z = Q1 Q0.'), text('from', 'Start from', '00')], draw: machine },
   { id: 'shift', name: 'Shift register, ring and Johnson counter', in: 'logic', words: 'twisted ring serial parallel', answers: true, asks: [pick('kind', 'Kind', 'john', [['shift', 'Shift register'], ['ring', 'Ring'], ['john', 'Johnson']]), num('n', 'Flip-flops', 4, 2, 6), text('start', 'Start with', ''), text('in', 'Bits coming in', '1 0 1 1', undefined, v => v.s('kind') === 'shift')], draw: shift },

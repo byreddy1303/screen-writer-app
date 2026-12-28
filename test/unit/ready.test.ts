@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { compose, figureOf, FIGURES, SUBJECTS } from '../../src/ready/catalogue.ts'
 import { V, type Kept, type Vals } from '../../src/ready/read.ts'
-import { plainly, same, toSvg, whole, type Scene, type Slot } from '../../src/ready/scene.ts'
+import { fits, plainly, same, toSvg, whole, type Scene, type Slot } from '../../src/ready/scene.ts'
 import { GROUPS, FRAMES } from '../../src/rough/frames.ts'
 
 const slots = (s: Scene) => whole(s, false).filter((p): p is Slot => p.t === 'slot'), texts = (svg: string) => svg.split('<text').length - 1
@@ -36,7 +36,7 @@ test('nothing of the answer shows before it is asked for, and nothing moves when
   }
 })
 test('what is typed is judged by what it means', () => {
-  for (const f of FIGURES) { const s = compose(f.id), all = slots(s).filter(x => x.answer), mine = Object.fromEntries(all.map(x => [x.id, x.answer!])); for (const x of all) assert.ok(same(x.answer!, x.answer!) && same(plainly(x.answer!), x.answer!), `${f.id}: ${x.answer}`); const p = toSvg(s, { show: true, mine }); assert.ok(!p.svg.includes('line-through'), f.id) }
+  for (const f of FIGURES) { const s = compose(f.id), all = slots(s).filter(x => x.answer), mine = Object.fromEntries(all.map(x => [x.id, x.answer!])); for (const x of all) assert.ok(fits(x.answer!, x) && fits(plainly(x.answer!), x), `${f.id}: ${x.answer}`); const p = toSvg(s, { show: true, mine }); assert.ok(!p.svg.includes('line-through'), f.id) }
   for (const [a, b] of [['1/2', '0.5'], ['2^10', '1024'], ['b, a', 'a, b'], ['{q1, q0}', 'q0,q1'], ["A'B", 'A′B'], [' 12.50 ', '12.5'], ['inf', '∞'], ['Yes', 'yes'], ['ε', 'ε'], ['3 , 4', '3,4'], ['0.33', '1/3']]) assert.ok(same(a, b), `${a} ${b}`)
   for (const [a, b] of [['1/3', '0.5'], ['ab', 'ba'], ['12', '21'], ['a', 'a, b'], ['', '0'], ['no', 'yes'], ['1000', '1024']]) assert.ok(!same(a, b), `${a} ${b}`)
 })

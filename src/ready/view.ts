@@ -2,7 +2,7 @@
 import { h } from '../app/ui'
 import { compose, figureOf } from './catalogue'
 import type { Kept } from './read'
-import { same, toSvg, type Picture, type Scene, type Slot, type XY } from './scene'
+import { fits, toSvg, type Picture, type Scene, type Slot, type XY } from './scene'
 import { attend, forget } from './tools'
 
 /** What is kept of one: which it is, what was put into it, how large it is, and whether its answer stays in sight. */
@@ -100,7 +100,7 @@ export class View {
   /** How much of what was typed is right. */
   get score(): { right: number; of: number } {
     const t = this.kept.t ?? {}, l = toSvg(this.scene, { show: true }).slots.filter(s => t[s.id]?.trim() && s.answer !== undefined)
-    return { right: l.filter(s => same(t[s.id], s.answer!)).length, of: l.length }
+    return { right: l.filter(s => fits(t[s.id], s)).length, of: l.length }
   }
 
   /* ---------- places to fill in ---------- */

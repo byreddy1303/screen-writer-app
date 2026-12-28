@@ -12,6 +12,7 @@ import { DB } from './db'
 import { GA } from './ga'
 import { LOGIC } from './logic'
 import { MATHS } from './maths'
+import { NUMBERS } from './numbers'
 import { OS } from './os'
 import { TOC } from './toc'
 
@@ -24,7 +25,7 @@ export interface Figure {
   draw(v: V, d: Draw): void
 }
 export const SUBJECTS: readonly (readonly [Subject, string])[] = [['blank', 'Empty, for your pen'], ['maths', 'Maths'], ['logic', 'Digital logic'], ['coa', 'Computer organisation'], ['ds', 'C and data structures'], ['algo', 'Algorithms'], ['toc', 'Theory of computation'], ['cd', 'Compilers'], ['os', 'Operating systems'], ['db', 'Databases'], ['cn', 'Networks'], ['ga', 'Aptitude'], ['da', 'Data science and AI']]
-export const FIGURES: Figure[] = [...BLANK, ...MATHS, ...LOGIC, ...ARCH, ...DATA, ...ALGO, ...TOC, ...CD, ...OS, ...DB, ...CN, ...GA, ...DA]
+export const FIGURES: Figure[] = [...BLANK, ...MATHS, ...LOGIC, ...ARCH, ...DATA, ...ALGO, ...TOC, ...CD, ...OS, ...DB, ...CN, ...GA, ...DA, ...NUMBERS]
 const byId = new Map(FIGURES.map(f => [f.id, f]))
 export const figureOf = (id: string) => byId.get(id)
 

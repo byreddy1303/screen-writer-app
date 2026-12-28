@@ -1,4 +1,5 @@
 // What ready-made drawings are made of: a few plain parts that become a picture in a note, or ink on the rough sheet.
+import { sameLaw } from './work/law'
 
 export type XY = [number, number]
 /** What a colour is for. What it looks like depends on the paper. `hue` picks things out from one another, `wash` is its pale inside. */
@@ -29,6 +30,10 @@ export interface Slot extends Any {
   given?: string
   /** What belongs there. */
   answer?: string
+  /** That is a formula, so it may be written in other ways. */
+  law?: boolean
+  /** What is right as well. */
+  or?: string[]
   /** Pressing goes from one of these to the next. */
   cycle?: string[]
   at?: 'start' | 'end'; bold?: boolean
@@ -41,7 +46,7 @@ export interface Slot extends Any {
 export type Part = Path | Rect | Oval | Word | Grid | Slot
 
 /** Something said under a drawing. An answer has its label there from the start, and room to fill it in. */
-export interface Say { k: string; v: string; ans?: boolean; id?: string }
+export interface Say { k: string; v: string; ans?: boolean; id?: string; /** It is a formula. */ law?: boolean }
 export interface Scene { parts: Part[]; says: Say[]; /** Why what was typed can't be used, in plain words. */ wrong?: string }
 
 /** Thrown when what was typed can't be used. The message is shown as it is. */
@@ -60,16 +65,16 @@ export function wide(s: string, size: number, bold = false): number {
   add(s.replace(RAISED, (_, _k, x: string) => { add(x, 0.7); return '' }), 1)
   return w * size
 }
-/** The same words with small letters that every typeface has, for where there is no way to raise or lower them. */
+/** The same words with small letters that every typeface has, for where there is no way to raise or lower them. What has none stands on the line, as it would be typed. */
 const SUBS = '₀₁₂₃₄₅₆₇₈₉₊₋₌₍₎ₐₑₕᵢⱼₖₗₘₙₒₚᵣₛₜᵤᵥₓ', SUPS = '⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁼⁽⁾ᵃᵇᶜᵈᵉᶠᵍʰⁱʲᵏˡᵐⁿᵒᵖʳˢᵗᵘᵛʷˣʸᶻ', LOW = '0123456789+-=()aehijklmnoprstuvx', HIGH = '0123456789+-=()abcdefghijklmnoprstuvwxyz'
-export const plainly = (s: string) => s.replace(RAISED, (_, k: string, x: string) => { const [to, from] = k === '_' ? [SUBS, LOW] : [SUPS, HIGH]; return [...x].map(c => [...to][from.indexOf(c)] ?? c).join('') })
+export const plainly = (s: string) => s.replace(RAISED, (_, k: string, x: string) => { const [to, from] = k === '_' ? [SUBS, LOW] : [SUPS, HIGH], y = x.replace(/[−–]/g, '-'); return k === '^' && [...y].some(c => !from.includes(c)) ? `^(${x})` : [...y].map(c => [...to][from.indexOf(c)] ?? c).join('') })
 export const sub = (s: string, n: string | number) => `${s}_{${n}}`
 export const sup = (s: string, n: string | number) => `${s}^{${n}}`
 
 /* ---------- drawing ---------- */
 
 /** What goes into one cell of a table. A bare string stands there from the start. */
-export type Cell = string | null | { given?: string; answer?: string; cycle?: string[]; fill?: Tone; bold?: boolean; c?: Tone; id?: string; at?: 'start'; ans?: boolean }
+export type Cell = string | null | { given?: string; answer?: string; cycle?: string[]; law?: boolean; or?: string[]; fill?: Tone; bold?: boolean; c?: Tone; id?: string; at?: 'start'; ans?: boolean }
 export const A = (v: string | number, more: Partial<Exclude<Cell, string | null>> = {}): Cell => ({ answer: String(v), ...more })
 export interface TableOf {
   x?: number; y?: number; id?: string
@@ -101,7 +106,7 @@ export class Draw {
   word(s: string, x: number, y: number, o: Letters = {}) { if (s) this.parts.push({ t: 'word', s, x, y, size: o.size ?? 15, c: o.c ?? 'ink', at: o.at ?? 'middle', ...(o.bold && { bold: true }), ...(o.turn && { turn: o.turn }), ...(o.halo && { halo: true }), ...(o.ans && { ans: true }) }); return this }
   slot(id: string, x: number, y: number, w: number, h: number, o: Partial<Omit<Slot, 't' | 'id' | 'x' | 'y' | 'w' | 'h'>> = {}) { this.parts.push({ t: 'slot', id, x, y, w, h, size: 15, ...o }); return this }
   grid(x: number, y: number, cols: number[], rows: number[], o: { lw?: number; ans?: boolean } = {}) { this.parts.push({ t: 'grid', x, y, cols, rows, lw: o.lw ?? 1.5, ...(o.ans && { ans: true }) }); return this }
-  say(k: string, v: string | number, ans = true, id?: string) { this.says.push({ k, v: String(v), ...(ans && { ans }), ...(id && { id }) }); return this }
+  say(k: string, v: string | number, ans = true, id?: string, law = false) { this.says.push({ k, v: String(v), ...(ans && { ans }), ...(id && { id }), ...(law && { law }) }); return this }
   /** Something said that there is no point in filling in. It comes with the answer. */
   tell(v: string) { this.says.push({ k: '', v, ans: true }); return this }
 
@@ -131,7 +136,7 @@ export class Draw {
       const v = typeof c === 'string' ? { given: c } : c ?? {}
       if (v.fill) this.parts.push({ t: 'rect', x: X + 0.75, y: Y + 0.75, w: W2 - 1.5, h: h - 1.5, r: 0, lw: 0, c: 'hair', fill: v.fill, ...(v.ans && { ans: true }) })
       if (headed && v.given !== undefined && v.answer === undefined) return this.word(v.given, X + W2 / 2, Y + h / 2, { size: size - 1, bold: true, c: v.c ?? 'ink' })
-      this.slot(v.id ?? key, X, Y, W2, h, { size: headed ? size - 1 : size, ...(v.given !== undefined && { given: v.given }), ...(v.answer !== undefined && { answer: v.answer }), ...(v.cycle && { cycle: v.cycle }), ...(v.at && { at: v.at }), ...((v.bold || headed) && { bold: true }), ...(v.c && { c: v.c }) })
+      this.slot(v.id ?? key, X, Y, W2, h, { size: headed ? size - 1 : size, ...(v.given !== undefined && { given: v.given }), ...(v.answer !== undefined && { answer: v.answer }), ...(v.law && { law: true }), ...(v.or && { or: v.or }), ...(v.cycle && { cycle: v.cycle }), ...(v.at && { at: v.at }), ...((v.bold || headed) && { bold: true }), ...(v.c && { c: v.c }) })
       return this
     }
     if (side && head && o.corner) this.word(o.corner, x + first / 2, y + h / 2, { size: size - 1, bold: true })
@@ -199,7 +204,7 @@ export function whole(s: Scene, show: boolean): Part[] {
       // Too long for a gap to fill in, so there are only lines to write on until it is shown.
       for (const l of lines(q.v, SAID, (most - 14) * 0.95, true)) { y += 20; out.push({ t: 'path', p: [[x + 14, y + 9], [x + most, y + 9]], w: 1, c: 'hair' }); if (show) out.push({ t: 'word', s: l, x: x + 14, y, size: SAID, c: 'answer', at: 'start', bold: true }) }
       at = x; y += 27; any = true; return
-    } else out.push({ t: 'slot', id: q.id ?? `say${n}`, x: at + lw - 4, y: y - 12, w: vw, h: 24, size: SAID, answer: q.v, bold: true, line: true })
+    } else out.push({ t: 'slot', id: q.id ?? `say${n}`, x: at + lw - 4, y: y - 12, w: vw, h: 24, size: SAID, answer: q.v, bold: true, line: true, ...(q.law && { law: true }) })
     at += lw + vw + 22; any = true
   })
   return any ? out : s.parts
@@ -209,6 +214,8 @@ export function whole(s: Scene, show: boolean): Part[] {
 
 const flat = (s: string) => s.replace(RAISED, (_, k: string, x: string) => (k === '^' ? `^${x}` : x)).replace(new RegExp(`[${SUPS}]+`, 'g'), m => `^${[...m].map(c => HIGH[[...SUPS].indexOf(c)]).join('')}`).replace(new RegExp(`[${SUBS}]`, 'g'), c => LOW[[...SUBS].indexOf(c)])
 const tidy = (s: string) => flat(s).trim().toLowerCase().replace(/[−–]/g, '-').replace(/′|’/g, "'").replace(/∞/g, 'inf').replace(/^infinity$/, 'inf').replace(/·|\*/g, '.').replace(/φ|∅|\{\}/g, '∅').replace(/\s*([,;:=<>+\-/{}()|→])\s*/g, '$1').replace(/^\{(.*)\}$/, '$1').replace(/\s+/g, ' ').replace(/(\d)\s*%$/, '$1%')
+/** Whether what was typed belongs in this place. */
+export const fits = (typed: string, s: Slot) => [s.answer ?? s.given ?? '', ...(s.or ?? [])].some(x => same(typed, x) || (!!s.law && !!sameLaw(typed, x)))
 /** Whether what was typed says the same as the answer. Order doesn't matter within a set. */
 export function same(a: string, b: string): boolean {
   const p = tidy(a), q = tidy(b), worth = (s: string) => { const m = s.match(/^(-?\d*\.?\d+)\^(-?\d+)$/) ?? s.match(/^(-?\d+)\/(\d+)$/); return m ? (s.includes('^') ? (+m[1]) ** +m[2] : +m[1] / +m[2]) : Number(s) }
@@ -264,7 +271,7 @@ export function toSvg(s: Scene, o: Showing = {}): Picture {
       out += `${d ? `<path d="${d}" ${ink(1, 'faint')} stroke-opacity=".8"/>` : ''}<rect x="${r1(p.x)}" y="${r1(p.y)}" width="${r1(W)}" height="${r1(H)}" rx="3" ${ink(p.lw, 'rule')}/>`
     } else {
       slots.push(p)
-      const typed = mine[p.id]?.trim() ?? '', right = p.answer ?? p.given, judged = show && !!typed && right !== undefined, ok = judged && same(typed, right), tx = p.at === 'start' ? p.x + 8 : p.at === 'end' ? p.x + p.w - 8 : p.x + p.w / 2, ty = p.y + p.h / 2, at = p.at === 'start' ? 'start' : p.at === 'end' ? 'end' : 'middle'
+      const typed = mine[p.id]?.trim() ?? '', right = p.answer ?? p.given, judged = show && !!typed && right !== undefined, ok = judged && fits(typed, p), tx = p.at === 'start' ? p.x + 8 : p.at === 'end' ? p.x + p.w - 8 : p.x + p.w / 2, ty = p.y + p.h / 2, at = p.at === 'start' ? 'start' : p.at === 'end' ? 'end' : 'middle'
       const fitted = (t: string, size: number, room = p.w - (p.round ? 8 : 6)) => Math.min(size, Math.max(7, (size * room) / Math.max(1, wide(t, size, p.bold))))
       let g = ''
       if (p.line) g += `<path d="M${r1(p.x)} ${r1(p.y + p.h - 1)}h${r1(p.w)}" ${ink(1, 'faint', true)}/>`
