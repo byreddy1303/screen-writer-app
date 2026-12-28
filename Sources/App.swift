@@ -85,6 +85,7 @@ final class App: NSObject, NSApplicationDelegate, KnobOwner {
   func released() { driver.letGo(.knob) }
   func moved(to q: NSPoint, done: Bool) { if driver.going { driver.halt() }; knob.put(q); if done { p.place = knob.middle; driver.aim.dropped = (knob.centre, Driver.now); Log.say("moved to \(knob.centre.x),\(knob.centre.y)") } }
   func close() { Log.say("closed"); NSApp.terminate(nil) }
+  func hint(_ s: String?) { driver.hint(s) }
   func swapSlides() { p.slides.toggle(); driver.tell(p.slides ? "Turning slides" : "Scrolling"); Log.say("slides \(p.slides)") }
 
   // MARK: the one permission it needs
@@ -101,7 +102,11 @@ final class App: NSObject, NSApplicationDelegate, KnobOwner {
 
   private func statusItem() {
     let i = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-    i.button?.image = NSImage(systemSymbolName: "l.joystick", accessibilityDescription: "Joystick") ?? NSImage(systemSymbolName: "circle.circle", accessibilityDescription: "Joystick"); i.button?.image?.isTemplate = true
+    // The joystick from above, pulled a little.
+    let q = NSImage(size: NSSize(width: 18, height: 18), flipped: false) { _ in
+      NSColor.black.set(); let ring = NSBezierPath(ovalIn: NSRect(x: 1.7, y: 1.7, width: 14.6, height: 14.6)); ring.lineWidth = 1.5; ring.stroke(); NSBezierPath(ovalIn: NSRect(x: 7, y: 7, width: 6.8, height: 6.8)).fill(); return true
+    }
+    q.isTemplate = true; q.accessibilityDescription = "Joystick"; i.button?.image = q
     let m = NSMenu(); m.delegate = self; i.menu = m; bar = i
   }
   func menu() -> NSMenu { let m = NSMenu(); fill(m); return m }
@@ -121,7 +126,7 @@ final class App: NSObject, NSApplicationDelegate, KnobOwner {
     add(m, "Hold to straight lines", on: p.rails) { p.rails.toggle() }
     sub("Open it under the pen") { s in add(s, "While Control-Option-J is held", on: p.holdKey) { p.holdKey.toggle() }; add(s, "While the pen’s middle button is held", on: p.holdMiddle) { p.holdMiddle.toggle() } }
     m.addItem(.separator())
-    add(m, "Open when I log in", on: SMAppService.mainApp.status == .enabled) { [weak self] in do { if SMAppService.mainApp.status == .enabled { try SMAppService.mainApp.unregister() } else { try SMAppService.mainApp.register() } } catch { self?.driver.tell("macOS refused. Put Joystick in Applications first", 3500) } }
+    add(m, "Open when I log in", on: Login.on) { [weak self] in if !Login.set(!Login.on) { self?.driver.tell("macOS refused. Put Joystick in Applications first", 3500) } }
     add(m, "Bring it to the pointer") { [weak self] in guard let self else { return }; self.knob.put(NSEvent.mouseLocation); p.place = self.knob.middle }
     add(m, "How it works…") { [weak self] in self?.askForLeave() }
     add(m, "Copy a report for Claude") { [weak self] in guard let self else { return }; NSPasteboard.general.clearContents(); NSPasteboard.general.setString(self.report(), forType: .string); self.driver.tell("Copied") }
@@ -135,6 +140,17 @@ final class App: NSObject, NSApplicationDelegate, KnobOwner {
   }
 }
 extension App: NSMenuDelegate { func menuNeedsUpdate(_ m: NSMenu) { fill(m) } }
+
+/// Whether macOS opens the joystick when the person logs in.
+enum Login {
+  static var on: Bool { SMAppService.mainApp.status == .enabled }
+  static func set(_ y: Bool) -> Bool {
+    do { if y { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() } } catch { Log.say("login refused \(error.localizedDescription)") }
+    Log.say("login \(on)"); return on == y
+  }
+  /// Opened from the disk image, or from a copy that macOS keeps out of the way, it would be gone tomorrow.
+  static var loose: Bool { let p = Bundle.main.bundlePath; return p.hasPrefix("/Volumes/") || p.contains("/AppTranslocation/") }
+}
 
 /// A menu item that does what it is given.
 final class Item: NSMenuItem {

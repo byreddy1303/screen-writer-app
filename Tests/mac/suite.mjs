@@ -17,6 +17,8 @@ sh('osascript', '-e', 'tell application "Google Chrome" to activate'); await wai
 const pace = r => (r <= 8 ? 0 : 4 * 1000 ** Math.min((r - 8) / 102, 1))
 let knob = log().find(l => / ready knob /.test(l)).match(/knob ([\d.]+),([\d.]+)/).slice(1).map(Number)
 const grab = (x, y) => `move ${knob[0] + x} ${knob[1] + y}; wait 60`
+// Takes it by the side of its band, whichever side can be reached both there and here, and sets it down.
+const carry = async (x, y) => { const s = knob[0] < 60 || x < 60 ? 37 : -37; await reach(`${grab(s, 0)}; down; glide ${x + s} ${y} 260; wait 60; up`); await wait(150); const m = log().filter(l => / moved to /.test(l)).at(-1)?.match(/to ([\d.-]+),([\d.-]+)/)?.slice(1).map(Number); if (m) knob = m; return m && Math.hypot(m[0] - x, m[1] - y) < 8 }
 console.log('knob at', knob, 'page', await page('[screenX,screenY,outerWidth,outerHeight,innerHeight,devicePixelRatio]'), 'windows', hand('windows').replace(/\n/g, ' | ')); shot('start')
 
 // 1. The pace, on a page that the joystick isn't even over.
@@ -38,9 +40,8 @@ await reach(`${grab(0, 0)}; down; glide ${knob[0]} ${knob[1] + 48} 80; hold 900;
 // 4. Anywhere on the screen, and each time it still moves the page.
 const [W, H] = await page('[screen.width,screen.height]')
 for (const [x, y, name] of [[40, 12, 'over the menu bar'], [W - 4, 60, 'half off the right edge'], [W - 60, H - 8, 'at the very bottom, over the Dock'], [6, H - 6, 'in the bottom left corner'], [380, 380, 'over the middle of the page'], [W - 100, 420, 'beside the page']]) {
-  await reach(`${grab(0, -37)}; down; glide ${x} ${y - 37 < 0 ? 0 : y - 37} 260; wait 60; ${y - 37 < 0 ? '' : ''} up`); await wait(150)
-  const m = log().filter(l => / moved to /.test(l)).at(-1)?.match(/to ([\d.-]+),([\d.-]+)/)?.slice(1).map(Number); if (!m) { check(false, `put ${name}`); continue }
-  knob = m; await home(); const up = y > H - 120, d = up ? -45 : 45; await reach(`${grab(0, 0)}; down; glide ${knob[0]} ${knob[1] + d} 80; hold 700; up`); await wait(150); const went = (await at())[2] - 9000; check(Math.sign(went) === Math.sign(d) && Math.abs(went) > 25, `put ${name}`, `knob ${knob}, page went ${went}`); shot('at-' + name.replace(/\W+/g, '-'))
+  if (!await carry(x, y)) { check(false, `put ${name}`, `it is at ${knob}`); continue }
+  await home(); const up = y > H - 120, d = up ? -45 : 45; await reach(`${grab(0, 0)}; down; glide ${knob[0]} ${knob[1] + d} 80; hold 700; up`); await wait(150); const went = (await at())[2] - 9000; check(Math.sign(went) === Math.sign(d) && Math.abs(went) > 25, `put ${name}`, `knob ${knob}, page went ${went}`); shot('at-' + name.replace(/\W+/g, '-'))
 }
 
 // 4b. Two windows: it moves the one being written in, or the one it is set down on.
@@ -51,8 +52,8 @@ for (const [x, y, name] of [[40, 12, 'over the menu bar'], [W - 4, 60, 'half off
   await home(); await two("scrollTo({top:9000,behavior:'instant'})"); console.log('second window', await two('[screenX,screenY,outerWidth,outerHeight]')); shot('two')
   await reach('move 700 400; down; glide 760 415 150; up'); await wait(200); let d = await pull(); check(d[0] === 0 && d[1] < -25, 'after writing in the second window it moves that one', d.join())
   await reach('move 200 400; down; glide 260 415 150; up'); await wait(700); d = await pull(); check(d[0] < -25 && d[1] === 0, 'after writing in the first it moves the first', d.join())
-  await reach('move 200 400; down; wait 60; up'); await wait(300); await reach(`${grab(0, -37)}; down; glide 900 500 260; wait 60; up`); await wait(150); knob = log().filter(l => / moved to /.test(l)).at(-1).match(/to ([\d.-]+),([\d.-]+)/).slice(1).map(Number); d = await pull(); console.log('  set down at', knob); check(d[1] < -25 && d[0] === 0, 'set down on the second window it moves that one', d.join()); shot('two-set-down')
-  await cdp('Target.closeTarget', { targetId }); await wait(800); await reach(`${grab(0, -37)}; down; glide ${W - 100} 383 260; wait 60; up`); await wait(150); knob = log().filter(l => / moved to /.test(l)).at(-1).match(/to ([\d.-]+),([\d.-]+)/).slice(1).map(Number); await home(); await reach(`${grab(0, 0)}; down; glide ${knob[0]} ${knob[1] + 50} 80; hold 500; up`); await wait(150); check((await at())[2] > 9025, 'and with that window gone, the one that is left', `went ${(await at())[2] - 9000}`) }
+  await reach('move 200 400; down; wait 60; up'); await wait(300); await carry(900, 537); d = await pull(); console.log('  set down at', knob); check(d[1] < -25 && d[0] === 0, 'set down on the second window it moves that one', d.join()); shot('two-set-down')
+  await cdp('Target.closeTarget', { targetId }); await wait(800); await carry(W - 100, 420); await home(); await reach(`${grab(0, 0)}; down; glide ${knob[0]} ${knob[1] + 50} 80; hold 500; up`); await wait(150); check((await at())[2] > 9025, 'and with that window gone, the one that is left', `went ${(await at())[2] - 9000}`) }
 
 // 5. Under the pen.
 await home(); { const b = await saw(); await reach('move 300 400; wait 50; keydown 38 ctrl+opt; wait 40; glide 300 465 80; hold 900 0.5'); const job = reach('move 300 465; hold 500; keyup 38 ctrl+opt'); shot('under'); await job; await wait(150); const s = (await at())[2]; await wait(300); const f = await saw(); check(s > 9080, 'held key: opens where the pen is', `went ${s - 9000}`); check((await at())[2] === s, '  letting the key go stops it'); check(f.ctrl === b.ctrl, '  and the held keys don’t turn it into zooming') }
@@ -65,8 +66,14 @@ await reach(`${grab(0, 0)}; wait 200; move ${knob[0]} ${knob[1] + 49}; wait 200;
 // 7. Full screen.
 { const { windowId } = await cdp('Browser.getWindowForTarget'); await cdp('Browser.setWindowBounds', { windowId, bounds: { windowState: 'fullscreen' } }); await wait(3500); check(await page('innerHeight>=screen.height-2'), 'the page is in full screen', String(await page('[innerHeight,screen.height]'))); const w = hand('windows'); check(/ 1\d\d 1\d\d$/m.test(w), 'the knob is over it', w.replace(/\n/g, ' | ')); await home(); await reach(`${grab(0, 0)}; down; glide ${knob[0]} ${knob[1] + 60} 80; hold 700`); shot('full'); await reach(`move ${knob[0]} ${knob[1] + 60}; up`); await wait(200); check((await at())[2] > 9080, 'and moves it', `went ${(await at())[2] - 9000}`); await cdp('Browser.setWindowBounds', { windowId, bounds: { windowState: 'normal' } }); await wait(2500) }
 
+// 7b. Many hurried presses, one after another. It must still be there, and still.
+{ let r = 7; const any = (a, b) => { r = (r * 16807) % 2147483647; return a + (r / 2147483647) * (b - a) }; await home()
+  for (let i = 0; i < 60; i++) { const a = any(0, 6.283), l = any(3, 150); await reach(`move ${knob[0] + any(-20, 20)} ${knob[1] + any(-20, 20)}; down; glide ${knob[0] + Math.cos(a) * l} ${Math.max(30, knob[1] + Math.sin(a) * l)} ${any(10, 240)}; hold ${any(0, 200)}; up; wait ${any(0, 160)}`) }
+  await reach('move 300 400; down; wait 60; up'); await wait(900); const p = await at(); await wait(600); const q = await at(); check(p[1] === q[1] && p[2] === q[2], 'after 60 hurried presses the page stands still'); const w = hand('windows'); check(new RegExp(` ${Math.round(knob[0] - 72)} ${Math.round(knob[1] - 72)} 144 144$`, 'm').test(w), 'and the knob is where it was', w.replace(/\n/g, ' | ')) }
+
 // 8. What it costs, and closing and opening again.
+{ const spent = () => { const [, m, s] = sh('sh', '-c', "ps -axo time,command | grep '[M]acOS/Joystick' | head -1").match(/(\d+):([\d.]+)/); return m * 60 + +s }, a = spent(), t = Date.now(); await home(); await reach(`${grab(0, 0)}; down; glide ${knob[0]} ${knob[1] + 60} 80; hold 6000 0.6; up`); console.log(`while pulling: ${((spent() - a) / (Date.now() - t) * 1e5).toFixed(1)}% of one core`) }
 const cost = () => sh('sh', '-c', "ps -axo %cpu,rss,command | grep '[M]acOS/Joystick' | head -1").trim(); await wait(6000); console.log('at rest (%cpu, KB):', cost().slice(0, 40))
-await reach(`${grab(0, 0)}; wait 250; move ${knob[0] + 34} ${knob[1] - 34}; wait 200`); shot('buttons'); await reach(`move ${knob[0] + 34} ${knob[1] - 34}; down; wait 50; up`); await wait(1200); check(!cost(), 'the small cross closes it')
+await reach(`${grab(38, 0)}; wait 900`); shot('hint'); await reach(`${grab(0, 0)}; wait 250; move ${knob[0] + 34} ${knob[1] - 34}; wait 900`); shot('buttons'); await reach(`move ${knob[0] + 34} ${knob[1] - 34}; down; wait 50; up`); await wait(1200); check(!cost(), 'the small cross closes it')
 sh('open', '/Applications/Joystick.app', '--args', '--log', '/tmp/joy.log'); await wait(2500); const again = log()[0]?.match(/knob ([\d.]+),([\d.]+) allowed (\w+)/); check(again && Math.abs(again[1] - knob[0]) < 1.5 && Math.abs(again[2] - knob[1]) < 1.5 && again[3] === 'true', 'opened again, it is where it was', again?.[0])
 console.log(bad ? `${bad} FAILED` : 'ALL PASSED'); console.log(log().slice(-12).join('\n')); process.exit(bad ? 1 : 0)

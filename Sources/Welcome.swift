@@ -26,6 +26,7 @@ struct Top: NSViewRepresentable {
 struct Welcome: View {
   @ObservedObject var state: WelcomeWindow.State
   let done: () -> Void
+  @State private var login = Login.on
   private func serif(_ s: CGFloat) -> Font { NSFont(name: "Eczar-SemiBold", size: s) != nil ? .custom("Eczar-SemiBold", size: s) : .system(size: s, weight: .bold, design: .serif) }
   private let moves = [("Pull", "the middle, and the page goes that way. Farther is faster. Lift the pen to stop."), ("Flick", "it for one step, about half a screen."), ("Tap twice", "and the page goes on by itself. Touch anything to stop it."), ("Drag the band", "round it to put it anywhere. It stays there until you close it.")]
   var body: some View {
@@ -38,7 +39,9 @@ struct Welcome: View {
         ForEach(moves, id: \.0) { m in GridRow { Text(m.0).font(serif(17)).foregroundStyle(Color(nsColor: Ink.magenta)).gridColumnAlignment(.trailing); Text(m.1).font(.system(size: 14)).fixedSize(horizontal: false, vertical: true) } }
       }
       Divider()
+      if Login.loose { Text("You opened it from the disk image. Close it, drag it into Applications, and open it from there, or it will be gone when the disk image is.").font(.system(size: 14, weight: .medium)).foregroundStyle(Color(nsColor: Ink.rings[2])).fixedSize(horizontal: false, vertical: true) }
       if state.allowed {
+        if !Login.loose { Toggle("Also open it whenever I log in", isOn: Binding(get: { login }, set: { login = Login.set($0) ? $0 : Login.on })).toggleStyle(.checkbox).font(.system(size: 14)) }
         HStack { Label("Ready. It is floating over your other windows.", systemImage: "checkmark.circle.fill").font(.system(size: 14, weight: .medium)).foregroundStyle(Color(nsColor: Ink.rings[0])); Spacer(); Button("Start", action: done).keyboardShortcut(.defaultAction).controlSize(.large) }
       } else {
         VStack(alignment: .leading, spacing: 8) {

@@ -63,10 +63,10 @@ enum Post {
     // Keys held to open the joystick must not turn scrolling into zooming.
     e.flags = []
     let pen = Spot.pen, away = (pen - p).length > 1.5
-    if away { e.location = CGPoint(x: p.x, y: p.y) }
+    if away { e.location = CGPoint(x: p.x, y: p.y); Spot.aimed(at: p) }
     e.post(tap: .cghidEventTap)
     // Scrolling that is aimed somewhere takes the pointer there. It goes back at once, long before the screen is drawn again.
-    if away { CGWarpMouseCursorPosition(CGPoint(x: pen.x, y: pen.y)); CGAssociateMouseAndMouseCursorPosition(1) }
+    if away { Spot.back(to: pen) }
   }
   static func arrow(_ d: Int) {
     for down in [true, false] { guard let e = CGEvent(keyboardEventSource: nil, virtualKey: d > 0 ? 124 : 123, keyDown: down) else { continue }; e.flags = [.maskNumericPad, .maskSecondaryFn]; e.post(tap: .cghidEventTap) }

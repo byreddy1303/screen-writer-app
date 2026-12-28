@@ -53,7 +53,18 @@ enum Spot {
   static var height: Double { Double(NSScreen.screens.first?.frame.maxY ?? 0) }
   static func fromTop(_ p: NSPoint) -> Vec { Vec(x: Double(p.x), y: height - Double(p.y)) }
   static func fromBottom(_ v: Vec) -> NSPoint { NSPoint(x: v.x, y: height - v.y) }
-  static var pen: Vec { fromTop(NSEvent.mouseLocation) }
+  /// Where a scroll was last aimed, and where the pointer was before that.
+  private static var sent: Vec?, from = Vec(), doubts = 0
+  /// Where the pen is. Aimed scrolling takes the pointer along for a moment (macOS 27). If it isn't back yet, the place it left is what counts.
+  static var pen: Vec {
+    let p = fromTop(NSEvent.mouseLocation)
+    if let s = sent, doubts < 8, (p - s).length < 2, (from - s).length > 2 { doubts += 1; return from }
+    doubts = 0; from = p; return p
+  }
+  static func aimed(at p: Vec) { sent = p }
+  /// Nothing is being scrolled any more, so the pointer must be where the pen left it.
+  static func settle() { if let s = sent, (fromTop(NSEvent.mouseLocation) - s).length < 2, (from - s).length > 2 { back(to: from) }; sent = nil; doubts = 0 }
+  static func back(to p: Vec) { CGWarpMouseCursorPosition(CGPoint(x: p.x, y: p.y)); CGAssociateMouseAndMouseCursorPosition(1) }
   static func screen(at p: NSPoint) -> NSScreen? { NSScreen.screens.first { NSMouseInRect(p, $0.frame, false) } }
   /// The screen that a place is on, or the nearest one.
   static func nearest(_ p: NSPoint) -> NSScreen? {

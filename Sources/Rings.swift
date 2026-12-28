@@ -7,6 +7,8 @@ final class RingsView: NSView {
   var origin = Vec(), screen = Edge()
   var say: (name: String, rest: String, ring: Int)?
   var showsRings = false
+  /// Without the rings, how far the words are from the middle of the knob, so as not to cover its buttons.
+  var apart = 64.0
   static let half: CGFloat = 270
   override var isFlipped: Bool { true }
   override var isOpaque: Bool { false }
@@ -44,9 +46,9 @@ final class RingsView: NSView {
     let serif = NSFont(name: "Eczar-SemiBold", size: 18) ?? NSFont.systemFont(ofSize: 16, weight: .bold)
     let a = NSMutableAttributedString(string: t.name, attributes: [.font: serif, .foregroundColor: t.ring < 0 ? ink : dark ? light[t.ring] : Ink.words[t.ring]])
     if !t.rest.isEmpty { a.append(NSAttributedString(string: "  " + t.rest, attributes: [.font: NSFont.systemFont(ofSize: 14, weight: .medium), .foregroundColor: ink])) }
-    let z = a.size(), w = z.width + 28, h: CGFloat = 34, up = s.centre.y - (showsRings ? rim(s, -1) : 52) - 12 - Double(h)
+    let z = a.size(), w = z.width + 28, h: CGFloat = 34, up = s.centre.y - (showsRings ? rim(s, -1) + 12 : apart) - Double(h)
     // Above the rings, or below them near the top of the screen; never over the screen's sides.
-    let y = up > screen.y0 + 4 ? up : s.centre.y + (showsRings ? rim(s, 1) : 52) + 12, x = clamp(s.centre.x - Double(w) / 2, screen.x0 + 6, max(screen.x0 + 6, screen.x1 - Double(w) - 6))
+    let y = up > screen.y0 + 4 ? up : s.centre.y + (showsRings ? rim(s, 1) + 12 : apart), x = clamp(s.centre.x - Double(w) / 2, screen.x0 + 6, max(screen.x0 + 6, screen.x1 - Double(w) - 6))
     let o = here(Vec(x: x, y: y)), box = CGRect(x: o.x, y: o.y, width: w, height: h), path = CGPath(roundedRect: box, cornerWidth: 10, cornerHeight: 10, transform: nil)
     g.saveGState(); g.setShadow(offset: CGSize(width: 0, height: 3), blur: 9, color: NSColor(white: 0, alpha: 0.35).cgColor); g.addPath(path); g.setFillColor((dark ? Ink.rgb(0x232942) : Ink.rgb(0xfdfefc)).cgColor); g.fillPath(); g.restoreGState()
     a.draw(at: NSPoint(x: o.x + 14, y: o.y + (h - z.height) / 2))
@@ -57,6 +59,7 @@ final class RingsView: NSView {
 final class Rings {
   let window = Floating(NSSize(width: RingsView.half * 2, height: RingsView.half * 2), clicks: false), view = RingsView(frame: NSRect(x: 0, y: 0, width: RingsView.half * 2, height: RingsView.half * 2))
   init() { window.contentView = view }
+  var apart: Double { get { view.apart } set { view.apart = newValue } }
   func show(_ s: Stick, rings: Bool, say: (name: String, rest: String, ring: Int)?, screen: Edge) {
     let h = Double(RingsView.half), o = Vec(x: (s.centre.x - h).rounded(), y: (s.centre.y - h).rounded())
     view.stick = s; view.origin = o; view.screen = screen; view.say = say; view.showsRings = rings; view.needsDisplay = true

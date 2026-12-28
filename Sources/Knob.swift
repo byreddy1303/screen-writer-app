@@ -45,7 +45,6 @@ final class Floating: NSPanel {
     // Above full-screen apps and above Kalam's own "Write on screen", on every desktop.
     level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.assistiveTechHighWindow)))
     collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
-    allowsToolTipsWhenApplicationIsInactive = true
     // Left unsaid for the knob: then clicks go through wherever nothing is drawn.
     if !clicks { ignoresMouseEvents = true }
   }
@@ -62,6 +61,7 @@ protocol KnobOwner: AnyObject {
   func menu() -> NSMenu
   func close()
   func swapSlides()
+  func hint(_ s: String?)
 }
 
 /// The knob: the middle is the stick, the woven band is what it is moved by, and three small buttons show when the pen is near.
@@ -70,11 +70,11 @@ final class KnobView: NSView {
   weak var owner: KnobOwner?
   var k: CGFloat = 1 { didSet { needsDisplay = true } }
   var spin: CGFloat = 0 { didSet { needsDisplay = true } }
-  var slides = false { didSet { needsDisplay = true; tips() } }
+  var slides = false { didSet { needsDisplay = true } }
   var needsLeave = false { didSet { needsDisplay = true } }
   private(set) var near = false { didSet { if near != oldValue { needsDisplay = true } } }
-  private var over: Part? { didSet { if over != oldValue { needsDisplay = true } } }
-  private var down: Part?, grip = NSPoint.zero
+  private var over: Part? { didSet { if over != oldValue { needsDisplay = true; hint() } } }
+  private var down: Part?, grip = NSPoint.zero, soon: DispatchWorkItem?
 
   static let stickR: CGFloat = 29, bandIn: CGFloat = 30.5, bandOut: CGFloat = 44, buttonR: CGFloat = 11.5
   static func side(_ k: CGFloat) -> CGFloat { ((bandOut * k + 2 * buttonR + 5) * 2).rounded(.up) }
@@ -96,21 +96,20 @@ final class KnobView: NSView {
   override func updateTrackingAreas() {
     super.updateTrackingAreas(); trackingAreas.forEach(removeTrackingArea)
     addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .mouseMoved, .activeAlways], owner: self))
-    tips()
   }
-  private func tips() {
-    removeAllToolTips()
-    for (p, _) in [(Part.close, 0), (.menu, 0), (.slides, 0)] { let s = spot(p); addToolTip(NSRect(x: s.x - 12, y: s.y - 12, width: 24, height: 24), owner: self, userData: nil) }
-    let w = (Self.bandOut - Self.bandIn) * k; addToolTip(NSRect(x: c.x - 30, y: c.y + Self.bandIn * k, width: 60, height: w), owner: self, userData: nil); addToolTip(NSRect(x: c.x + Self.bandIn * k, y: c.y - 30, width: w, height: 60), owner: self, userData: nil); addToolTip(NSRect(x: c.x - Self.bandOut * k, y: c.y - 30, width: w, height: 60), owner: self, userData: nil)
-  }
-  @objc func view(_ v: NSView, stringForToolTip t: NSView.ToolTipTag, point p: NSPoint, userData: UnsafeMutableRawPointer?) -> String {
-    switch part(at: p) {
-    case .close: return "Close the joystick"
-    case .menu: return "Settings"
-    case .slides: return slides ? "Turning slides. Press to scroll" : "Scrolling. Press to turn slides"
-    case .band: return "Drag to put it anywhere"
-    default: return ""
+  /// What the pen is over, said beside the knob when it stays there a moment. The system's own tips would open beneath the knob.
+  private func hint() {
+    soon?.cancel(); soon = nil; owner?.hint(nil)
+    guard down == nil, let p = over else { return }
+    let s: String
+    switch p {
+    case .close: s = "Close the joystick"
+    case .menu: s = "Settings"
+    case .slides: s = slides ? "Turning slides. Press to scroll" : "Scrolling. Press to turn slides"
+    case .band: s = "Drag to put it anywhere"
+    case .stick: return
     }
+    let w = DispatchWorkItem { [weak self] in self?.owner?.hint(s) }; soon = w; DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: w)
   }
 
   override func mouseEntered(with e: NSEvent) { near = true; over = part(at: convert(e.locationInWindow, from: nil)) }
@@ -118,7 +117,7 @@ final class KnobView: NSView {
   override func mouseExited(with e: NSEvent) { if down == nil { near = false; over = nil } }
 
   override func mouseDown(with e: NSEvent) {
-    let p = convert(e.locationInWindow, from: nil); down = part(at: p); over = down
+    let p = convert(e.locationInWindow, from: nil); down = part(at: p); over = down; hint()
     if e.modifierFlags.contains(.control) { return showMenu(e) }
     if down == .stick { owner?.pressed(e) }
     if down == .band, let w = window { let m = NSEvent.mouseLocation; grip = NSPoint(x: w.frame.midX - m.x, y: w.frame.midY - m.y) }

@@ -7,7 +7,7 @@ final class Driver: NSObject, Ground {
   let aim = Aim(), rings = Rings()
   private(set) lazy var stick = Stick(self)
   private unowned let knob: Knob
-  private var hold: Hold?, asked = false, begun = 0.0, target: (at: Vec, win: Win?) = (Vec(), nil), link: CADisplayLink?, activity: NSObjectProtocol?, word: (text: String, until: Double)?, escape: Any?
+  private var hold: Hold?, asked = false, begun = 0.0, target: (at: Vec, win: Win?) = (Vec(), nil), link: CADisplayLink?, activity: NSObjectProtocol?, word: (text: String, until: Double, hint: Bool)?, escape: Any?
   private(set) var pulled = false
   /// For the report: what the last few presses were, and what they moved.
   private(set) var story: [String] = []
@@ -55,7 +55,9 @@ final class Driver: NSObject, Ground {
   var going: Bool { stick.cruise != nil }
 
   /// A few words beside the knob, for a moment.
-  func tell(_ s: String, _ ms: Double = 1500) { word = (s, Self.now + ms); run() }
+  func tell(_ s: String, _ ms: Double = 1500) { word = (s, Self.now + ms, false); run() }
+  /// What a button does, for as long as the pen stays on it.
+  func hint(_ s: String?) { if let s { guard hold == nil, !going else { return }; word = (s, Self.now + 4000, true); run() } else if word?.hint == true { word = nil } }
 
   // MARK: every frame of the screen
 
@@ -68,7 +70,7 @@ final class Driver: NSObject, Ground {
     tick(l)
   }
   private func finish() {
-    link?.invalidate(); link = nil; rings.hide(); knob.hide(false); knob.spin(0); watchEscape(false)
+    link?.invalidate(); link = nil; Spot.settle(); rings.hide(); knob.hide(false); knob.spin(0); watchEscape(false)
     if let a = activity { ProcessInfo.processInfo.endActivity(a); activity = nil }
   }
   @objc private func tick(_ l: CADisplayLink) {
@@ -91,10 +93,11 @@ final class Driver: NSObject, Ground {
       if (stick.pen - stick.centre).length > Pace.dead * 0.75 { pulled = true }
     } else if let c = stick.cruise {
       knob.spin(1.2 + 2.2 * log10(max(c.length, 4) / 4))
+      rings.apart = knob.radius + 20
       let said = "Going on: " + Self.words(c.length, view.y, turns)
       rings.show(stick, rings: false, say: (said, "touch to stop", Pace.ring(c.length / Prefs.shared.boost)), screen: e)
     } else if let w = word {
-      if Self.now > w.until { word = nil; rings.hide() } else { stick.rest(at: Spot.fromTop(knob.middle)); rings.show(stick, rings: false, say: (w.text, "", -1), screen: screenOf(Spot.fromTop(knob.middle))) }
+      if Self.now > w.until { word = nil; rings.hide() } else { stick.rest(at: knob.centre); rings.apart = knob.radius + 20; rings.show(stick, rings: false, say: (w.text, "", -1), screen: screenOf(knob.centre)) }
     } else { rings.hide() }
   }
   private func screenOf(_ v: Vec) -> Edge {
