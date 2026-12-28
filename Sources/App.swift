@@ -101,9 +101,13 @@ final class App: NSObject, NSApplicationDelegate, KnobOwner {
       n += 1; if n % 4 == 0, n < 1500 { Self.askAfresh() }
     }
   }
+  private var opened = false
   private func openSetting() {
-    Post.ask(); if let u = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") { NSWorkspace.shared.open(u) }
-    driver.tell("Turn on Joystick in that list", 60_000)
+    // From macOS 26 on an app is in the list as soon as it is opened, and macOS's own question would only lie over the list. The second time it is asked all the same, in case.
+    if opened || ProcessInfo.processInfo.operatingSystemVersion.majorVersion < 26 { Post.ask() }
+    opened = true
+    if let u = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") { NSWorkspace.shared.open(u) }
+    driver.tell("Turn on Joystick in the list", 8000)
   }
   /// macOS can go on giving an app that is running the answer it had at first. If a fresh copy is told that the switch is on, start again.
   private static func askAfresh() {

@@ -11,9 +11,10 @@ DB="/Library/Application Support/com.apple.TCC/TCC.db"; row() { sudo sqlite3 "$D
 rm -rf $APP; cp -R build/Joystick.app /Applications/; open $APP --args --log /tmp/joy.log; hears /tmp/joy.log " ready " 20 && ok "it opens" || no "it opens"; sleep 2; cat /tmp/joy.log; shot welcome
 W=($(build/hand windows | grep '^0 ')); echo "welcome window: ${W[*]}"; X=${W[1]:-0} Y=${W[2]:-0} R=$((${W[1]:-0} + ${W[3]:-0})) B=$((${W[2]:-0} + ${W[4]:-0}))
 [ ${#W[@]} = 5 ] && ok "the welcome window shows" || no "the welcome window shows"
+echo "before anything is pressed macOS keeps: $(row 'auth_value, auth_reason, length(csreq)')"
 build/hand "move $((X + 90)) $((B - 40)); wait 200; down; wait 60; up"; for i in 1 2 3; do sleep 2.5; shot asked$i; done
 echo "macOS keeps: $(row 'auth_value, auth_reason, length(csreq)')"; row 'hex(csreq)' | xxd -r -p > /tmp/kept.bin; KEPT=$(csreq -r /tmp/kept.bin -t 2>&1); echo "it will know the app by: $KEPT"
-[ "$KEPT" = 'identifier "com.kalyan.joystick"' ] && ok "the button puts it in the list, known by its identifier alone" || no "the button puts it in the list, known by its identifier alone"
+[ "$KEPT" = 'identifier "com.kalyan.joystick"' ] && ok "it is in the list, known by its identifier alone" || no "it is in the list, known by its identifier alone"
 if [ -n "$(row client)" ]; then sudo sqlite3 "$DB" "UPDATE access SET auth_value=2, auth_reason=4 WHERE service='kTCCServiceAccessibility' AND client='com.kalyan.joystick'"
 else csreq -r='identifier "com.kalyan.joystick"' -b /tmp/req.bin; sudo sqlite3 "$DB" "INSERT INTO access VALUES('kTCCServiceAccessibility','com.kalyan.joystick',0,2,4,1,X'$(xxd -p /tmp/req.bin | tr -d '\n')',NULL,0,'UNUSED',NULL,0,1700000000,NULL,NULL,'UNUSED',1700000000);"; fi
 hears /tmp/joy.log " allowed$\| allowed true" 30 && ok "it notices the switch by itself" || no "it notices the switch by itself"
