@@ -45,7 +45,7 @@ final class Driver: NSObject, Ground {
     let kind = stick.lift(Self.now), what = String(describing: kind)
     if kind == .pull { Prefs.shared.kept = stick.kept }
     knob.hide(false)
-    story.append("\(was.rawValue) \(what) \(Int(Self.now - begun)) ms on \(target.win?.app ?? "nothing")"); story = story.suffix(6)
+    story.append("\(was.rawValue) \(what) \(Int(Self.now - begun)) ms on \(target.win?.app ?? "nothing")"); story = Array(story.suffix(6))
     Log.say("lift \(what) kept \(stick.kept.x),\(stick.kept.y)")
     if kind == .twice { watchEscape(true) }
     run()
