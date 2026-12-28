@@ -137,7 +137,7 @@ export class Typing {
     if (!p || e.isDestroyed) return
     e.state.doc.descendants((n, pos) => {
       if (n.type.name !== 'webCard' || n.attrs.url !== url || n.attrs.title) return true
-      e.view.dispatch(e.state.tr.setNodeMarkup(pos, undefined, { ...n.attrs, title: p.title ?? '', site: p.site ?? '', about: p.about ?? '', src })); return false
+      e.view.dispatch(e.state.tr.setNodeMarkup(pos, undefined, { ...n.attrs, title: p.title ?? '', site: p.site ?? '', about: p.about ?? '', src }).setMeta('addToHistory', false)); return false
     })
   }
   private async askCard() { const url = await askLink(undefined); if (url) await this.putCard(url) }

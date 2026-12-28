@@ -17,7 +17,7 @@ import { wordsKey, type Meta } from '../platform/library'
 import { draw } from './diagram'
 import { ACROSS, addCard, amend, amendLink, APART, around, arrange, boxOf, branch, CARD, cardOf, clearOf, copyIn, copyOut, EDGE, EMPTY, folded, freshSize, hang, HUES, makeWay, MARKS, meets, newId, nodesOf, opened, pinsOf, placeFor, placeOn, redone, remove, roomFor, settled, sheetFor, shift, shrunk, sizeIn, SLIDE, stretch, TEXT, tie, treeOf, untie, wideOf, type Board, type Box, type Card, type Link, type Look, type MarkKind, type More, type Size, type Spot, type Way } from './graph'
 import { carried, crowded, lyingOn, patches, taken, uncrowded, type Patch } from './carry'
-import { Flow, freshLine, pasteInto } from './flow'
+import { cursorAt, Flow, freshLine, pasteInto } from './flow'
 import { blank, titleOf, wordsOf } from './keep'
 import { boxed, dropOf, PAD, roomAt, seat, settingOf, shows, startAt, TYPE, within, type Setting } from './onpage'
 import { read, sectionCount, sections, type Section } from './paste'
@@ -103,7 +103,7 @@ export class Desk implements Hand {
       // The tray's inks and the text tool's own panel are about what is being typed.
       const helps = !!this.editing?.tool && e.composedPath().some(n => n instanceof Element && n.matches('.pop, .ink, [data-tool=text]'))
       // An empty place beside the text being written belongs to that text.
-      const beside = this.editing?.id === TEXT && !!t.closest?.('.noted') && this.slideAt(t)?.key === this.editing.key && !t.closest('.card, [data-line]')
+      const beside = this.editing?.id === TEXT && !!t.closest?.('.noted') && this.slideAt(t)?.key === this.editing.key && !t.closest('.card, .flow, [data-line]')
       if (this.editing && !helps && !beside && !this.view(this.editing)?.el.contains(t) && !t.closest?.(away)) this.done()
       else if (!this.editing && (this.sel.size || this.line || this.caret) && !t.closest?.('.noted') && !t.closest?.(away)) this.pick(null)
     }, true)
@@ -387,8 +387,8 @@ export class Desk implements Hand {
           if ((x.metaKey || x.ctrlKey) && !x.altKey && x.key.toLowerCase() === 'z') { x.preventDefault(); x.stopPropagation(); this.flow.undo(x.shiftKey); return true }
           return false
         },
-        // From the Edit menu.
-        handleDOMEvents: { beforeinput: (_v: unknown, x: InputEvent) => { if (!/^history/.test(x.inputType)) return false; x.preventDefault(); this.flow.undo(x.inputType === 'historyRedo'); return true } },
+        // A letter that is typed is in the page before the editor hears of it, so this is the last moment to see where everything was. The rest is undo, from the Edit menu.
+        handleDOMEvents: { beforeinput: (_v: unknown, x: InputEvent) => { this.flow.grip(key); if (!/^history/.test(x.inputType)) return false; x.preventDefault(); this.flow.undo(x.inputType === 'historyRedo'); return true } },
         handleClickOn: (_v: unknown, _p: number, _n: unknown, _np: number, x: MouseEvent) => followLink(this.flow.editorOf(key), x),
       },
       onFocus: () => this.enter(key),
@@ -412,7 +412,7 @@ export class Desk implements Hand {
     if (!e) return
     if (this.r.w.mode === 'draw') this.r.w.setMode('browse')
     this.enter(key); Object.assign(this.editing!, { pen, tool: o.tool })
-    e.commands.focus((typeof where === 'object' ? e.view.posAtCoords({ left: where.clientX, top: where.clientY })?.pos : undefined) ?? 'end', { scrollIntoView: false }); e.view.focus(); e.commands.scrollIntoView()
+    cursorAt(e, typeof where === 'object' ? e.view.posAtCoords({ left: where.clientX, top: where.clientY })?.pos : undefined)
   }
   /** On a page, the line being written keeps clear of the bars at the top of the window and the tray of pens at the bottom. */
   private readonly clear = ((d: Desk) => {
@@ -437,10 +437,8 @@ export class Desk implements Hand {
     this.editing = { key, id, before, was: v.editor.getJSON(), fresh: !!o.fresh, pen, tool: o.tool }
     v.el.classList.add('editing'); v.editor.setEditable(true, false); this.typing.e = v.editor
     const spot = where && typeof where === 'object' ? v.editor.view.posAtCoords({ left: where.clientX, top: where.clientY })?.pos : undefined
-    if (where === 'all') v.editor.chain().focus(undefined, { scrollIntoView: false }).selectAll().run()
-    else v.editor.commands.focus(spot ?? 'end', { scrollIntoView: false })
-    // Left to itself it takes the keyboard a moment later, and the first letter typed would be taken for a command.
-    v.editor.view.focus()
+    // It takes the keyboard at once, or the first letter typed would be taken for a command.
+    if (where === 'all') { v.editor.commands.selectAll(); v.editor.view.focus() } else cursorAt(v.editor, spot, false)
     this.typing.bar(); this.reveal(key, id); this.onlook()
   }
   /** Keep what has been typed so far, now and then, in case something goes wrong. */
@@ -826,7 +824,7 @@ export class Desk implements Hand {
   joining: string | null = null
 
   press = (s: NoteSlide, e: PointerEvent) => {
-    const t = e.target as HTMLElement, el = t.closest<HTMLElement>('.card'), id = el?.dataset.card, line = t.closest<HTMLElement>('[data-line]')?.dataset.line
+    const t = e.target as HTMLElement, el = t.closest<HTMLElement>('.card, .flow'), id = el?.dataset.card, line = t.closest<HTMLElement>('[data-line]')?.dataset.line
     if (e.button === 1) { e.preventDefault(); return this.pan(s, e) }
     if (e.button !== 0) return
     if (this.editing?.key === s.key && this.editing.id === id && !t.closest('.port, .edge')) return
@@ -1023,7 +1021,7 @@ export class Desk implements Hand {
     // Words that were made from handwriting are typed over where they stand.
     if (!t.closest('.card, .menu, dialog') && this.r.w.amend(e.clientX, e.clientY)) return
     if (!s) return
-    const id = t.closest<HTMLElement>('.card')?.dataset.card, line = t.closest<HTMLElement>('[data-line]')?.dataset.line
+    const id = t.closest<HTMLElement>('.card, .flow')?.dataset.card, line = t.closest<HTMLElement>('[data-line]')?.dataset.line
     if (id === TEXT) return
     if (id && t.closest('.edge')) { const c = cardOf(this.boardOf(s.key), id); if (c && s.on) this.set({ w: roomAt(s.on, c.x), fit: true }, s.key, [id]); else if (c?.doc) void widthFor(c.doc, this.picture).then(w => this.set({ w: w === c.w ? CARD : w }, s.key, [id])); return }
     if (id) { if (!t.closest('.fold, .port, input') && !(this.editing?.id === id)) this.edit(s.key, id, e); return }

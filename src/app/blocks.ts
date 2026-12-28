@@ -12,6 +12,7 @@ import { Color, FontFamily, FontSize, TextStyle } from '@tiptap/extension-text-s
 import { UniqueID } from '@tiptap/extension-unique-id'
 import { Placeholder } from '@tiptap/extensions'
 import { Markdown } from '@tiptap/markdown'
+import { closeHistory } from '@tiptap/pm/history'
 import { Plugin, PluginKey, TextSelection } from '@tiptap/pm/state'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
 import { StarterKit } from '@tiptap/starter-kit'
@@ -90,19 +91,21 @@ export const coverAll = (e: Editor) => e.view.dispatch(e.state.tr.setMeta(shownK
 
 /* ---------- blocks ---------- */
 
-/** A handle on an edge of a block. Reports the distance dragged, then once more when let go. */
+/** A handle on an edge of a block. Reports the distance dragged, then once more when let go. On a slide that is drawn smaller or larger, that is as far as it is there. */
 function grip(cls: string, label: string, move: (dx: number, dy: number, done: boolean) => void) {
   const g = h('div', { class: `grip ${cls}`, 'aria-label': label, role: 'separator' })
   g.addEventListener('pointerdown', e => {
     e.preventDefault(); e.stopPropagation(); g.setPointerCapture(e.pointerId)
     const x = e.clientX, y = e.clientY
-    const go = (m: PointerEvent) => move(m.clientX - x, m.clientY - y, false)
+    const on = g.parentElement!, k = on.getBoundingClientRect().width / on.offsetWidth || 1, go = (m: PointerEvent) => move((m.clientX - x) / k, (m.clientY - y) / k, false)
     g.addEventListener('pointermove', go)
-    g.addEventListener('pointerup', u => { g.removeEventListener('pointermove', go); move(u.clientX - x, u.clientY - y, true) }, { once: true })
+    g.addEventListener('pointerup', u => { g.removeEventListener('pointermove', go); move((u.clientX - x) / k, (u.clientY - y) / k, true) }, { once: true })
   })
   return g
 }
 
+/** Pictures that were brought here from elsewhere, by where that was. */
+const brought = new Map<string, Promise<string | null>>()
 const Picture = (host: Host) => Node.create({
   name: 'picture', group: 'block', atom: true, draggable: true,
   addAttributes: () => ({ src: { default: null }, w: { default: null }, caption: { default: '' }, align: { default: 'center' } }),
@@ -114,9 +117,9 @@ const Picture = (host: Host) => Node.create({
     return ({ node, editor, getPos, HTMLAttributes }) => {
       let now = node
       const img = h('img', { alt: '', draggable: 'false' }), cap = h('input', { class: 'caption', placeholder: 'Add a caption', 'aria-label': 'Caption', value: node.attrs.caption })
-      const set = (a: Record<string, unknown>) => { const p = getPos(); if (p !== undefined) editor.view.dispatch(editor.state.tr.setNodeMarkup(p, undefined, { ...now.attrs, ...a })) }
+      const set = (a: Record<string, unknown>, own = true) => { const p = getPos(); if (p !== undefined) editor.view.dispatch(editor.state.tr.setNodeMarkup(p, undefined, { ...now.attrs, ...a }).setMeta('addToHistory', own)) }
       const box = h('div', { class: 'frame' }, img, grip('right', 'Resize picture', (dx, _dy, done) => {
-        const start = +(box.dataset.from ??= String(box.getBoundingClientRect().width)), most = dom.parentElement!.getBoundingClientRect().width
+        const start = +(box.dataset.from ??= String(box.offsetWidth)), most = dom.clientWidth
         const w = Math.max(80, Math.min(most, start + dx * 2))
         box.style.width = `${w}px`
         if (done) { delete box.dataset.from; set({ w: Math.round(w) }) }
@@ -126,10 +129,12 @@ const Picture = (host: Host) => Node.create({
       cap.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); cap.blur(); const p = getPos(); if (p !== undefined) editor.chain().focus(p + now.nodeSize).run() } })
       const size = () => { box.style.width = now.attrs.w ? `${now.attrs.w}px` : ''; dom.classList.toggle('titled', !!now.attrs.caption) }
       const lost = () => dom.classList.add('lost')
-      // Pasted pictures are elsewhere at first. Once here, the note points to its own copy.
+      // Pasted pictures are elsewhere at first. Once here, the note points to its own copy. That is nothing to undo, and undone with the rest and done again, it is that same copy.
       if (/^(https?|data):/.test(node.attrs.src) && host.adopt) {
-        if (/^https?:/.test(node.attrs.src)) dom.classList.add('coming')
-        void host.adopt(node.attrs.src).then(src => { dom.classList.remove('coming'); if (src) set({ src }); else lost() })
+        const { src } = node.attrs as { src: string }, got = brought.get(src) ?? host.adopt(src)
+        if (/^https?:/.test(src)) dom.classList.add('coming')
+        brought.set(src, got)
+        void got.catch(() => null).then(own => { dom.classList.remove('coming'); if (own) set({ src: own }, false); else { brought.delete(src); lost() } })
       } else void host.picture(node.attrs.src).then(u => { if (u) img.src = u; else lost() })
       size()
       return {
@@ -276,6 +281,23 @@ const DocLink = (host: Host) => Node.create({
 })
 
 /** Enter on an empty heading or quote returns to plain text, and ⌘↵ always starts a fresh line below. */
+/**
+ * What one undo takes back. Typing goes a stretch at a time. Whatever was
+ * pasted, put in or taken out in one go is a stretch of its own, so undoing it
+ * doesn't also take back what was typed a moment before.
+ */
+const Strides = Extension.create({
+  name: 'strides',
+  addStorage: () => ({ large: false }),
+  dispatchTransaction({ transaction: t, next }) {
+    if (!t.docChanged || t.getMeta('addToHistory') === false || t.getMeta('history$')) return next(t)
+    let n = 0
+    for (const m of t.mapping.maps) m.forEach((a, b, c, d) => { n += Math.max(b - a, d - c) })
+    const large = n > 24 || !!t.getMeta('paste')
+    next(large || this.storage.large ? closeHistory(t) : t)
+    this.storage.large = large
+  },
+})
 const Habits = Extension.create({
   name: 'habits',
   addKeyboardShortcuts() {
@@ -326,6 +348,6 @@ export function blocks(host: Host, place: (node: { type: { name: string }; attrs
     Details.configure({ persist: true }), DetailsSummary, DetailsContent, Mathematics.configure({ inlineOptions: math(false), blockOptions: math(true), katexOptions: { throwOnError: false } }),
     Placeholder.configure({ placeholder: ({ node }) => place(node), includeChildren: true, showOnlyCurrent: true }),
     UniqueID.configure({ attributeName: 'id', types: ['paragraph', 'heading', 'codeBlock', 'picture', 'hand', 'border', 'blockMath', 'details', 'table', 'diagram', 'webCard'], generateID: freshId }),
-    Markdown, Hide, Picture(host), Hand(host), Divider(host), DocLink(host), Diagram(host), WebCard(host), Habits,
+    Markdown, Hide, Picture(host), Hand(host), Divider(host), DocLink(host), Diagram(host), WebCard(host), Strides, Habits,
   ]
 }

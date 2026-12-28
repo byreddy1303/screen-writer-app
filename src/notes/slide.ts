@@ -36,7 +36,7 @@ export interface Hand {
   /** A press that turned out to be more than a click. */
   press(slide: NoteSlide, e: PointerEvent): void
 }
-export interface CardView { el: HTMLElement; text: HTMLElement; short: HTMLElement; editor: Editor | null; /** The writing it shows now. */ doc: JSONContent | null; card: Card }
+export interface CardView { el: HTMLElement; text: HTMLElement; short: HTMLElement; editor: Editor | null; /** The writing it shows now. */ doc: JSONContent | null; card: Card; /** When it was put here. */ born: number }
 
 const svg = (tag: string, a: Record<string, string>) => { const e = document.createElementNS('http://www.w3.org/2000/svg', tag); for (const [k, v] of Object.entries(a)) e.setAttribute(k, v); return e }
 /** Text on a coloured card has to stay readable, so a branch's colour is only ever a tint behind it. */
@@ -69,7 +69,7 @@ export class NoteSlide {
     this.draw()
   }
   destroy() {
-    cancelAnimationFrame(this.queued); this.ro.disconnect(); this.el.removeEventListener('pointerdown', this.down)
+    cancelAnimationFrame(this.queued); clearTimeout(this.later); this.ro.disconnect(); this.el.removeEventListener('pointerdown', this.down)
     for (const v of this.cards.values()) v.editor?.destroy()
     this.cards.clear(); this.origin.remove(); this.hint.remove()
   }
@@ -152,13 +152,13 @@ export class NoteSlide {
 
   private make(c: Card): CardView {
     const text = h('div', { class: 'text' }), short = h('p', { class: 'short' })
-    if (c.id === TEXT) { const el = h('article', { class: 'card flow', 'data-card': TEXT, 'aria-label': 'Text of this slide' }, text); this.lines.before(el); this.ro.observe(el); return { el, text, short, editor: null, doc: null, card: c } }
+    if (c.id === TEXT) { const el = h('article', { class: 'flow', 'data-card': TEXT, 'aria-label': 'Text of this slide' }, text); this.lines.before(el); this.ro.observe(el); return { el, text, short, editor: null, doc: null, card: c, born: performance.now() } }
     const el = h('article', { class: 'card', 'data-card': c.id },
       h('span', { class: 'mark', hidden: true }), h('span', { class: 'pin', hidden: true }), short, text,
       ...(['l', 'r', 't', 'b'] as const).map(s => h('i', { class: 'port', 'data-side': s, title: 'Drag to join this to something' })), h('i', { class: 'edge', title: 'Drag to change the width. Double-click for the usual width' }),
       h('button', { type: 'button', class: 'fold', hidden: true }))
     this.board.append(el); this.ro.observe(el)
-    return { el, text, short, editor: null, doc: null, card: c }
+    return { el, text, short, editor: null, doc: null, card: c, born: performance.now() }
   }
   /** Put a card's writing in it, unless it is there already. */
   private fill(v: CardView) {
@@ -203,6 +203,9 @@ export class NoteSlide {
 
   /* ---------- settling ---------- */
 
+  private later = 0
+  /** Whether some of what a card says isn't there yet. */
+  private awaits(v: CardView) { return (performance.now() - v.born < 2500 && !v.el.classList.contains('editing')) || document.fonts.status === 'loading' || !!v.el.querySelector('.coming') || [...v.el.querySelectorAll('img')].some(i => !i.complete) }
   private settleSoon() { if (!this.queued) this.queued = requestAnimationFrame(() => { this.queued = 0; this.settle() }) }
   /** Note how tall each card has turned out, and move whatever a taller one now covers. */
   settle() {
@@ -212,6 +215,8 @@ export class NoteSlide {
     for (const [id, v] of this.cards) {
       const c = cardOf(b, id), now = v.el.hidden ? 0 : v.el.offsetHeight, was = c?.h ?? 0, wide = c?.fit ? v.el.offsetWidth : undefined
       if (!c || !now || (Math.abs(now - was) < 1 && (wide === undefined || Math.abs(wide - (c.wide ?? 0)) < 1))) continue
+      // Pictures, drawings and typefaces come in a moment later. Taken to be shorter until then, it would seem that what lies on its lower part lies under it.
+      if (now < was && !this.hand.still && this.awaits(v)) { clearTimeout(this.later); this.later = window.setTimeout(() => this.settleSoon(), 700); continue }
       tall.set(id, { h: now, ...(wide !== undefined && { wide }) }); if (now > was || (wide ?? 0) > (c.wide ?? 0)) grew.push(id)
     }
     if (!tall.size) return

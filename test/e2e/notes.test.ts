@@ -124,7 +124,9 @@ test('a branch folds away, one note shrinks to its title, and so does the whole 
 test('an answer from ChatGPT keeps its table, formula and diagram, and splits into joined notes', async () => {
   await f.evaluate(() => (window as any).goto('2')); await pause(500)
   const html = '<h2>Ring counter</h2><p>A single 1 goes round.</p><h3>States</h3><table><thead><tr><th>Clock</th><th>Q</th></tr></thead><tbody><tr><td>0</td><td>1000</td></tr><tr><td>1</td><td>0100</td></tr></tbody></table><h3>Count</h3><p>With n flip-flops: <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>n</mi></mrow><annotation encoding="application/x-tex">n</annotation></semantics></math></span><span class="katex-html" aria-hidden="true">n</span></span> states.</p><h3>Picture</h3><pre><code class="language-mermaid">graph LR\nA[1000] --> B[0100]\nB --> C[0010]\nC --> D[0001]\nD --> A</code></pre>'
-  await copy(html, 'Ring counter'); await p.mouse.move(400, 400); await p.keyboard.press(`${mac}+v`); await pause(3500)
+  await copy(html, 'Ring counter')
+  // On its own it would go on the page, as in any note. Asked for, it is a node.
+  await f.locator('#beside .sheet').first().click({ button: 'right', position: { x: 200, y: 120 } }); await f.getByRole('menuitem', { name: /Paste as a new note/ }).click(); await pause(3500)
   const one = await by('Ring counter'), c = el(one); assert.equal(await c.locator('td').count(), 4); assert.equal(await c.locator('.katex').count(), 1); assert.equal(await c.locator('.diagram svg').count(), 1)
   await f.getByRole('button', { name: /Split it into 4 notes/ }).click(); await pause(2500)
   const b = await board(), root = await by('Ring counter'), kids = b.links.filter(l => l.a === root.id).length; assert.equal(b.cards.length, 4); assert.equal(kids, 3)

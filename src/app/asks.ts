@@ -48,7 +48,7 @@ export function followLink(e: Editor | null, x: MouseEvent): boolean {
  * false when it is best left to the editor, such as words from another note.
  */
 export function putIn(e: Editor, data: DataTransfer, o: { link(url: string): void; pictures(files: File[]): void }): boolean {
-  if (e.isActive('codeBlock')) { const t = data.getData('text/plain'); if (t) e.view.dispatch(e.state.tr.insertText(t.replace(/\r\n?/g, '\n')).scrollIntoView()); return !!t }
+  if (e.isActive('codeBlock')) { const t = data.getData('text/plain'); if (t) e.view.dispatch(e.state.tr.insertText(t.replace(/\r\n?/g, '\n')).setMeta('paste', true).scrollIntoView()); return !!t }
   const html = data.getData('text/html'), text = data.getData('text/plain'), pics = [...data.files].filter(f => f.type.startsWith('image/'))
   // A copied picture often brings a scrap of HTML pointing at where it came from. The picture itself is better.
   if (pics.length && !text.trim()) { o.pictures(pics); return true }
@@ -57,6 +57,6 @@ export function putIn(e: Editor, data: DataTransfer, o: { link(url: string): voi
   if (r.kind !== 'rich') return false
   // A single line goes into the sentence rather than starting a paragraph of its own.
   const one = r.html.match(/^\s*<p>((?:(?!<\/?p\b)[\s\S])*)<\/p>\s*$/)?.[1]
-  e.chain().focus().insertContent(one ?? r.html, { parseOptions: { preserveWhitespace: false } }).scrollIntoView().run()
+  e.chain().focus().setMeta('paste', true).insertContent(one ?? r.html, { parseOptions: { preserveWhitespace: false } }).scrollIntoView().run()
   return true
 }

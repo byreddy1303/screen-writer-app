@@ -160,7 +160,9 @@ export class DeskBar {
     card.style.left = `${Math.max(8, Math.min(innerWidth - b.width - 8, Math.max(pane.left + 8, Math.min(pane.right - b.width - 8, r.left + r.width / 2 - b.width / 2))))}px`
     // Over it, or under it, or, when it fills the window, over the top of it where it can be seen.
     const under = r.bottom + 12, tray = this.w.bar.place, foot = innerHeight - b.height - 8 - (tray?.edge === 'bottom' ? tray.deep : 0), bar = this.el.getBoundingClientRect(), top = !this.el.hidden && bar.bottom > pane.top && bar.left < pane.right ? bar.bottom : pane.top
-    card.style.top = `${above > top + 4 ? above : under <= foot ? under : top + 8}px`
+    // Of the two, where it hides less of what else is written here.
+    const x0 = parseFloat(card.style.left), picked = new Set(d.chosen.map(c => c.id)), hides = (y: number) => [...s.cards].reduce((t, [id, v]) => { if (picked.has(id) || v.el.hidden) return t; const o = v.el.getBoundingClientRect(), w = Math.min(o.right, x0 + b.width) - Math.max(o.left, x0), h2 = Math.min(o.bottom, y + b.height) - Math.max(o.top, y); return w > 0 && h2 > 0 ? t + w * h2 : t }, 0)
+    card.style.top = `${above > top + 4 && !(under <= foot && hides(above) > hides(under)) ? above : under <= foot ? under : above > top + 4 ? above : top + 8}px`
   }
 
   /* ---------- menus ---------- */

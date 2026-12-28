@@ -1,7 +1,7 @@
 import type { Editor, JSONContent } from '@tiptap/core'
 import { closeHistory, undoDepth } from '@tiptap/pm/history'
 import type { Node as Doc } from '@tiptap/pm/model'
-import { TextSelection, type Transaction } from '@tiptap/pm/state'
+import { Selection, TextSelection, type Transaction } from '@tiptap/pm/state'
 import { blocksOf, lettersOf } from '../app/letters'
 import type { Also } from '../core/doc'
 import type { Item } from '../core/types'
@@ -40,11 +40,18 @@ function become(e: Editor, doc: Doc, [a, h]: [number, number]) {
   e.view.dispatch(tr.setSelection(TextSelection.between(at(a), at(h))).setMeta('addToHistory', false).scrollIntoView())
 }
 
+/** Put the cursor somewhere, or at the end, and the keyboard with it. The editor's own way does the second part a moment later, by which time somebody may have gone on to something else. */
+export function cursorAt(e: Editor, pos?: number, show = true) {
+  const { doc, tr } = e.state, at = pos === undefined ? Selection.atEnd(doc) : TextSelection.near(doc.resolve(Math.max(0, Math.min(doc.content.size, pos))))
+  if (!e.state.selection.eq(at)) e.view.dispatch(tr.setSelection(at))
+  e.view.focus()
+  if (show) e.commands.scrollIntoView()
+}
 /** Go to the end of a text, on a line of its own. Says whether there had to be a new one. */
 export function freshLine(e: Editor): boolean {
   const last = e.state.doc.lastChild, new_ = !(last?.type.name === 'paragraph' && !last.content.size)
   if (new_) e.commands.insertContentAt(e.state.doc.content.size, { type: 'paragraph' })
-  e.commands.focus('end', { scrollIntoView: false }); e.view.focus()
+  cursorAt(e, undefined, false)
   return new_
 }
 /** As if it had been pasted by the keys. Says whether there was anything to paste. */
@@ -281,7 +288,7 @@ export class Flow {
       // They lie on that space now, so nothing has to make way for it.
       this.keep(key); d.put(key, amend(d.boardOf(key), TEXT, { h: d.view({ key, id: TEXT })!.el.offsetHeight })); this.held.delete(key)
     }
-    e.commands.focus('end', { scrollIntoView: false }); e.view.focus(); e.commands.scrollIntoView()
+    cursorAt(e)
     return e
   }
   /** Put what was copied elsewhere into the text of a slide, just as it would go into a note. The cursor wasn't in it, so it begins a line of its own. */
@@ -329,7 +336,7 @@ export class Flow {
     const last = e.state.doc.lastChild, size = e.state.doc.content.size, at = last?.type.name === 'paragraph' && !last.content.size ? size - last.nodeSize : size, docs = list.map(c => e.schema.nodeFromJSON(c.doc))
     d.change(key, remove(d.boardOf(key), list.map(c => c.id)))
     d.enter(key); this.joined = true
-    try { e.chain().insertContentAt({ from: at, to: size }, list.flatMap(c => c.doc!.content ?? [])).focus('end').run() } finally { this.joined = false }
+    try { e.chain().insertContentAt({ from: at, to: size }, list.flatMap(c => c.doc!.content ?? [])).run(); cursorAt(e) } finally { this.joined = false }
     this.keep(key)
     let first = at
     docs.forEach((c, i) => { const by = first; this.bring(key, marks[i], e, p => by + p); first += c.content.size })
