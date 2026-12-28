@@ -20,7 +20,9 @@ age3 = Now | 1988 to today | Three thousand looms beside the waves
 ![hands]
 *Jamdani* comes from Bengal. The muslin weavers of Dhaka wove flowers into cloth so thin that court poets called it *evening dew* and *running water*. The word is Persian. It is usually translated as *flower vase*. [1]
 
-Some time in the eighteenth century weavers on the coast near Pithapuram were doing it too. [1] Did somebody walk here from Bengal? Did a merchant bring a piece, and somebody sat over it until he understood? ~unsure Nobody wrote it down. The accounts that you find today contradict each other, some by a hundred years and more. [1][2][3]
+Some time in the eighteenth century weavers on the coast near Pithapuram were doing it too. [1] Did somebody walk here from Bengal? Did a merchant bring a piece, and somebody sat over it until he understood?
+
+~unsure Nobody wrote it down. The accounts that you find today contradict each other, some by a hundred years and more. [1][2][3]
 
 @1 1800 | Not for sale
 What they wove in fine cotton with gold and silver was for the ruling houses of Pithapuram, Bobbili and Venkatagiri. The rajas are said to have forbidden them to sell such pieces to common people. [3] It was meant as an honour. It also meant that there were only three customers.
@@ -76,7 +78,11 @@ Feel the back with your fingertips. In jamdani it is smooth. If there are short 
 Dry thread snaps. In Dhaka the finest muslin was spun early in the morning beside the river, while the air was still wet. Uppada has the sea for that. Weavers have lived here for as long as anyone can tell, many of them Devangas, next door to people who catch prawns. [9]
 
 @2 1990 | The sea is coming closer
-The shore at Uppada moves inland. ~told Old people say that five or six villages which once belonged to it now lie under water. The temple of Shiva by the beach stood in the waves for years, a ruin. Its stone is now worshipped in a new temple further back. [9] Cyclones take what the tides leave. Walls of stone and sand have been built against it, and built again.
+The shore at Uppada moves inland.
+
+~told Old people say that five or six villages which once belonged to it now lie under water. The temple of Shiva by the beach stood in the waves for years, a ruin. Its stone is now worshipped in a new temple further back. [9]
+
+Cyclones take what the tides leave. Walls of stone and sand have been built against it, and built again.
 
 @3 2026 | Silk for the salt wind
 ![boats]

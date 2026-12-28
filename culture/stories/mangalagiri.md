@@ -21,7 +21,9 @@ age3 = Now | 1990 to today | Fewer saris, and cloth sold by the metre
 ![hill]
 Mangalagiri means the hill of good fortune. [1] At the foot of its stone steps stands a pillar with Telugu writing on all four sides. It is dated 1520, and speaks of villages that were given away, and of the taking of Kondavidu five years before by Timmarusu, the general of King Krishnadevaraya. [1] The king himself is said to have visited the hill. [1]
 
-Weaving in the town is about four hundred years old, if some of its inscriptions are read rightly. [2] ~told It is said that the first cloth was woven for the god. Later the pilgrims wanted to take some home. [3]
+Weaving in the town is about four hundred years old, if some of its inscriptions are read rightly. [2]
+
+~told It is said that the first cloth was woven for the god. Later the pilgrims wanted to take some home. [3]
 
 @1 1600 | A tax, and how it was taken back
 Muhammad Quli Qutb Shah, who built Hyderabad, put a heavy tax on the cloth of Mangalagiri. It grew dearer, fewer people bought it, and many weavers gave up or moved away. Then he took the tax back. [3] It is one of the oldest lessons there is about taxes. You can only collect them from somebody who is still there.
@@ -160,7 +162,9 @@ In the shop such a sari cost 1,500 to 2,500 rupees, and 800 if you bought many. 
 
 @1 1890 | A god who takes only half
 ![panakala]
-Halfway up the hill is a small temple. You don’t see a figure there, only a wide open mouth. Pilgrims have jaggery water poured into it, *panakam*. ~told It is said that the god drinks exactly half of what you bring, no matter how much it is. You can hear him swallow. The other half comes back, and you drink it yourself. And in spite of all the sugar, they say, there isn’t an ant to be seen. [11] [14]
+Halfway up the hill is a small temple. You don’t see a figure there, only a wide open mouth. Pilgrims have jaggery water poured into it, *panakam*.
+
+~told It is said that the god drinks exactly half of what you bring, no matter how much it is. You can hear him swallow. The other half comes back, and you drink it yourself. And in spite of all the sugar, they say, there isn’t an ant to be seen. [11] [14]
 
 Since 1890 there have been stone steps to it. A man called Channapragada Balaramadasu had them built. [12]
 
@@ -216,7 +220,7 @@ The name has been protected since 2010.
 ## pictures
 tower = Mangalagiri Gali Gopuram.JPG | 4000x6000 | 50 40 | The gateway tower of the Narasimha temple, eleven storeys high.
 hill = MANGALAGIRI HILL, ANDHRA PRADESH ,INDIA.jpg | 2256x1496 | 45 50 | The town and its hill.
-panakala = Mangalagiri panakala swamy temple Guntur.jpg | 960x1280 | 50 45 | At the temple on the hill, where jaggery water is offered.
+panakala = Mangalagiri panakala swamy temple Guntur.jpg | 960x1280 | 50 45 | The top of the temple on the hill, with the town below it.
 weaver = film:1bfhnKjxSm8/2 | 1280x720 | 65 45 | A weaver of Mangalagiri at her loom.
 pride = film:1bfhnKjxSm8/3 | 1280x720 | 65 45 | Another, a moment later.
 pit = film:YwXUZRF7uhc/2 | 1280x720 | 45 55 | The pit loom. The weaver sits at floor level, with the feet below it.
