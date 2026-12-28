@@ -42,6 +42,7 @@ Whoever writes knows that. You go away from something, and when you come back it
 Singa Bhupala, the king, wanted the poem to be dedicated to him. Potana gave it to Rama. [1] [2]
 
 @2 1500 | Holes
+![cover]
 ~argued Later parts of it were lost. The fifth book is by a Gangana, the sixth by a Singana, the eleventh and the twelfth by a Narayana. Together that is a little more than a thousand verses. That is how most people tell it. [2] Whether Potana had never written these books, or whether insects had eaten them, nobody knows for certain.
 
 @2 1848 | Printed
@@ -94,6 +95,7 @@ The country round Bammera lives on small tanks that catch the rain. If it rains,
 In Bammera there is a hero stone, such as villages put up for men who fell in a fight, and there are two footprints in stone. His grave is shown, and the well beside his field. [2] They are old, but they don’t bear his name. Sometimes a place collects round a name whatever else is lying about.
 
 @3 2017 | Fourteen crores
+![hero]
 In 2017 the state of Telangana began to build a memorial there, with a large statue, a museum and a library. Fourteen crore rupees were granted for it. [2] In Warangal there is a digital museum with his palm leaves. [2]
 
 He had wanted nothing from a king. Now he is getting quite a lot from a government. It can’t be helped any more.

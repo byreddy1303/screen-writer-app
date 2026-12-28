@@ -16,7 +16,7 @@
 .carried .head { cursor: grabbing }
 .head .grip { height: 22px; align-self: center; margin: 0 1px 0 2px }
 .head .b { width: 30px; height: 30px; border-radius: 8px }
-.tools .b { width: 29px; height: 31px; border-radius: 8px }
+.tools .b { width: 28px; height: 31px; border-radius: 8px }
 .head .i, .tools .i { width: 19px; height: 19px }
 .gap { flex: 1 1 0; min-width: 0 }
 .name { display: flex; align-items: center; gap: 1px; height: 30px; padding: 0 4px 0 9px; border-radius: 8px; white-space: nowrap; flex: none; max-width: 170px }
@@ -68,9 +68,9 @@
 .mid .acts { position: absolute }
 .mid .acts button { padding: 5px 11px }
 
-.tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 2px 5px; padding: 4px 6px; background: var(--tray); border-radius: 0 0 14px 14px; box-shadow: 0 -1px 0 var(--rule); flex: none; z-index: 1 }
+.tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 2px 3px; padding: 4px 6px; background: var(--tray); border-radius: 0 0 14px 14px; box-shadow: 0 -1px 0 var(--rule); flex: none; z-index: 1 }
 .tools .group { gap: 0 }
-.tools .inks { gap: 6px; padding: 0 1px }
+.tools .inks { gap: 5px; padding: 0 1px }
 .tools .ink { width: 18px; height: 18px }
 .tools .b.on { background: var(--well) }
 .dark .tools .b.on { background: var(--lift) }
@@ -88,7 +88,7 @@
 .pill:hover { background: var(--lift) }
 
 .pop.rough { width: 296px; pointer-events: auto }
-.pop.rough[data-kind=frames] { width: 412px } .pop.rough[data-kind=sheets] { width: 340px }
+.pop.rough[data-kind=color] { width: 348px } .pop.rough[data-kind=frames] { width: 412px } .pop.rough[data-kind=sheets] { width: 340px }
 .slide { height: 22px; position: relative; cursor: pointer; touch-action: none }
 .slide::before { content: ""; position: absolute; left: 0; right: 0; top: 9px; height: 4px; border-radius: 2px; background: linear-gradient(90deg, var(--key) var(--at), var(--rule) var(--at)) }
 .slide i { position: absolute; top: 2px; left: calc((100% - 18px) * var(--n, 0)); width: 18px; height: 18px; border-radius: 50%; background: var(--bead) center / contain no-repeat, #fff }

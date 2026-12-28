@@ -36,6 +36,7 @@ The Nizam’s government wanted to know why there had been a rebellion. It asked
 He told the government that such rebellions were a hopeless fight of the weak against the strong. In 1946 a law for the tribal areas followed. [5] His book *The Raj Gonds of Adilabad* appeared in 1948. [6]
 
 @2 1982 | Marlavai in Delhi
+![farmers]
 Around 1982 a group from the village of Marlavai danced at the Red Fort in Delhi, before Indira Gandhi. At the head was Kanaka Raju. [1] [4] There can’t have been many people in the capital who had seen such a hat before.
 
 @3 2021 | The cook

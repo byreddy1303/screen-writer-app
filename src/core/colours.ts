@@ -4,10 +4,10 @@
  * and so do the bars over typed words.
  */
 import { h } from './dom'
-import { clothFor, FINISHES, finishOf, ownColours } from './finish'
+import { brightFor, clothFor, FINISHES, finishOf, ownColours, standIn } from './finish'
 import { bounds } from './geometry'
-import { atNight, loadFace, luminance, paint } from './paint'
-import type { Item, Rect, Stroke, TextItem } from './types'
+import { atNight, isMarker, loadFace, luminance, paint } from './paint'
+import type { Item, PenKind, Rect, Stroke, TextItem } from './types'
 
 /** Inks that can be read on paper, and white for dark slides. */
 export const SHADES = [
@@ -20,11 +20,11 @@ export const PALE = [['Haldi', '#ffe03d'], ['Leaf', '#8ff07c'], ['Rani', '#ff9cc
 export interface Colours {
   color: string
   finish?: string
-  /** What every finish is shown on, and something that changes when it does. */
-  sample: readonly Item[]; about: string
+  /** What every finish is shown on, and something that changes when it does. `under` are the words that a highlighter lies on. */
+  sample: readonly Item[]; under?: readonly Item[]; about: string
   /** The paper is dark, and whether ink that was meant for white paper turns pale there by itself, as it does in a note at night. */
   dark: boolean; turns?: boolean
-  /** Whether it can be made of something, which highlighter can't. */
+  /** Whether it can be made of something, which a sticky note can't. */
   made: boolean
   /** It is about something selected, and not about what is in hand. */
   picked?: boolean
@@ -38,6 +38,8 @@ export interface Uses {
   make(finish: string | undefined): void
   /** Go on writing in what the selected words have. */
   keep?(): void
+  /** Leaves out the choice of any colour at all, whose window would take the keyboard from the page. */
+  few?: true
 }
 
 /** The size of one sample, and how much of it the words may fill. */
@@ -75,7 +77,7 @@ export class Palette {
     this.now = n
     if (this.shades.dataset.card !== card) {
       this.shades.dataset.card = card
-      this.shades.replaceChildren(...(n.usual ? [h('button', { type: 'button', class: 'shade usual', title: n.usual.name, 'aria-label': n.usual.name, onclick: () => this.uses.ink(null) })] : []), ...list.map(([name, c]) => h('button', { type: 'button', class: 'shade', title: name, 'aria-label': name, 'data-c': c, style: `--c:${c}`, onclick: () => this.uses.ink(c) })), this.anyway)
+      this.shades.replaceChildren(...(n.usual ? [h('button', { type: 'button', class: 'shade usual', title: n.usual.name, 'aria-label': n.usual.name, onclick: () => this.uses.ink(null) })] : []), ...list.map(([name, c]) => h('button', { type: 'button', class: 'shade', title: name, 'aria-label': name, 'data-c': c, style: `--c:${c}`, onclick: () => this.uses.ink(c) })), ...(this.uses.few ? [] : [this.anyway]))
     }
     let found = false
     for (const b of this.shades.querySelectorAll<HTMLElement>('[data-c]')) { const on = bare && b.dataset.c === n.color.toLowerCase(); found ||= on; b.setAttribute('aria-pressed', String(on)) }
@@ -94,21 +96,27 @@ export class Palette {
     const order = [...this.tiles].sort((a, b) => +(b.b.getAttribute('aria-pressed') === 'true') - +(a.b.getAttribute('aria-pressed') === 'true'))
     for (const t of order) {
       if (run !== this.run) return
-      const n = this.now, f = finishOf(t.id), ink = t.takes ? n.color : f!.base, shows = `${ink} ${n.dark} ${n.turns} ${n.about}`
+      const n = this.now, f = finishOf(t.id), ink = t.takes ? n.color : standIn(f!, !!n.under), shows = `${ink} ${n.dark} ${n.turns} ${n.about}`
       if (t.shows === shows) continue
-      show(t.c, n, ink, t.id); t.c.classList.toggle('night', n.dark || luminance(ink) > 0.8); t.shows = shows
+      show(t.c, n, ink, t.id); t.c.classList.toggle('night', !n.under && (n.dark || luminance(ink) > 0.8)); t.shows = shows
       await breath()
     }
   }
 }
 
 /** Draw the sample in the middle of a canvas, as large as it goes. */
-function show(c: HTMLCanvasElement, { sample, dark, turns }: Colours, color: string, finish: string | undefined) {
-  const x = c.getContext('2d')!, k = c.width / W, box = around(sample.map(bounds)), s = Math.min(1.3, ROOM.w / box.w, ROOM.h / box.h)
+function show(c: HTMLCanvasElement, { sample, under = [], dark, turns }: Colours, color: string, finish: string | undefined) {
+  const x = c.getContext('2d')!, k = c.width / W, box = around(sample.map(snug)), s = Math.min(1.3, ROOM.w / box.w, ROOM.h / box.h)
   x.setTransform(1, 0, 0, 1, 0, 0); x.clearRect(0, 0, c.width, c.height)
   x.setTransform(k * s, 0, 0, k * s, k * (W / 2 - s * (box.x + box.w / 2)), k * (H / 2 - s * (box.y + box.h / 2)))
-  for (const i of sample) { const { finish: _, ...rest } = i, it = { ...rest, color, ...(finish && { finish }), ...(dark && !turns && ownColours(finish) && { onDark: true }) } as Item; paint(x, dark && turns ? atNight(it) : it) }
+  for (const i of under) paint(x, i)
+  // Highlighter colours the page it lies on, and the words on it stay as dark as they were.
+  x.globalCompositeOperation = under.length ? 'multiply' : 'source-over'
+  for (const i of sample) { const { finish: _, ...rest } = i, it = { ...rest, color, ...(finish && { finish }), ...(dark && !turns && ownColours(finish) && !isMarker(i) && { onDark: true }) } as Item; paint(x, dark && turns ? atNight(it) : it) }
+  x.globalCompositeOperation = 'source-over'
 }
+/** Room taken up in the picture. A highlighter’s is just what it colours, without what is kept clear round ink elsewhere. */
+const snug = (i: Item): Rect => (isMarker(i) ? { x: i.pts[0], y: i.pts[1] - i.size / 2, w: i.pts[i.pts.length - 3] - i.pts[0], h: i.size } : bounds(i))
 const around = (r: Rect[]): Rect => { const x = Math.min(...r.map(b => b.x)), y = Math.min(...r.map(b => b.y)); return { x, y, w: Math.max(1, Math.max(...r.map(b => b.x + b.w)) - x), h: Math.max(1, Math.max(...r.map(b => b.y + b.h)) - y) } }
 
 /** A few letters to show a finish on: the first word of what is written, or as much of it as can be read when small. */
@@ -128,8 +136,23 @@ export function opening(ink: readonly Stroke[]): Stroke[] {
   return out
 }
 
-/** A round piece of the finish in hand, for a button. */
-export function swatch(c: HTMLCanvasElement, finish: string, ink: string) {
-  const x = c.getContext('2d')!, d = c.width, cloth = clothFor(x, finish, ink, d * 0.62, d * -0.2, d * -0.1)
+/** A few loops in one pen, to show what it would be like in something else. */
+export function loops(pen: PenKind, size: number): Stroke {
+  const pts: number[] = []
+  for (let k = 0; k <= 90; k++) { const t = k / 90, a = t * 17.4 - 1.2; pts.push(t * 92 + Math.sin(a) * 13, -Math.cos(a) * 17 * (1 - t * 0.35), 0.3 + 0.5 * Math.abs(Math.sin(t * 8))) }
+  return { id: '', z: 0, layer: 'page', type: 'stroke', pen, color: '', size: Math.max(5, Math.min(pen === 'nib' ? 12 : 8, size)), alpha: 1, pts, sim: false, smooth: 0.4 }
+}
+/** Highlighter drawn over a word, to show a finish on. */
+export function swipe(size: number, word = 'Kalam'): Pick<Colours, 'sample' | 'under' | 'about'> {
+  const tall = Math.max(22, Math.min(32, size))
+  return {
+    sample: [{ id: '', z: 0, layer: 'page', type: 'stroke', pen: 'marker', color: '', size: tall, alpha: 0.75, pts: [0, 0, 0.5, 84, 0, 0.5], sim: false, smooth: 0 }],
+    under: [{ ...sampleText(word, { font: 'sans' }), size: 20, color: '#17213a', at: { x: 12, y: -14 } }], about: `highlighter ${tall} ${word}`,
+  }
+}
+
+/** A round piece of the finish in hand, for a button. `bright`: as a highlighter has it. */
+export function swatch(c: HTMLCanvasElement, finish: string, ink: string, bright = false) {
+  const x = c.getContext('2d')!, d = c.width, cloth = bright ? brightFor(x, finish, ink, 1, d * 0.62) : clothFor(x, finish, ink, d * 0.62, d * -0.2, d * -0.1)
   x.clearRect(0, 0, d, d); x.beginPath(); x.arc(d / 2, d / 2, d / 2, 0, 7); x.fillStyle = cloth ?? ink; x.fill()
 }

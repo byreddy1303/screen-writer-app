@@ -30,6 +30,7 @@ In 1945 Venkateshwariah came from Vemulawada to Cheriyal, a small town between H
 So the craft which today bears the name of the town hung by a single thread for a time. A woman was holding the other end of it.
 
 @2 1970 | The cinema comes
+![dolls5]
 Fifty years ago many people still lived by scrolls. [1] Then came the cinema, and after it television. Who would sit in front of a cloth all night when there was a film at the corner? The singers got fewer and fewer. And without singers nobody ordered scrolls.
 
 @3 2026 | A picture for the wall

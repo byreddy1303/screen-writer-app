@@ -194,6 +194,7 @@ Nagarathnamma put her savings and her earnings into the shrine. [2] She did it w
 Like Ramadasu before him, he quarrels with Rama. [1] [5] Why don’t you come? Have you got no time? Has Sita forbidden you? Somebody who talks like that isn’t afraid of the other. He misses him.
 
 @3 2026 | In January
+![singers]
 On the fifth day of the waning moon in the month of Pushya, usually in January, they all come to Tiruvaiyaru. Famous and unknown, old people and schoolchildren, they sit on the ground in rows. The instruments begin. Then hundreds of voices start with the same syllable. [1] [4]
 
 Nobody is the star. It is probably the best idea that anybody has ever had for remembering a singer.

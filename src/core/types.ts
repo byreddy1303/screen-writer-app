@@ -51,7 +51,7 @@ export type LayerKey = 'page' | 'screen' | `in:${string}` | `on:${string}`
 
 interface Base {
   id: string; z: number; layer: LayerKey; anchor?: Anchor; color: string
-  /** For pen strokes and typed words: what they are made of, such as gold. See finish.ts. Where that isn't known, `color` stands in for it. */
+  /** For pen strokes, highlighter and typed words: what they are made of, such as gold. See finish.ts. Where that isn't known, `color` stands in for it. */
   finish?: string
   /** It lies on dark paper, so a finish that has colours of its own is made paler. */
   onDark?: boolean
@@ -129,7 +129,7 @@ export interface Prefs {
     bend: number; cols: number; rows: number
   }
   /** The free-form highlighter. */
-  area: { color: string; alpha: number }
+  area: { color: string; alpha: number; finish?: string }
   /** Scribbling over ink and holding still rubs it out. */
   scribble: boolean
   text: { color: string; size: number; font: FontKind; face?: string; bold: boolean; finish?: string }

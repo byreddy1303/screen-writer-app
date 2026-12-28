@@ -119,6 +119,7 @@ In the evening people gather in the temple or in a hall. Somebody opens the new 
 He says what the year will be like. She has already given it out in the morning, with a spoon, and left nothing out.
 
 @2 The twentieth century | Poets on the first day
+![bowl]
 On this day poets are invited too. They recite verses on the spring, on the name of the new year, and on what is going wrong in the country. Old metres are allowed, free verse, and mockery as well. [1] It is a good custom to begin a year by letting somebody say what is wrong.
 
 @3 Today | Children

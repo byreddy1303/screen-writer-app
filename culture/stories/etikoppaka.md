@@ -29,6 +29,7 @@ Around 1900 the landowners of Etikoppaka settled craftsmen from Nakkapalli in th
 Until about 1910 there was only one colour, red, in different shades. It came from a tree called divi-divi. Today it no longer grows here. [3] Then dyes came from the factory. Suddenly there was blue, green, yellow and violet, ready in a bag. Who would go on boiling bark?
 
 @2 1988 | The man with the degree
+![fields]
 In the family of the old landowners there was a young man who had studied agriculture: C. V. Raju. In 1988 he decided to look after the craft. [4] Many turners had gone to the towns by then, to work as labourers. [3] Raju looked for better designs, and from 1992 he sold abroad as well. [4]
 
 Then came the blow. Buyers sent goods back, because there was lead in the paint. [3]

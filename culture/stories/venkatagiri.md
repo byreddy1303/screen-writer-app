@@ -32,6 +32,7 @@ About three hundred years ago the rulers took some forty weavers into their serv
 After the turbans came shawls and dhotis, and only then saris: first plain ones, and later ones with figures laid in by hand. Silk came last of all. [2] The women of the palace wanted them. So did the houses of Bobbili, Pithapuram, Challapalli and Srikalahasti. [2]
 
 @2 1949 | The raja loses his land
+![fort]
 On 7 September 1949 the estate was taken over by the state, as all such estates were. [4] The weavers’ first customer was gone. They found others. From 1964 the saris were carried to the former royal houses in Calcutta, Bombay, Delhi, Madras and Kerala, and the best years of all came in the 1980s and 1990s. [2]
 
 @3 2026 | What is left

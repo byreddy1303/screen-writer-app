@@ -36,6 +36,7 @@ Another hundred years passed. Then came Errana, poet to King Prolaya Vema Reddy.
 For five hundred years the poem was copied by hand. Then C. P. Brown had it printed at his own expense: Nannaya’s part in 1843, and Tikkana’s in 1848. [6]
 
 @3 2025 | A thousand years
+![nannaya]
 Nannaya is said to have begun around 1025. [2] So in our days a thousand years are being celebrated. In the film below a scholar speaks about it.
 
 ? How did Errana manage to close the gap without its being noticed?

@@ -78,6 +78,7 @@ Feel the back with your fingertips. In jamdani it is smooth. If there are short 
 Dry thread snaps. In Dhaka the finest muslin was spun early in the morning beside the river, while the air was still wet. Uppada has the sea for that. Weavers have lived here for as long as anyone can tell, many of them Devangas, next door to people who catch prawns. [9]
 
 @2 1990 | The sea is coming closer
+![shore]
 The shore at Uppada moves inland.
 
 ~told Old people say that five or six villages which once belonged to it now lie under water. The temple of Shiva by the beach stood in the waves for years, a ruin. Its stone is now worshipped in a new temple further back. [9]

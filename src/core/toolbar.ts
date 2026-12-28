@@ -1,9 +1,9 @@
 import { ICON, penSvg, SHAPE_ICON } from './art'
 import { h } from './dom'
-import { opening, PALE, Palette, sampleText, swatch, type Colours } from './colours'
+import { loops, opening, PALE, Palette, sampleText, swatch, swipe, type Colours } from './colours'
 import { finishOf } from './finish'
 import { BORDERS, edgeTile, motifPath, MOTIFS, tileSvg, WAYS, type Border } from './cloth'
-import { loadFace, luminance, paint } from './paint'
+import { isMarker, loadFace, luminance, paint } from './paint'
 import { hasInside, isWave, make, nameOf, SHAPES, type Looks } from './shapes'
 import { isPen, PENS } from './types'
 import { drawnIn, FACES } from './faces'
@@ -201,14 +201,14 @@ export class Toolbar {
 
   private renderInks() {
     const w = this.w, list = w.bright ? w.prefs.markerInks : w.prefs.inks
-    const now = w.selection.size ? w.selected()[0]?.color : w.color, f = finishOf(w.finish), own = !!f && !f.tinted, other = !!now && (own || !list.includes(now))
+    const one = w.selected()[0], now = w.selection.size ? one?.color : w.color, f = finishOf(w.finish), own = !!f && !f.tinted, other = !!now && (own || !list.includes(now)), bright = one ? isMarker(one) : w.bright
     // `on` is taken off every button that isn't a tool, so it is put back each time.
     this.dye.classList.toggle('on', other)
-    const key = `${list.join()} ${now} ${w.finish}`
+    const key = `${list.join()} ${now} ${w.finish} ${bright}`
     if (this.inks.dataset.key === key) return
     this.inks.dataset.key = key
     this.dye.style.cssText = other && !own ? `--c:${now}` : ''
-    this.dye.replaceChildren(...(f && now ? [(() => { const c = h('canvas', { width: 40, height: 40 }); swatch(c, f.id, now); return c })()] : []))
+    this.dye.replaceChildren(...(f && now ? [(() => { const c = h('canvas', { width: 40, height: 40 }); swatch(c, f.id, now, bright); return c })()] : []))
     this.inks.replaceChildren(
       ...list.map((c, i) => {
         const on = c === now && !own, b = h('button', { class: 'ink' + (on ? ' on' : ''), type: 'button', style: `--c:${c}`, 'aria-label': `Colour ${i + 1}, ${c}`, 'aria-pressed': on, onclick: () => w.setColor(c) })
@@ -220,7 +220,10 @@ export class Toolbar {
   private get colours(): Colours | null {
     const { w } = this, { prefs: p } = w, picked = w.selected(), color = (picked[0]?.color ?? w.color)
     if (!color) return null
-    const about = (sample: Item[], key: string) => ({ color, finish: w.finish, sample, about: key, dark: w.onBoard, turns: w.night, made: w.wearable, picked: !!picked.length, ...(!picked.length && w.bright && { shades: PALE }) })
+    const all = { color, finish: w.finish, made: w.wearable, picked: !!picked.length }, about = (sample: Item[], key: string) => ({ ...all, sample, about: key, dark: w.onBoard, turns: w.night, ...(!picked.length && w.bright && { shades: PALE }) })
+    // Highlighter, in hand or already on the page.
+    const lines = picked.filter(isMarker)
+    if (picked.length ? lines.length === picked.length : w.bright && w.wearable) return { ...all, ...swipe(lines[0] && !lines[0].area ? lines[0].size : p.tool === 'shape' ? w.shapeStyle.size * 2 : p.pens.marker.size), dark: false, shades: PALE }
     const words = picked.find(i => i.type === 'text') ?? (w.typing?.type === 'text' ? w.typing : p.tool === 'text' && !picked.length ? { type: 'text' as const, ...p.text, text: (w.busy && w.env.typed!.words()) || 'Kalam' } : null)
     if (words?.type === 'text') { const t = sampleText(words.text, words); return about([t], `${t.text} ${t.font} ${t.face} ${t.bold}`) }
     const ink = picked.filter((i): i is Stroke => i.type === 'stroke')
@@ -427,7 +430,7 @@ export class Toolbar {
     // The way from a tool's settings to the colour panel, with what is in hand to be seen on it.
     const dyes = () => {
       const f = finishOf(w.finish), b = item('Colours and textures', f?.name, () => this.turnTo('color')), dot = h('i', { class: 'dyed', style: w.color ? `--c:${w.color}` : '' })
-      if (f && w.color) { const c = h('canvas', { width: 48, height: 48 }); swatch(c, f.id, w.color); dot.append(c) }
+      if (f && w.color) { const c = h('canvas', { width: 48, height: 48 }); swatch(c, f.id, w.color, w.bright); dot.append(c) }
       b.append(dot); return b
     }
     const pc = (v: number) => `${Math.round(v * 100)}%`
@@ -442,7 +445,7 @@ export class Toolbar {
         preview()
         const inks = p.small || this.cramped ? h('div', { class: 'inks' }, ...(kind === 'marker' ? p.markerInks : p.inks).map(col =>
           h('button', { class: 'ink' + (col === s.color ? ' on' : ''), type: 'button', style: `--c:${col}`, 'aria-label': `Colour ${col}`, 'aria-pressed': col === s.color, onclick: () => { w.setColor(col); this.fill() } }))) : ''
-        kids.push(h('h2', {}, NAMES[kind][0]), c, ...(inks ? [inks] : []), ...(kind === 'marker' ? [] : [dyes()]),
+        kids.push(h('h2', {}, NAMES[kind][0]), c, ...(inks ? [inks] : []), dyes(),
           slider('Thickness', 1, kind === 'marker' ? 60 : 40, 0.5, s.size, v => w.setSize(v), v => `${v}`),
           slider('Strength', 0.1, 1, 0.05, s.alpha, v => { s.alpha = v; w.setPrefs({}) }, pc),
           slider('Smoothing', 0, 1, 0.05, p.smooth, v => w.setPrefs({ smooth: v }), pc),
@@ -454,7 +457,7 @@ export class Toolbar {
       case 'area': {
         const inks = p.small || this.cramped ? [h('div', { class: 'inks' }, ...p.markerInks.map(col =>
           h('button', { class: 'ink' + (col === p.area.color ? ' on' : ''), type: 'button', style: `--c:${col}`, 'aria-label': `Colour ${col}`, 'aria-pressed': col === p.area.color, onclick: () => { w.setColor(col); this.fill() } })))] : []
-        kids.push(h('h2', {}, NAMES.area[0]), ...inks,
+        kids.push(h('h2', {}, NAMES.area[0]), ...inks, dyes(),
           slider('Strength', 0.1, 1, 0.05, p.area.alpha, v => { p.area.alpha = v; w.setPrefs({}) }, pc),
           h('p', {}, 'Draw around something and lift. It stays as you drew it.'),
           h('p', {}, 'Hold still before you lift, and it becomes the perfect shape.'),
@@ -480,7 +483,7 @@ export class Toolbar {
           h('div', { class: 'shapes pens', role: 'group', 'aria-label': 'Draw with' }, ...PENS.map(k => {
             const [name] = NAMES[k], { color, alpha, size, finish } = p.pens[k]
             return h('button', { type: 'button', 'aria-label': name, title: name, 'aria-pressed': s.pen === k, onclick: () => set({ pen: k, color, finish, alpha, size: Math.min(k === 'marker' ? 40 : 20, size) }) }, penSample(k, s.pen === k ? s.color : color))
-          })),
+          })), dyes(),
           slider('Thickness', 1, s.pen === 'marker' ? 40 : 20, 0.5, s.size, v => w.setShape({ size: v }), v => `${v}`),
           ...(wavy ? [slider('Frequency', 1, 14, 0.5, s.waves, v => w.setShape({ waves: v }), v => `${v}`), slider('Height', 2, 48, 1, s.height, v => w.setShape({ height: v }), v => `${v}`)] : []),
           ...(s.kind === 'curve' ? [slider('Bend', -1.5, 1.5, 0.05, Math.max(-1.5, Math.min(1.5, s.bend)), v => w.setShape({ bend: v }), v => `${Math.round(v * 100)}`)] : []),
@@ -589,13 +592,6 @@ function penSample(pen: PenKind, color: string) {
   x.scale(2, 2)
   paint(x, { id: '', z: 0, layer: 'page', type: 'stroke', pen, color, size: { marker: 12, nib: 6, ball: 2.5 }[pen as string] ?? 4.5, alpha: pen === 'marker' ? 0.75 : 1, pts, sim: false, smooth: 0.4 })
   return c
-}
-
-/** A few loops in one pen, to show what it would be like in something else. */
-function loops(pen: PenKind, size: number): Stroke {
-  const pts: number[] = []
-  for (let k = 0; k <= 90; k++) { const t = k / 90, a = t * 17.4 - 1.2; pts.push(t * 92 + Math.sin(a) * 13, -Math.cos(a) * 17 * (1 - t * 0.35), 0.3 + 0.5 * Math.abs(Math.sin(t * 8))) }
-  return { id: '', z: 0, layer: 'page', type: 'stroke', pen, color: '', size: Math.max(5, Math.min(pen === 'nib' ? 12 : 8, size)), alpha: 1, pts, sim: false, smooth: 0.4 }
 }
 
 /** A looping scribble showing the pen as it is set now. */

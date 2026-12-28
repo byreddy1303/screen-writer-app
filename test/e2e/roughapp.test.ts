@@ -6,7 +6,7 @@ import { PDFDocument } from 'pdf-lib'
 import type { Page } from 'playwright'
 import { app, inner, type App } from './apprig.ts'
 import { deck } from './deck.ts'
-import { OUT, pause, stroke, wave } from './helpers.ts'
+import { colours, OUT, pause, stroke, wave } from './helpers.ts'
 
 let a: App, p: Page
 before(async () => { await mkdir(OUT, { recursive: true }); a = await app({ width: 1340, height: 820 }); p = a.page })
@@ -78,6 +78,31 @@ test('sheets are there again after a reload, and save as one PDF', async () => {
   const [d] = await Promise.all([p.waitForEvent('download'), p.locator('.pop').getByText('Save every sheet as a PDF').click()])
   assert.match(d.suggestedFilename(), /^Rough work .*\.pdf$/); assert.ok((await PDFDocument.load(await readFile((await d.path())!))).getPageCount() >= 1)
   await p.locator('.pad .toast.on').waitFor(); assert.match((await p.locator('.pad .toast').textContent())!, /^Saved \d sheet/)
+})
+
+test('its pen, its highlighter, words and what is chosen can be gold, chalk or cloth as well', async () => {
+  await tool('Another sheet'); await tool('Pen'); await pause(300)
+  const b = await board(), dye = p.locator('.pad .ink.any'), panel = p.locator('.pop .palette'), pick = async (name: string) => { await panel.getByRole('button', { name, exact: true }).click(); await pause(150) }, at = (y: number, w = 200, x = 40): [number, number][] => [[b.x + x, b.y + y], [b.x + x + w / 2, b.y + y], [b.x + x + w, b.y + y]]
+  const ink = () => sheet<{ pen?: string; type: string; finish?: string; color: string }[]>('l.map(i => ({ pen: i.pen, type: i.type, finish: i.finish, color: i.color }))'), last = async () => { const i = (await ink()).at(-1)!; return [i.pen ?? i.type, i.finish, i.color] }
+  /** The darkest place and the number of colours in a strip. */
+  const strip = async (x0: number, y0: number, w: number, h: number) => { const c = colours(await p.screenshot()), seen = new Set<number>(); let dark = 255; for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) { const [r, g, u] = c(b.x + x0 + i, b.y + y0 + j); dark = Math.min(dark, r * 0.2126 + g * 0.7152 + u * 0.0722); seen.add(((r >> 4) << 8) | ((g >> 4) << 4) | (u >> 4)) } return { dark, many: seen.size } }
+  const was = await sheet<string>('s.prefs.color')
+  await dye.click(); await pause(300); assert.equal(await panel.locator('.make').count(), 24, 'the same as in the tray'); await pick('Zari gold'); await pause(700); await p.screenshot({ path: `${OUT}/rough-textures.png` }); await p.keyboard.press('Escape')
+  await stroke(p, wave(b.x + 40, b.y + 50, 200, 9)); assert.deepEqual(await last(), [await sheet('s.prefs.pen'), 'zari', '#9a6a12'])
+  await tool('Highlighter'); await dye.click(); await pause(200); assert.equal(await panel.getByRole('button', { name: 'Plain' }).getAttribute('aria-pressed'), 'true', 'it has its own'); await pick('Bandhani'); await p.keyboard.press('Escape')
+  await stroke(p, at(110)); assert.deepEqual(await last(), ['marker', 'bandhani', '#fba1a9']); await p.mouse.move(b.x + 300, b.y + 300); await pause(200)
+  const band = await strip(60, 104, 150, 12); assert.ok(band.many > 4 && band.dark > 140, `${band.many} colours, darkest ${band.dark}`)
+  // The highlighter's own panel leads there too. An ink from the row makes it plain again.
+  await tool('Highlighter'); await p.locator('.pop').getByRole('button', { name: /^Colours and textures/ }).click(); await pause(200); assert.equal(await panel.getByRole('button', { name: 'Bandhani' }).getAttribute('aria-pressed'), 'true'); await p.keyboard.press('Escape')
+  await p.locator('.pad .inks [aria-label="Colour 2"]').click(); await stroke(p, at(150)); assert.equal((await last())[1], undefined)
+  // Words take what the pen has, and what is chosen can be changed, highlighter among it.
+  await tool('Type'); await p.mouse.click(b.x + 50, b.y + 200); await pause(120); await p.keyboard.type('n log n'); await p.keyboard.press('Escape'); await pause(150); assert.deepEqual(await last(), ['text', 'zari', '#9a6a12'])
+  await tool('Select and move'); await stroke(p, [[b.x + 10, b.y + 80], [b.x + 300, b.y + 80], [b.x + 300, b.y + 250], [b.x + 10, b.y + 250], [b.x + 10, b.y + 84]], 6); await pause(150); assert.equal(await sheet('b.selection.size'), 3)
+  await p.locator('.pad .acts').getByText('Colour').click(); await pause(200); await pick('Peacock'); assert.deepEqual((await ink()).slice(1).map(i => [i.pen ?? i.type, i.finish, i.color]), [['marker', 'peacock', '#98dbf0'], ['marker', 'peacock', '#98dbf0'], ['text', 'peacock', '#0a6c7f']], 'each in the version that suits it'); assert.equal((await ink())[0].finish, 'zari')
+  await p.keyboard.press('Control+z'); await pause(100); assert.deepEqual((await ink()).slice(1).map(i => i.finish), ['bandhani', undefined, 'zari'], 'in one step, with the pointer still on the panel'); await p.keyboard.press('Escape'); assert.equal(await panel.count(), 0)
+  // All of it is there again after a reload, on the sheet and in the pens.
+  await pause(700); await p.reload(); await p.waitForSelector('body.ready'); await pause(700); await p.locator('#side').getByRole('button', { name: 'Rough sheet' }).click(); await p.locator('.pad').waitFor(); await pause(500); assert.deepEqual((await ink()).map(i => i.finish), ['zari', 'bandhani', undefined, 'zari']); assert.equal(await sheet('s.prefs.finish'), 'zari')
+  await tool('Pen'); await p.locator('.pad .inks [aria-label="Colour 2"]').click(); assert.deepEqual(await sheet('[s.prefs.finish, s.prefs.color]'), ['', was], 'and the pen is an ordinary one again')
 })
 
 test('by night it is dark, like the rest of the app', async () => {
