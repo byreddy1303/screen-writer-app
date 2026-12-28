@@ -31,8 +31,7 @@ export interface Native {
   showCopies(): void
   /** The Mac's own window for choosing files. Null where there isn't one. */
   pick(): Promise<{ name: string; bytes: Uint8Array }[] | null>
-  /** Whether anything is still on its way to the disk, and that it has arrived. The window waits for it before closing. */
-  unsaved(is: boolean): void
+  /** Everything is on the disk. The window waits for this before it closes. */
   settled(): void
   /** What the Mac makes of each line of handwriting. A line is a list of strokes, each x, y, x, y and so on, in points of an A4 page. Not there outside the app. */
   read?(lines: number[][][]): Promise<Guess[]>
@@ -50,7 +49,7 @@ export interface Native {
 }
 const none: Native = {
   touchReady: async () => false, keepKey: async () => false, takeKey: async () => null, dropKey: async () => {}, shield() {},
-  pageTitle: async () => null, peek: async () => null, grab: async () => null, credits: async () => ({}), tale: async () => null, allPictures: async () => 0, refreshTales() {}, canPrint: false, printPdf: async () => { throw new Error('Saving as PDF works in the Mac app.') }, readWords: async () => [], overlay() {}, view: async () => { throw new Error('Pictures of the window are taken in the Mac app.') }, keepCopy: async () => {}, showCopies() {}, pick: async () => null, unsaved() {}, settled() {}, on() {},
+  pageTitle: async () => null, peek: async () => null, grab: async () => null, credits: async () => ({}), tale: async () => null, allPictures: async () => 0, refreshTales() {}, canPrint: false, printPdf: async () => { throw new Error('Saving as PDF works in the Mac app.') }, readWords: async () => [], overlay() {}, view: async () => { throw new Error('Pictures of the window are taken in the Mac app.') }, keepCopy: async () => {}, showCopies() {}, pick: async () => null, settled() {}, on() {},
 }
 // Pages in tabs reach the Mac through the window around them.
 export const native: Native = (globalThis as { kalam?: Native }).kalam ?? (parent as unknown as { kalam?: Native }).kalam ?? none

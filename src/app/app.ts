@@ -99,7 +99,7 @@ async function closeTab(t: Tab, quietly = false) {
   if (!quietly) await (t.frame.contentWindow as Inner)?.flush?.()
   const i = tabs.indexOf(t)
   if (i < 0) return
-  tabs.splice(i, 1); t.frame.remove(); if (unsaved.delete(t.id)) native.unsaved(unsaved.size > 0)
+  tabs.splice(i, 1); t.frame.remove(); unsaved.delete(t.id)
   if (on === t) { const next = tabs[Math.min(i, tabs.length - 1)] ?? null; show(next); if (!next) void go(place) } else drawTabs()
 }
 function drawTabs() {
@@ -586,7 +586,7 @@ addEventListener('message', e => {
   else if (what === 'read') reread(arg)
   else if (what === 'cloth' && t) { const c = arg as Cover; t.cloth = { border: EDGE_OF[c.cloth], way: c.way }; t.hem = edge(t.cloth.border, WAYS[c.way % WAYS.length].c, 6); if (t === on) { drawTabs(); void weave() } }
   else if (what === 'calendar') void go({ at: 'calendar' }, false, arg)
-  else if (what === 'unsaved' && t) { if (arg) unsaved.add(t.id); else unsaved.delete(t.id); native.unsaved(unsaved.size > 0); glow() }
+  else if (what === 'unsaved' && t) { if (arg) unsaved.add(t.id); else unsaved.delete(t.id); glow() }
   else if (what === 'gone' && t) void closeTab(t, true).then(refresh)
   else if (what === 'rough') void rough()
   else if (what === 'home') void go(place.at === 'library' ? place : { at: 'library' })
@@ -624,8 +624,8 @@ async function main() {
   native.on(async (what, arg) => {
     if (what === 'sleep') void lock()
     else if (what === 'tales' || what === 'pictures') void import('../guide/page').then(g => g.news(what, arg))
-    // The Mac asks before closing the window on something unsaved.
-    else if (what === 'closing') { await flushAll(); native.settled() }
+    // The Mac asks before it closes the window.
+    else if (what === 'closing') { await Promise.allSettled([flushAll(), sheet?.alive ? sheet.leave() : null]); native.settled() }
     else if (what === 'file') { const f = arg as { name: string; bytes: Uint8Array }; void bringIn([new File([f.bytes as BlobPart], f.name)]) }
     else if (what === 'picture') {
       await noteOf(new Blob([arg as BlobPart], { type: 'image/png' }), `Screen, ${moment()}`)

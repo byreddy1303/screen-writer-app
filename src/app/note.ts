@@ -424,7 +424,7 @@ async function main() {
   setPrint(lettersOf(e)); w = new Writer(env); await w.start(); inked = true; deep = undoDepth(e.state); w.inset(0, 0); w.showBar(false)
   let dusk = env.night!()
   new MutationObserver(() => { if (dusk !== env.night!()) { dusk = !dusk; w.relight() } }).observe(document.documentElement, { attributes: true, attributeFilter: ['class'] })
-  w.onChange(() => { if (penning()) makeRoom() })
+  w.onChange(() => { if (penning()) makeRoom(); if (!dirty && w.doc.unsaved) touch() })
   document.body.prepend(h('div', { id: 'ground', 'aria-hidden': 'true', html: groundSvg(meta.day ? 'bathukamma' : safe ? 'thread' : 'vine') }))
   dressBand(); $('band').onclick = () => clothMenu($('band'), meta, () => { dressBand(); dirty = true; void save() })
   if (meta.day) await journalHead(); else under()
