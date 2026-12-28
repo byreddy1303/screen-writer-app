@@ -65,6 +65,33 @@ Everything a white slide holds can be typed straight on a page of paper, in amon
 - Drag typing anywhere, or on to another page. Handwriting lying on it goes along.
 - It takes the same marks, branches, arranging, Recall and Revise as the notes beside a slide, and is found by search. In a PDF made on the Mac it stays real text.
 
+### Handwriting into words
+
+Write, then press **W**. What you have just written is set in handwritten lettering where you wrote it: level, even, and on the printed line. Press W again for what you wrote before that. To choose for yourself, draw around some writing with **Select** (S) and press **Convert**, or W.
+
+- A word it isn't sure of comes up in the message below, as in “black → block”. Tap it to change it.
+- Formulas stay as you wrote them, and so do the boxes and rings you draw around words.
+- With **Select**, double-click the words to type over them. What you put right is remembered for the next time, except in Tijori.
+- One Undo brings the ink back.
+
+The Mac does the reading, so nothing is sent anywhere. From macOS 27 it goes by the strokes of your pen, and by a picture of them as well. Before that it has only the picture, which works less well on untidy writing. Where it hesitates between two words, the one that is usual in your notes, your PDFs and the subjects of GATE CS is taken.
+
+To have your writing turned into another typeface, choose it for some words with **Typeface** and switch on **Convert my handwriting to this**.
+
+It works in Chrome as well, on web pages and in the extension's own notebooks and PDFs, once [its reader is in place](#convert-in-chrome).
+
+### Colours and textures
+
+Words and pen strokes can be more than one flat colour. Draw around some words with **Select** and press **Colour**, or press the last colour in the tray to change what is in your hand. Each finish is shown on your own word.
+
+- Seven take the colour of your ink: watercolour, crayon, chalk, block print, embroidery, glitter and sketch.
+- Sixteen bring their own: gold, silver, copper and rose gold; dyes such as indigo and peacock; Holi, Deepavali, marbling and teak; and Pochampally, Bandhani, Kalamkari and Leheriya.
+- The panel stays open beside the words, so you can try one after another. **Write with this from now on** gives it to the pen, and Convert keeps it.
+- Shapes can have them too. For anything typed, the drop in the bar over it opens the same panel. On dark paper and at night, they turn paler.
+- While you are typing with the text tool, its colour, typeface and size in the tray change the words you are typing.
+
+They are all kept in PDFs, where what is typed is still text.
+
 ### PDFs and notebooks
 
 - Add a page after any page: ruled, squared, dotted, Cornell, graph, isometric, muggu and more, a picture, a copy, or pages chosen from another PDF.
@@ -97,7 +124,7 @@ The borders in the app come from the same cloths. Each part of the app wears its
 
 ## Get the Mac app
 
-You need a Mac with macOS 13 or later, and [Node.js](https://nodejs.org) 22 or newer to build it.
+You need a Mac with macOS 13 or later, [Node.js](https://nodejs.org) 22 or newer, and Apple's command line tools (`xcode-select --install`) to build it. For the best reading in **Convert**, those tools should be the ones for macOS 27.
 
 ```sh
 git clone https://github.com/byreddy1303/screen-writer-app.git
@@ -107,7 +134,7 @@ npm run mac            # run it straight away
 npm run mac:package    # or build a .dmg in the release folder
 ```
 
-`scripts/package-mac.sh` makes a zipped app on Linux as well.
+`scripts/package-mac.sh` makes a zipped app on Linux as well, but without what Convert reads with.
 
 The app isn't signed with a paid Apple certificate. A copy you build yourself opens normally. If macOS refuses a copy you downloaded, open System Settings, Privacy & Security, scroll down and press **Open Anyway**.
 
@@ -123,6 +150,17 @@ The first time you save a picture of the screen, macOS asks for Screen Recording
 Open any page and press **⌥W**, or click the pen. Press it again to put the pens away.
 
 ![Ink on a web page](docs/web.png)
+
+### Convert in Chrome
+
+An extension can't read handwriting by itself. So this puts a small program on your Mac that does it for Chrome, with the same two readers as in Kalam. It needs Apple's command line tools, as Kalam does.
+
+1. Run `npm run chrome:reader`. It says whether both readers answer.
+2. Press the round arrow on Screen Writer in `chrome://extensions`.
+
+Then write on a page and press **W**. The better reader answers only the app in front, so the program comes to the front while it reads, for a few tenths of a second. Wait for the words before you write on, since a stroke made at that very moment can be lost. If you move the folder, run it again.
+
+A test can notice when something else comes to the front. So on a page that looks like a test only the other reader is used, which makes more mistakes. Convert says so when it does that.
 
 **To carry everything to Kalam:** in the extension's library press **Save a full copy**. In Kalam open Settings, press **Bring a copy in**, and choose that file. Nothing you already have is replaced.
 
@@ -175,7 +213,7 @@ In an online test use the one in Chrome. A test can notice when you click on ano
 | ⌘N, ⇧⌘N | New note, new notebook | P, H, E | Last pen, highlighter, eraser |
 | ⌘O | Open a PDF | A, G, U | Free-form highlighter, shapes, wavy underline |
 | | | T, N | Text, with tables, formulas and more on paper; sticky note |
-| ⌘J | Today's journal | S | Select, move, resize |
+| ⌘J | Today's journal | S, W | Select, move, resize; turn what I wrote into neat words |
 | ⌘1 to ⌘6 | Library, Revise, Calendar, Journal, Tijori, Culture | C | Cover, tap to reveal |
 | ⌘F | Search | L, F, O | Laser, fading ink, spotlight |
 | ⌘L | Lock Tijori | 1 to 6 | Colours |
@@ -210,6 +248,7 @@ If line width doesn't change with pressure, the driver isn't sending pressure. T
 ## What it can't do
 
 - Ink over other Mac apps can't follow their scrolling, because macOS doesn't tell one app how far another has scrolled. In Chrome it can, and does.
+- **Convert** reads words, not mathematics. It notices most formulas and leaves them as ink, but a short one can pass for a word. Abbreviations and unusual words are worth a second look too. In Chrome it works on a Mac only, and what you put right in Kalam isn't known there, nor the other way round.
 - Chrome lets no extension write on its own pages (`chrome://`, the Web Store). Use **Write on screen** there.
 - If you forget Tijori's password and can't use Touch ID, nobody can open it. That is what makes it private.
 - A web page's PDF and HTML copies are pictures, so their text can't be selected.

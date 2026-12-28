@@ -18,7 +18,8 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: { name: screen-writer-chrome, path: dist/chrome }
   mac-app:
-    runs-on: macos-latest
+    # macOS 27 with Xcode 27. Older ones build Convert without the reader that goes by the strokes.
+    runs-on: xcode-27
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4

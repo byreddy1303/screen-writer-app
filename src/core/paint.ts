@@ -2,7 +2,8 @@ import { edgeTile, motifPath, paintTile, WAYS, type Motif } from './cloth'
 import { getStroke } from 'perfect-freehand'
 import { outline as inkEdge, trace, type Pencil } from './hand'
 import { drawnIn, filesOf, ownName, TELUGU } from './faces'
-import { LINE, NOTE_FONT, NOTE_PAD, bounds, layText, measureAgain, noteFont, wrap } from './geometry'
+import { clothFor, edgeOf, finishOf, ownColours } from './finish'
+import { LINE, NOTE_FONT, NOTE_PAD, bounds, layText, measureAgain, needs, noteFont, wrap } from './geometry'
 import { turned } from './dark'
 import { insidePath, regionPath, ribbon } from './ribbon'
 import type { Item, PenKind, Shape, Stroke, TextItem } from './types'
@@ -210,8 +211,8 @@ let fetchFace: ((face: string) => Promise<ArrayBuffer[]>) | null = null
 export const setFaces = (f: (face: string) => Promise<ArrayBuffer[]>) => { fetchFace = f }
 const faces = new Map<string, Promise<void>>()
 /** Have a typeface ready to draw with. True if it wasn't before. */
-export async function loadFace(face: string): Promise<boolean> {
-  if (typeof document === 'undefined') return false
+export async function loadFace(face: string | undefined): Promise<boolean> {
+  if (!face || typeof document === 'undefined') return false
   const had = faces.get(face)
   if (had) { await had; return false }
   const get = async () => {
@@ -228,7 +229,7 @@ export async function loadFace(face: string): Promise<boolean> {
 
 /** Have every picture and typeface these items need ready to draw. True if anything had to be fetched. */
 export async function loadPictures(items: readonly Item[]): Promise<boolean> {
-  const lettering = [...new Set(items.flatMap(i => ((i.type === 'text' || i.type === 'note') && i.face ? [i.face] : [])))], fresh = (await Promise.all(lettering.map(loadFace))).some(Boolean)
+  const lettering = [...new Set(items.flatMap(i => (i.type === 'text' || i.type === 'note' ? needs(i) ?? [] : [])))], fresh = (await Promise.all(lettering.map(loadFace))).some(Boolean)
   const need = new Set(items.flatMap(i => (i.type === 'image' && !pictures.has(i.src) ? [i.src] : [])))
   await Promise.all([...need].map(async src => {
     pictures.set(src, null)
@@ -282,17 +283,22 @@ export function whiteCoat(strokes: { item: Stroke; tf: { s: number; dx: number; 
 const dyed = new WeakMap<Item, Item>()
 function dye<T extends Item>(i: T): T {
   let d = dyed.get(i)
-  if (!d) dyed.set(i, (d = { ...i, color: turned(i.color) }))
+  if (!d) dyed.set(i, (d = { ...i, color: turned(i.color), ...(i.finish && { onDark: !i.onDark }) }))
   return d as T
 }
-const PALE = 0.45
+const other = new WeakMap<Item, Item>()
+/** The same finish, for the other kind of paper. */
+const flip = <T extends Item>(i: T): T => { let d = other.get(i); if (!d) other.set(i, (d = { ...i, onDark: !i.onDark })); return d as T }
+export const PALE = 0.45
 /** Handwriting, shapes and typed words. The rest brings its own background or colours. */
 export const isWriting = (i: Item): i is Stroke | Shape | TextItem => (i.type === 'stroke' ? i.pen !== 'marker' : i.type === 'shape' || i.type === 'text')
 /** Ink pale enough for dark paper can't be read on a bright highlighter, so there it is written dark. Null if it needs no change. */
-export const onMarker = (i: Item): Item | null => (isWriting(i) && luminance(i.color) >= PALE ? dye(i) : null)
+export const onMarker = (i: Item): Item | null => (!isWriting(i) ? null : luminance(i.color) >= PALE ? dye(i) : i.onDark && ownColours(i.finish) ? flip(i) : null)
 /** The other way about: ink chosen for white paper, seen at night on dark. */
 export const atNight = <T extends Item>(i: T): T => (isWriting(i) && luminance(i.color) < PALE ? dye(i) : i)
 
+/** The height of letters that a finish is made to fit, for writing whose letters nobody has measured. */
+const HAND = 30
 /** How strong a shape's tint is, beside its line. */
 export const TINT = 0.22
 
@@ -303,11 +309,16 @@ export function luminance(hex: string) {
 
 export function paintStroke(ctx: Ctx, s: Stroke, p: Path2D) {
   if (s.pen === 'marker') { ctx.fillStyle = washOf(s, false); return ctx.fill(p) }
-  if (s.tint) { ctx.globalAlpha = s.alpha * TINT; ctx.fillStyle = s.color; ctx.fill(new Path2D(insidePath(s))) }
+  // One piece of cloth lies under the whole page, so it runs on from stroke to stroke.
+  const f = finishOf(s.finish), cloth = f && clothFor(ctx, f.id, s.color, HAND, 0, 0, s.onDark)
+  if (s.tint) { ctx.globalAlpha = s.alpha * TINT; ctx.fillStyle = cloth || s.color; ctx.fill(new Path2D(insidePath(s))) }
   ctx.globalAlpha = s.alpha
   const g = s.pen === 'nib' ? undefined : FEEL[s.pen].grain
-  ctx.fillStyle = g ? grain(ctx, g, s.color) : s.color
+  const edge = cloth && edgeOf(f!, s.color, s.onDark), over = !!f?.edge?.holds, line = () => { if (edge) { ctx.strokeStyle = edge; ctx.lineWidth = f!.edge!.w * HAND * (over ? 1 : 1.6); ctx.lineJoin = 'round'; ctx.stroke(p) } }
+  if (!over) line()
+  ctx.fillStyle = cloth || (g ? grain(ctx, g, s.color) : s.color)
   ctx.fill(p)
+  if (over) line()
   ctx.globalAlpha = 1
 }
 
@@ -327,12 +338,18 @@ export function paint(ctx: Ctx, item: Item, forExport = false) {
     }
     case 'text': {
       const { x, y } = item.at, z = item.size
-      ctx.fillStyle = ctx.strokeStyle = item.color; ctx.textBaseline = 'middle'
+      const f = finishOf(item.finish), cloth = f && clothFor(ctx, f.id, item.color, z, x, y, item.onDark), ink = cloth || item.color, edge = cloth && edgeOf(f!, item.color, item.onDark)
+      ctx.fillStyle = ctx.strokeStyle = ink; ctx.textBaseline = 'middle'
       for (const l of layText(item)) {
         const mid = y + l.y + l.h / 2
         ctx.font = l.font
         if (l.mark === 'done') ctx.globalAlpha = 0.5
+        // Some typefaces are made of parts that overlap. With its line underneath, only the outside of a letter shows.
+        const over = !!f?.edge?.holds, body = (f?.body ?? 0) * z, line = () => { if (edge) { ctx.lineJoin = 'round'; ctx.strokeStyle = edge; ctx.lineWidth = over ? f!.edge!.w * z : body + f!.edge!.w * z * 1.6; ctx.strokeText(l.text, x + l.x, mid); ctx.strokeStyle = ink } }
+        if (!over) line()
         ctx.fillText(l.text, x + l.x, mid)
+        if (cloth && body) { ctx.lineJoin = 'round'; ctx.lineWidth = body; ctx.strokeText(l.text, x + l.x, mid) }
+        if (over) line()
         ctx.globalAlpha = 1
         if (l.mark === 'dot') { ctx.beginPath(); ctx.arc(x + z * 0.55, mid, z * 0.13, 0, 7); ctx.fill() }
         else if (l.mark) {

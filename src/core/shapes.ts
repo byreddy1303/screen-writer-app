@@ -216,7 +216,7 @@ export function make(p: Looks, a: Pt, b: Pt): Omit<Stroke, 'id' | 'z' | 'layer'>
   const { kind, color, size, alpha, pen } = p, tint = p.fill && hasInside(kind), way = wayOf(kind, p)
   // Lines meant to run along words rarely start out quite level.
   if (isWave(kind) && Math.abs(b.y - a.y) < Math.abs(b.x - a.x) * 0.14) b = { x: b.x, y: a.y }
-  const base = { type: 'stroke' as const, pen, color, alpha, sim: false, smooth: 0, kind, cut: true, from: [a.x, a.y, b.x, b.y].map(cents), ...way, pts: drawn(kind, [a.x, a.y], [b.x, b.y], size, way) }
+  const base = { type: 'stroke' as const, pen, color, ...(p.finish && pen !== 'marker' && { finish: p.finish }), alpha, sim: false, smooth: 0, kind, cut: true, from: [a.x, a.y, b.x, b.y].map(cents), ...way, pts: drawn(kind, [a.x, a.y], [b.x, b.y], size, way) }
   // Tinted in highlighter means coloured in.
   return tint && pen === 'marker' ? { ...base, size: 2, area: true } : { ...base, size, ...(tint && { tint: true }) }
 }

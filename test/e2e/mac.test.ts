@@ -8,6 +8,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { PDFDict, PDFDocument, PDFName } from 'pdf-lib'
 import { _electron, type ElectronApplication, type Page } from 'playwright'
+import { plan, toRead } from '../../src/core/convert.ts'
+import { write } from '../unit/scribe.ts'
 import { inner } from './apprig.ts'
 import { deck } from './deck.ts'
 import { OUT, pause, stroke, wave } from './helpers.ts'
@@ -52,6 +54,25 @@ test('a note saves as a PDF with its text and handwriting', async () => {
   assert.ok(name, 'a PDF arrived'); await pause(400)
   const pdf = await readFile(join(home, 'downloads', name)); await writeFile(`${OUT}/note.pdf`, pdf)
   assert.equal((await PDFDocument.load(pdf)).getPageCount(), 1)
+})
+// The first time an older macOS reads a picture, it takes a minute or so to get ready.
+test('the Mac reads handwriting, and it becomes words', { timeout: 240000 }, async t => {
+  const lines = write('hello world', { x: 0, y: 0, tall: 20 })
+  if (process.platform === 'darwin') {
+    // Asked directly first, to say which way it read.
+    const ink = lines.map(l => ({ color: '#000000', pts: l.flatMap(([x, y]) => [x, y, 0.5]) }))
+    const got = await app.evaluate(async ({ app: a }, ask) => JSON.parse(await process.mainModule!.require(`${a.getAppPath()}/dist/mac/reader.node`).read(ask)) as { lines: { text: string | null; others: string[]; picture: string | null }[]; by: string }, JSON.stringify({ lines: toRead(plan(ink), ink) }))
+    t.diagnostic(`read from the ${got.by}: ${JSON.stringify(got.lines)}`); assert.match(got.lines[0].text ?? '', /hello world/i); assert.ok(Array.isArray(got.lines[0].others))
+  // Elsewhere there is nothing to read with, so what is checked is that the question arrives and the answer comes back.
+  } else await app.evaluate(({ ipcMain }, n) => { ipcMain.removeHandler('read'); ipcMain.handle('read', (_e, asked: number[][][]) => (asked.length === 1 && asked[0].length === n ? [{ text: 'hello world', others: [], picture: null }] : 'It was asked the wrong thing.')) }, lines.length)
+  await page.keyboard.press('Control+n'); await pause(900)
+  const f = await inner(page); await f.locator('#pen').click(); await pause(400)
+  const b = (await f.locator('.tiptap > p').first().boundingBox())!, x = b.x + 20, y = b.y + 80
+  for (const l of write('hello world', { x, y, tall: 20 })) await stroke(page, l, 1)
+  await page.keyboard.press('s'); await stroke(page, [[x - 20, y - 60], [x + 330, y - 60], [x + 330, y + 40], [x - 20, y + 40], [x - 20, y - 56]]); await pause(300)
+  await f.getByRole('button', { name: 'Convert', exact: true }).click(); await f.locator('.toast.on', { hasNotText: 'Reading' }).waitFor({ timeout: 180000 })
+  const items = await f.evaluate('window.note.w.doc.items') as { type: string; text?: string }[]
+  assert.equal(items.length, 1, (await f.locator('.toast.on').textContent())!); assert.match(items[0].text ?? '', /hello world/i); await page.screenshot({ path: `${OUT}/read.png` }); await page.keyboard.press('Escape'); await page.keyboard.press('Escape')
 })
 test('a link becomes the title of its page', async () => {
   const s = createServer((_q, r) => { r.setHeader('content-type', 'text/html'); r.end('<title>Race conditions &amp; hazards</title>') }); await new Promise<void>(r => s.listen(0, '127.0.0.1', r))

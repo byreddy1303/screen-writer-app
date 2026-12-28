@@ -1,7 +1,7 @@
-import { drawnIn } from './faces'
+import { drawnIn, ownName } from './faces'
 import { trace } from './hand'
 import { dense, pairs, within } from './shapes'
-import type { Item, Pt, Rect, Stroke, TextItem } from './types'
+import type { FontKind, Item, Pt, Rect, Stroke, TextItem } from './types'
 import { FONTS } from './types'
 
 export const NOTE_FONT = 15
@@ -42,6 +42,13 @@ export function textWidth(text: string, font: string) {
   return measurer.measureText(text).width
 }
 
+/** How one of our letterings measures at size 1: the width of words, how high they reach, and how far below the middle of its line a letter stands. */
+export function lettering(font: FontKind, face?: string) {
+  const at = textFont({ size: 100, font, face }), wide = (text: string) => textWidth(text, at) / 100
+  const reach = (text: string, from: 'middle' | 'alphabetic') => { wide(text); const c = measurer!, was = c.textBaseline; c.textBaseline = from; const m = c.measureText(text); c.textBaseline = was; return m }
+  return { wide, top: (text: string) => reach(text, 'alphabetic').actualBoundingBoxAscent / 100, foot: reach('x', 'middle').actualBoundingBoxDescent / 100 }
+}
+
 export function wrap(text: string, font: string, width: number): string[] {
   const out: string[] = []
   for (const para of text.split('\n')) {
@@ -60,7 +67,23 @@ export function wrap(text: string, font: string, width: number): string[] {
   return out
 }
 
-export const textFont = (t: Pick<TextItem, 'size' | 'font' | 'face'> & { bold?: boolean }) => `${t.bold ? 700 : t.font === 'sans' && !t.face ? 500 : 400} ${t.size}px ${t.face ? drawnIn(t.face) : FONTS[t.font]}`
+/** The built-in typeface that must be there for these words. Handwritten lettering is Kalam, which a website hasn't got. */
+export const needs = (t: { font?: TextItem['font']; face?: string }) => t.face ?? (t.font === 'hand' ? 'kalam' : undefined)
+export const textFont = (t: Pick<TextItem, 'size' | 'font' | 'face'> & { bold?: boolean }) => `${t.bold ? 700 : t.font === 'sans' && !t.face ? 500 : 400} ${t.size}px ${t.face ? drawnIn(t.face) : t.font === 'hand' ? `"${ownName('kalam')}", ${FONTS.hand}` : FONTS[t.font]}`
+
+/**
+ * How much lower a line of words lies in a text box of the browser's than where we draw it, in the same font. We centre
+ * the letters, and a box centres the room that the typeface asks for, which some want more of above than below.
+ */
+export function sag(font: string): number {
+  textWidth('x', font)
+  if (!measurer) return 0
+  const was = measurer.textBaseline
+  measurer.textBaseline = 'middle'
+  const m = measurer.measureText('x')
+  measurer.textBaseline = was
+  return (m.fontBoundingBoxAscent - m.fontBoundingBoxDescent) / 2
+}
 
 /** One laid-out line of a text box. `mark` is drawn in the space before it. */
 export interface TextLine { text: string; x: number; y: number; h: number; font: string; mark?: 'dot' | 'box' | 'done'; row: number }

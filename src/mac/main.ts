@@ -1,3 +1,4 @@
+import type { Guess } from '../core/guesses'
 import { grab, peek } from '../platform/peek'
 import { readWords } from './eyes'
 import { allPictures, credits, hang, introduce, PLAYER, refresh, settle, tale } from './gallery'
@@ -226,7 +227,7 @@ const visit = (url: string, o: { signal?: AbortSignal } = {}) => (/^https?:\/\//
 const carry = async (b: Blob | null | undefined) => (b ? { type: b.type, bytes: new Uint8Array(await b.arrayBuffer()) } : null)
 const lookAt = async (url: string) => { const p = await peek(url, visit); return p && { ...p, picture: (await carry(p.picture)) ?? undefined } }
 
-/* ---------- Tijori's key, and safety copies ---------- */
+/* ---------- Tijori's key ---------- */
 
 const keyFile = () => join(app.getPath('userData'), 'tijori.key')
 const touchReady = () => isMac && safeStorage.isEncryptionAvailable() && systemPreferences.canPromptTouchID()
@@ -240,6 +241,24 @@ async function takeKey(why: string): Promise<Uint8Array | null> {
   if (!touchReady() || !existsSync(keyFile())) return null
   try { await systemPreferences.promptTouchID(why); return new Uint8Array(Buffer.from(safeStorage.decryptString(await readFile(keyFile())), 'base64')) } catch { return null }
 }
+
+/* ---------- reading handwriting ---------- */
+
+let reader: { read(ask: string): Promise<string> } | null | undefined, wrong = ''
+/**
+ * What each line of handwriting says, or why that can't be told. The Mac's own
+ * readers are used, through a small library (reader.swift). It is loaded here
+ * because macOS reads strokes only for the app in front, and that is this process.
+ */
+async function read(lines: number[][][]): Promise<Guess[] | string> {
+  const file = join(__dirname, 'reader.node')
+  if (reader === undefined) try { reader = require(file) as typeof reader } catch (e) { reader = null; if (existsSync(file)) wrong = (e as Error).message.split('\n')[0].slice(0, 240) }
+  if (!reader) return isMac && wrong ? `The handwriting reader wouldn’t start: ${wrong}` : isMac ? 'This copy of Kalam was built without its handwriting reader. Run xcode-select --install in Terminal, then build Kalam again.' : 'Handwriting can only be read on a Mac.'
+  // A reader built from an older source gives only its best guess.
+  try { return (JSON.parse(await reader.read(JSON.stringify({ lines }))) as { lines: (Guess | string | null)[] }).lines.map(l => (l && typeof l === 'object' ? l : { text: l })) } catch { return 'Your Mac couldn’t read that just now. Try again.' }
+}
+
+/* ---------- safety copies ---------- */
 
 const copies = () => join(app.getPath('userData'), 'Safety copies')
 /** Keep the last few full copies beside the app's own files, in case something goes wrong with them. */
@@ -277,6 +296,7 @@ function wire() {
   answer('copy', async (b: Uint8Array) => clipboard.write([new ClipboardItem({ 'image/png': new Blob([b as BlobPart], { type: 'image/png' }) })]))
   answer('touchReady', touchReady); answer('keepKey', keepKey); answer('takeKey', takeKey)
   answer('dropKey', async () => { await unlink(keyFile()).catch(() => {}) })
+  answer('read', read)
   answer('pageTitle', pageTitle); answer('peek', lookAt); answer('grab', async (url: string) => carry(await grab(url, visit))); answer('printPdf', printPdf); answer('credits', credits); answer('tale', tale); answer('allPictures', (files: [string, number][]) => allPictures(files, n => main?.webContents.send('kalam', 'pictures', n)))
   hear('refresh', () => void refresh().then(is => { if (is) main?.webContents.send('kalam', 'tales') })); answer('readWords', (l: Uint8Array[]) => readWords(l, app.getPath('temp'))); answer('keepCopy', keepCopy)
   const s = session.defaultSession; introduce(); settle(ROOT)

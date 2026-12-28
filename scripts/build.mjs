@@ -1,6 +1,8 @@
 // Builds the Chrome extension into dist/chrome and the Mac app's files into dist/mac.
 import { build, context } from 'esbuild'
 import { cp, mkdir, readdir, rm, readFile, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { buildReader } from './reader.mjs'
 
 const watch = process.argv.includes('--watch')
 const { version } = JSON.parse(await readFile('package.json', 'utf8'))
@@ -8,7 +10,10 @@ await rm('dist', { recursive: true, force: true })
 
 const common = { bundle: true, metafile: true, minify: !watch, sourcemap: watch ? 'inline' : false, target: 'chrome128', logLevel: 'warning', legalComments: 'none', external: ['fonts/*'], define: { APP: 'false', VERSION: JSON.stringify(version) } }
 /** The ink engine carries its stylesheet inside the script, because it lives in other people's pages. */
-const cssText = { name: 'css-text', setup(b) { b.onLoad({ filter: /(core[\\/]style|rough[\\/]rough)\.css$/ }, async a => ({ contents: await readFile(a.path, 'utf8'), loader: 'text' })) } }
+const cssText = { name: 'css-text', setup(b) {
+  b.onResolve({ filter: /\.css$/ }, a => (a.kind === 'import-statement' ? { path: join(a.resolveDir, a.path), namespace: 'css-text' } : undefined))
+  b.onLoad({ filter: /./, namespace: 'css-text' }, async a => ({ contents: await readFile(a.path, 'utf8'), loader: 'text', watchFiles: [a.path] }))
+} }
 /** What draws diagrams is as big as everything else together, so it stays in a file of its own until it is needed. */
 const apart = { name: 'apart', setup(b) { b.onResolve({ filter: /\/engines$/ }, a => (a.kind === 'dynamic-import' ? { path: './engines.js', external: true } : undefined)) } }
 const app = { ...common, define: { ...common.define, APP: 'true' }, plugins: [cssText, apart] }
@@ -66,9 +71,20 @@ async function statics() {
   await writeFile('dist/chrome/manifest.json', JSON.stringify({ ...manifest, version }, null, 2))
 }
 
+/**
+ * The commonest English words, commonest first, with how often each stands in a hundred million. They help to tell
+ * what some handwriting says. They were counted in films, where "don't" was taken for two words.
+ */
+const CUT = { don: "don't", didn: "didn't", doesn: "doesn't", isn: "isn't", wasn: "wasn't", couldn: "couldn't", wouldn: "wouldn't", shouldn: "shouldn't", hasn: "hasn't", aren: "aren't", weren: "weren't", hadn: "hadn't", ll: '', ve: '', re: '' }
+async function words() {
+  const all = JSON.parse(await readFile('node_modules/subtlex-word-frequencies/index.json', 'utf8')), total = all.reduce((t, x) => t + x.count, 0), out = new Map()
+  for (const { word, count } of all.slice(0, 30000)) { const w = CUT[word.toLowerCase()] ?? word.toLowerCase(); if (/^([a-z][a-z']+|a|i)$/.test(w)) out.set(w, (out.get(w) ?? 0) + (count / total) * 1e8) }
+  for (const at of ['dist/chrome', 'dist/mac/app']) await writeFile(`${at}/words.txt`, [...out].map(([w, n]) => `${w} ${Math.round(n)}`).join('\n') + '\n')
+}
+
 /** The licences of everything built in, gathered from what was really used. */
 async function licences(results) {
-  const used = new Set([...Object.values(FONTS).map(f => f.split('/').slice(0, 2).join('/')), ...FACES.map(f => f.pack)])
+  const used = new Set(['subtlex-word-frequencies', ...Object.values(FONTS).map(f => f.split('/').slice(0, 2).join('/')), ...FACES.map(f => f.pack)])
   for (const r of results) for (const f of Object.keys(r.metafile.inputs)) { const m = f.match(/.*node_modules\/((?:@[^/]+\/)?[^/]+)/); if (m) used.add(m[1]) }
   const parts = []
   for (const name of [...used].sort()) {
@@ -80,6 +96,8 @@ async function licences(results) {
 }
 
 await statics()
+await words()
+await buildReader('dist/mac/reader.node')
 if (watch) for (const j of jobs) await (await context(j)).watch()
 else await licences(await Promise.all(jobs.map(j => build(j))))
 console.log(watch ? 'Watching for changes.' : 'Built dist/chrome and dist/mac.')

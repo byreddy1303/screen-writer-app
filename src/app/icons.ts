@@ -24,6 +24,7 @@ export const I = {
   focus: i('M4.5 9V4.5H9M15 4.5h4.5V9M19.5 15v4.5H15M9 19.5H4.5V15'), eye: i('M3.5 12c4-6.5 13-6.5 17 0-4 6.5-13 6.5-17 0z', '<circle cx="12" cy="12" r="2.5"/>'), hide: i('M5 8h14v8H5z', '<path d="M8 8l-3 4M13 8l-6 8M18 8l-6 8M19 12l-3 4" stroke-width="1.3"/>'),
   text: i('M5.500 7.500V5h13v2.500M12 5v14M9.500 19h5'), box: i('M4.500 5.500h15v13h-15zM8 10h8M8 14h5'), size: i('M3.500 18 7 9l3.500 9M4.700 15h4.600M12 18l4.300-12 4.200 12M13.400 14h5.700'),
   bold: t('B', 'font-weight:750'), italic: t('I', 'font-style:italic'), under: t('U', 'text-decoration:underline'), strike: t('S', 'text-decoration:line-through'),
+  dye: i('M12 4.200c3.200 4 5.300 6.700 5.300 9.700a5.300 5.300 0 0 1-10.600 0c0-3 2.100-5.700 5.300-9.700z', '<path d="M9.700 14.300a2.500 2.500 0 0 0 2 2.300"/>'),
   head: t('H', 'font-weight:650'), mark: i('M5 19.5h14M8 15.5l-1.5-1.5 8-9 4 3.5-8 9zM8 15.5h2.5'), link: i('M10 14.5 14.5 10M9.5 8.5l2-2a3.6 3.6 0 0 1 5.5 5.5l-2 2M14.5 15.5l-2 2A3.6 3.6 0 0 1 7 12l2-2'),
   bullet: i('M10 7h9M10 12h9M10 17h9', '<g fill="currentColor" stroke="none"><circle cx="5.7" cy="7" r="1.4"/><circle cx="5.7" cy="12" r="1.4"/><circle cx="5.7" cy="17" r="1.4"/></g>'), number: i('M10 7h9M10 12h9M10 17h9M5 5.5l1.2-.7v4.4M4.8 14.8c1.8-1 2.4.8.2 3.4h2.2'),
   check: i('M4.5 5.5h5v5h-5zM4.5 14h5v5h-5zM13 8h6.5M13 16.5h6.5M5.7 16.5l1.2 1.2 2-2.7'), quote: i('M6 5v14M10 8h9M10 12h9M10 16h6'), code: i('M9 7.5 4.5 12 9 16.5M15 7.5l4.5 4.5-4.5 4.5'), table: i('M4.5 5.5h15v13h-15zM4.5 10h15M4.5 14.3h15M12 5.5v13'),

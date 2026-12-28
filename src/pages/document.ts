@@ -56,7 +56,7 @@ export interface Page {
 export interface Artist {
   /** How tall everything on a changed note slide turns out, with room made for it. */ settle(key: string, b: Board): Promise<Board>
   /** A page written as HTML, drawn as a picture. */ picture_(html: string, w: number, h: number, scale: number): Promise<OffscreenCanvas | null>
-  /** A note slide written out as HTML. */ html(key: string): Promise<string>; /** Loose notes, one after another on A4. */ sheet(title: string, parts: string[]): string; face(key: string, scale: number): Promise<CanvasImageSource | null>; print(keys: string[], scale: number): Promise<Uint8Array | null> }
+  /** A note slide written out as HTML. */ html(key: string): Promise<string>; /** Loose notes, one after another on A4. */ sheet(title: string, parts: string[]): Promise<string>; face(key: string, scale: number): Promise<CanvasImageSource | null>; print(keys: string[], scale: number): Promise<Uint8Array | null> }
 
 export const pathOf = (key: string) => `[data-sheet="${key}"]`
 export const keyOf = (i: Item) => i.anchor?.path.match(/^\[data-sheet="(.+)"\]$/)?.[1]

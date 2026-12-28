@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import type { Native } from '../app/native'
+import type { Guess } from '../core/guesses'
 import type { Bridge } from './bridge'
 
 const bridge: Bridge = {
@@ -19,6 +20,8 @@ const native: Native = {
   shield: on => ipcRenderer.send('shield', on), pageTitle: url => ipcRenderer.invoke('pageTitle', url), peek: url => ipcRenderer.invoke('peek', url), grab: url => ipcRenderer.invoke('grab', url), credits: f => ipcRenderer.invoke('credits', f), tale: n => ipcRenderer.invoke('tale', n), allPictures: f => ipcRenderer.invoke('allPictures', f), refreshTales: () => ipcRenderer.send('refresh'), home: 'https://com.kalyan.kalam', canPrint: true, printPdf: html => ipcRenderer.invoke('printPdf', html), canRead: process.platform === 'darwin', readWords: l => ipcRenderer.invoke('readWords', l), overlay: () => ipcRenderer.send('overlay'),
   view: () => ipcRenderer.invoke('view'), keepCopy: b => ipcRenderer.invoke('keepCopy', b), showCopies: () => ipcRenderer.send('copies'),
   pick: () => ipcRenderer.invoke('pick'), unsaved: is => ipcRenderer.send('unsaved', is), settled: () => ipcRenderer.send('settled'),
+  // Words of explanation come back instead when it can't be done.
+  read: async lines => { const said = (await ipcRenderer.invoke('read', lines)) as Guess[] | string; if (typeof said === 'string') throw new Error(said); return said },
   on: cb => { ipcRenderer.on('kalam', (_e, what, arg) => cb(what, arg)); ipcRenderer.send('ready') },
 }
 contextBridge.exposeInMainWorld('mac', bridge)

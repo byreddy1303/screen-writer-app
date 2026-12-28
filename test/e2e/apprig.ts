@@ -15,7 +15,7 @@ async function hung(path: string): Promise<[string, Buffer | string]> {
 }
 export interface App { browser: Browser; page: Page; base: string; errors: string[]; close(): Promise<void> }
 
-export async function app(o: { width?: number; height?: number; dpr?: number; dark?: boolean; /** Print as the Mac app does, with the same engine. */ print?: boolean; /** What day it is. */ now?: string } = {}): Promise<App> {
+export async function app(o: { width?: number; height?: number; dpr?: number; dark?: boolean; /** Print as the Mac app does, with the same engine. */ print?: boolean; /** What day it is. */ now?: string; /** Read handwriting, as the Mac does: the page's `says` is asked what each line says. */ reads?: boolean } = {}): Promise<App> {
   const server: Server = createServer(async (q, s) => {
     const name = decodeURIComponent(new URL(q.url!, 'http://x').pathname.slice(1))
     if (/^__(pic|poster)\//.test(name)) { const [type, b] = await hung(name.replace(/^__poster\//, '__poster/0/')); s.setHeader('content-type', type); return void s.end(b) }
@@ -24,16 +24,15 @@ export async function app(o: { width?: number; height?: number; dpr?: number; da
   await new Promise<void>(r => server.listen(0, '127.0.0.1', r))
   const base = `http://localhost:${(server.address() as AddressInfo).port}/`, browser = await chromium.launch({ channel: 'chromium', headless: true })
   const ctx = await browser.newContext({ viewport: { width: o.width ?? 1440, height: o.height ?? 860 }, deviceScaleFactor: o.dpr ?? 1, colorScheme: o.dark ? 'dark' : 'light', acceptDownloads: true, permissions: ['clipboard-read', 'clipboard-write'] })
-  if (o.print) {
-    await ctx.exposeFunction('printIt', async (html: string) => {
-      const p = await browser.newPage()
-      try { await p.route('**/__print', r => r.fulfill({ contentType: 'text/html; charset=utf-8', body: html.replaceAll('app://screen-writer/', base) })); await p.goto(`${base}__print`); await new Promise(r => setTimeout(r, 350)); return (await p.pdf({ printBackground: true, preferCSSPageSize: true })).toString('base64') } finally { await p.close() }
-    })
-    // Written as text, because the test runner renames functions passed any other way.
-    await ctx.addInitScript(`{ const no = () => {}, never = async () => false
-      if (parent === window) window.kalam = { touchReady: never, keepKey: never, takeKey: async () => null, dropKey: async () => {}, shield: no, pageTitle: async () => null, peek: async () => null, grab: async () => null, credits: async () => ({}), tale: async () => null, allPictures: async () => 0, refreshTales: no, readWords: async () => [], overlay: no, keepCopy: async () => {}, showCopies: no, pick: async () => null, unsaved: no, settled: no, on: no,
-        canPrint: true, printPdf: async html => Uint8Array.from(atob(await window.printIt(html)), c => c.charCodeAt(0)) } }`)
-  }
+  if (o.print) await ctx.exposeFunction('printIt', async (html: string) => {
+    const p = await browser.newPage()
+    try { await p.route('**/__print', r => r.fulfill({ contentType: 'text/html; charset=utf-8', body: html.replaceAll('app://screen-writer/', base) })); await p.goto(`${base}__print`); await new Promise(r => setTimeout(r, 350)); return (await p.pdf({ printBackground: true, preferCSSPageSize: true })).toString('base64') } finally { await p.close() }
+  })
+  // Written as text, because the test runner renames functions passed any other way.
+  if (o.print || o.reads) await ctx.addInitScript(`{ const no = () => {}, never = async () => false
+    if (parent === window) window.kalam = { touchReady: never, keepKey: never, takeKey: async () => null, dropKey: async () => {}, shield: no, pageTitle: async () => null, peek: async () => null, grab: async () => null, credits: async () => ({}), tale: async () => null, allPictures: async () => 0, refreshTales: no, readWords: async () => [], overlay: no, keepCopy: async () => {}, showCopies: no, pick: async () => null, unsaved: no, settled: no, on: no,
+      ${o.print ? 'canPrint: true, printPdf: async html => Uint8Array.from(atob(await window.printIt(html)), c => c.charCodeAt(0)),' : 'canPrint: false,'}
+      ${o.reads ? 'read: async lines => (await window.says(window.asked = lines)).map(x => (x && typeof x === "object" ? x : { text: x })),' : ''} } }`)
   const page = await ctx.newPage(), errors: string[] = []
   if (o.now) await page.clock.setFixedTime(new Date(o.now))
   page.on('pageerror', e => errors.push(e.message)); page.on('console', m => { if (m.type() === 'error' && !/favicon|404/.test(m.text())) errors.push(m.text()) })

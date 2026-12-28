@@ -56,3 +56,11 @@ dialog.drawing { width: min(1040px, calc(100vw - 40px)) } .halves { display: gri
 /* ---------- typefaces ---------- */
 .menu:has(.faces) { width: 330px; max-width: 330px; max-height: min(560px, calc(100vh - 24px)) } .faces { display: grid; grid-template-columns: 1fr } .menu .faces button { display: block; min-height: 38px; padding: 4px 10px; line-height: 1.35; white-space: nowrap; overflow: hidden; text-overflow: ellipsis } .menu .faces button small { display: inline; font: 450 13px/1.3 var(--ui); margin-left: 10px } .menu .faces .on { background: var(--soft); color: var(--go) } .faces h4 { position: sticky; top: 10px; z-index: 1; background: var(--paper); padding: 6px 0 4px; margin: 6px 10px 0 }
 .tiptap sup, .tiptap sub { font-size: .75em; line-height: 0 }
+/* Words in gold, dye or chalk. Their rules are made as they are needed, in cloths.ts. What lies among them and can't wear it keeps the plain colour. */
+.cloth { -webkit-print-color-adjust: exact; print-color-adjust: exact; box-decoration-break: clone; -webkit-box-decoration-break: clone }
+span.cloth :is(mark, code, .katex), .card.cloth .tiptap :is(mark, code, .katex, .doclink, a, [style*="color"]:not(.cloth)), .card.cloth .tiptap .is-empty::before { -webkit-text-fill-color: currentColor; -webkit-text-stroke: 0 }
+:is(.night #text, .chalk) .tiptap span[style*="--night:"] { color: var(--night) !important }
+.cloth::selection, .cloth ::selection { -webkit-text-fill-color: currentColor }
+/* For print. The box that a word's finish is laid in is a little larger than the word, and all but the middle of it is masked, so its edge is never seen. */
+.cut { display: inline-block; padding: 4px; margin: -6px calc(-.14em - 6px); -webkit-mask: linear-gradient(#000 0 0) 50% 50% / calc(100% - 11px) calc(100% - 11px) no-repeat; mask: linear-gradient(#000 0 0) 50% 50% / calc(100% - 11px) calc(100% - 11px) no-repeat }
+.cut > .cloth { display: inline-block; padding: 2px calc(.14em + 2px) }
