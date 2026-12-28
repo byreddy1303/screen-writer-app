@@ -1,0 +1,14 @@
+name: Joystick
+on: { push: { branches: [joystick] } }
+permissions: { contents: read }
+jobs:
+  probe:
+    strategy: { fail-fast: false, matrix: { mac: [xcode-27, macos-26] } }
+    runs-on: ${{ matrix.mac }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash probe/run.sh
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: "probe-${{ matrix.mac }}", path: out }
