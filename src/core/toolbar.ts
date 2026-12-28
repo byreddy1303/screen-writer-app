@@ -253,6 +253,8 @@ export class Toolbar {
     const m = 14
     this.cramped = false
     if (side && margin.top) el.style.maxHeight = `calc(100vh - ${off.top + m}px)`
+    // Beside a list of pages there is less room for it than the whole window, and what runs off the edge can't be reached.
+    if (!side && margin.left) el.style.maxWidth = `calc(100vw - ${off.left + m}px)`
     el.classList.toggle('small', this.w.prefs.small); el.classList.remove('tight')
     if (side && el.scrollHeight > el.clientHeight + 1) { this.cramped = true; el.classList.add('small') }
     // Where one row can't hold it, everything stands a little closer before a second is begun.

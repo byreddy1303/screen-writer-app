@@ -973,6 +973,8 @@ export class Writer {
     const o = from.origin(), win: Rect = { x: o.x + box.x, y: o.y + box.y, w: box.w, h: box.h }
     const fat: Rect = { x: win.x - 2, y: win.y - 2, w: win.w + 4, h: win.h + 4 }
     const share = (r: Rect) => { const m = meet(fat, r); return (m.w * m.h) / (fat.w * fat.h) }
+    // Whether nearly all of it is where what it is glued to can be seen. Ink that is gets cut at the edges of that, as the thing itself is.
+    const inside = (a: Anchor, home: Element | null) => { const el = thingOf(a, home), seen = el && windowOf(el, false, home); return !!seen && share(seen) >= 0.92 }
     // An underline or a ring belongs to the printed words it marks; anything else to what is behind its middle.
     const flat = win.w > 40 && win.h < win.w / 4, on = (flat || round) && !this.env.homeAt ? this.under(() => markedAt(win, flat ? 'flat' : 'round')) : null
     // Letters of one word must move as one, so writing close in time and place shares its home and anchor.
@@ -983,7 +985,7 @@ export class Writer {
       const q = was.origin(), at = last.a && locate(last.a, q, was.el), still = !last.a || (at && (!last.a.w || !at.w || Math.abs(at.w / last.a.w - 1) < 1e-3))
       const p = at ? { x: q.x + at.x - last.a!.x, y: q.y + at.y - last.a!.y } : q, here: Rect = { ...win, x: win.x - p.x, y: win.y - p.y }, to = alone ? last.one : last.box
       if (still && here.x < to.x + to.w + near && here.x + here.w > to.x - near && here.y < to.y + to.h + near / 2 && here.y + here.h > to.y - near / 2 &&
-        (was.how !== 'in' || share(viewOf(was.el!)) >= 0.6)) {
+        (was.how !== 'in' || share(viewOf(was.el!)) >= 0.6) && (!last.a?.within || inside(last.a, was.el))) {
         last.t = now; last.box = union(last.box, here); last.one = here
         return { layer: last.layer, anchor: last.a, dx: o.x - p.x, dy: o.y - p.y }
       }
@@ -995,10 +997,7 @@ export class Writer {
       const { home, around } = this.env.homeAt ? { home: own ? { how: 'in' as const, el: own } : null, around: null } : this.env.kind === 'note' ? { home: null, around: null } : chooseHome(x, y, share)
       const to = (home && this.layer(`${home.how}:${pathTo(home.el)}`, home.el)) ?? this.layer('page')!, p = to.origin()
       const a = makeAnchor(x, y, p, this.slide !== null, around, to.how === 'in' ? to.el : null, alone ? { r: win, line: flat && on ? on.y : null } : null)
-      if (a && !around) {
-        const el = thingOf(a, to.el), seen = el && windowOf(el, false, to.el)
-        if (seen && share(seen) >= 0.92) a.within = true
-      }
+      if (a && !around && inside(a, to.el)) a.within = true
       const here = { ...win, x: win.x - p.x, y: win.y - p.y }
       this.lastAnchor = { a, box: here, one: here, t: now, layer: to.key }
       return { layer: to.key, anchor: a, dx: o.x - p.x, dy: o.y - p.y }

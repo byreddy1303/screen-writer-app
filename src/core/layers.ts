@@ -933,7 +933,7 @@ const shifted = (a?: Rect, b?: Rect) => !!a !== !!b || (!!a && !!b && Math.abs(a
 const keys = new WeakMap<Anchor, string>()
 /** Things with the same key move as one. What is glued to nothing has none. */
 const keyOf = (i: Item) => (i.anchor ? anchorKey(i) : '')
-const anchorKey = (i: Item) => { const a = i.anchor!; let k = keys.get(a); if (!k) keys.set(a, (k = `${a.path}|${a.text ?? ''}|${a.at ?? ''}${a.side ? 's' : ''}${a.lost ? '-' : ''}|${a.x}|${a.y}|${a.w ?? ''}|${a.near?.[1] ?? ''}`)); return k }
+const anchorKey = (i: Item) => { const a = i.anchor!; let k = keys.get(a); if (!k) keys.set(a, (k = `${a.path}|${a.text ?? ''}|${a.at ?? ''}${a.side ? 's' : ''}${a.lost ? '-' : ''}${a.within ? 'i' : ''}|${a.x}|${a.y}|${a.w ?? ''}|${a.near?.[1] ?? ''}`)); return k }
 
 /** The element a layer belongs to, found again from its key. */
 export const elementFor = (key: LayerKey): Element | null => (key === 'page' || key === 'screen' ? null : find(key.slice(3)))

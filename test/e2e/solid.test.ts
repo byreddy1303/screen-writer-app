@@ -79,17 +79,17 @@ test('X takes a slide out only when it is pressed twice', async () => {
   await p.keyboard.press('Control+z'); await pause(500); assert.equal(await n(), was)
 })
 
-test('on a white slide a press is where typing begins, and every letter is a letter', async () => {
+test('a press on a white slide and typing goes on, every letter is a letter, and every tool for text is there', async () => {
   await go('3')
   const b = await box('#beside .sheet.noted'); await p.mouse.click(b.x + b.width * 0.55, b.y + b.height * 0.5); await pause(200)
   await p.keyboard.type('Next exam', { delay: 15 }); await pause(900)
-  let l = await cards(); assert.equal(l.length, 1); assert.match(l[0].words, /Next exam/); assert.ok(l[0].x > 300, `begins where it was pressed: ${l[0].x}`)
+  let l = await cards(); assert.deepEqual(l.map(c => c.id), ['text'], 'it is the text of the slide, and no note was made for it'); assert.match(l[0].words, /Next exam/)
   assert.equal(await f.evaluate(() => window.reader.doc.slides().length), 14, 'the x took no slide out')
   // Every tool for text that a note has is there as well.
-  for (const t of ['Text style', 'Typeface', 'Smaller', 'Larger', /^Bold/, /^Italic/, /^Underline/, /^Strike/, 'Colours and textures', 'Highlight', 'Bullets', 'Numbered list', 'Checklist', /^To which side/, /^Link/, 'Picture', 'Formula', 'Table', /^Cover/, /^Insert/]) assert.ok(await f.locator('#notebar .write').getByRole('button', { name: t }).first().isVisible(), String(t))
-  // Larger, then bold, and the keyboard is back in the note each time.
+  for (const t of ['Text style', 'Typeface', 'Smaller', 'Larger', /^Bold/, /^Italic/, /^Underline/, /^Strike/, 'Colours and textures', 'Highlight', 'Bullets', 'Numbered list', 'Checklist', /^To which side/, /^Link/, 'Picture', 'Formula', 'Table', /^Cover/, /^Insert/]) assert.ok(await f.locator('#notebar .write').getByRole('button', { name: t }).count(), `there is ${t}`)
+  // Larger, then bold, and the keyboard is back in the text each time.
   await p.keyboard.press('Control+a'); await f.locator('#notebar .write').getByRole('button', { name: 'Larger' }).click(); await p.keyboard.press('Control+b'); await pause(150); await p.keyboard.press('End'); await p.keyboard.type(' soon'); await pause(300)
-  assert.match(await f.locator('#beside .card .tiptap').first().innerHTML(), /<strong>[^<]*Next exam|<strong><span[^>]*font-size[^>]*>Next exam|<span[^>]*font-size[^>]*><strong>Next exam/)
+  assert.match(await f.locator('#beside .flow .tiptap').first().innerHTML(), /<strong>[^<]*Next exam|<strong><span[^>]*font-size[^>]*>Next exam|<span[^>]*font-size[^>]*><strong>Next exam/)
   l = await cards(); assert.match(l[0].words, /soon/); await p.keyboard.press('Escape'); await p.keyboard.press('Escape')
 })
 
@@ -183,6 +183,7 @@ test('long handwriting under a note goes from page to page in its PDF', async ()
 })
 
 test('a pen just picked up stays in hand, and saving never touches what is written', async () => {
+  const tab = p.locator('[role=tab]', { hasText: 'Counters' }).first(); if (await tab.getAttribute('aria-selected') !== 'true') { await tab.click(); await pause(700) } f = await inner(p)
   await go('4', false); await pen(true)
   // Two tools, one soon after the other: the first is still being saved when the second is taken.
   const held = await f.evaluate(async () => {

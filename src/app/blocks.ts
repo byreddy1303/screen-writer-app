@@ -280,24 +280,26 @@ const DocLink = (host: Host) => Node.create({
   },
 })
 
-/** Enter on an empty heading or quote returns to plain text, and ⌘↵ always starts a fresh line below. */
 /**
  * What one undo takes back. Typing goes a stretch at a time. Whatever was
- * pasted, put in or taken out in one go is a stretch of its own, so undoing it
- * doesn't also take back what was typed a moment before.
+ * pasted, put in or taken out in one go begins a stretch of its own, so undoing
+ * it doesn't also take back what was typed a moment before. After something was
+ * put in, so does what follows; but words typed over a selection, or a few more
+ * letters taken out after it, belong with that.
  */
 const Strides = Extension.create({
   name: 'strides',
-  addStorage: () => ({ large: false }),
+  addStorage: () => ({ after: false }),
   dispatchTransaction({ transaction: t, next }) {
     if (!t.docChanged || t.getMeta('addToHistory') === false || t.getMeta('history$')) return next(t)
-    let n = 0
-    for (const m of t.mapping.maps) m.forEach((a, b, c, d) => { n += Math.max(b - a, d - c) })
-    const large = n > 24 || !!t.getMeta('paste')
-    next(large || this.storage.large ? closeHistory(t) : t)
-    this.storage.large = large
+    let out = 0, put = 0
+    for (const m of t.mapping.maps) m.forEach((a, b, c, d) => { out += b - a; put += d - c })
+    const brought = put > 24 || !!t.getMeta('paste')
+    next(brought || out > 24 || this.storage.after ? closeHistory(t) : t)
+    this.storage.after = brought
   },
 })
+/** Enter on an empty heading or quote returns to plain text, and ⌘↵ always starts a fresh line below. */
 const Habits = Extension.create({
   name: 'habits',
   addKeyboardShortcuts() {

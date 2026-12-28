@@ -200,14 +200,14 @@ async function pair(on: boolean, quiet = false) {
 }
 /** The tray keeps clear of the bar at the top, the list of pages, and the buttons at the side of the page. */
 const RAIL = 50, clearings = () => { w?.inset(full() ? 0 : HEAD, side(), full() ? 0 : RAIL + (paired() ? wide() : 0)); makeWay() }
-/** A slide shown by itself is laid out in what the tray leaves free, wherever that stands. */
+/** Slides are laid out in what the tray leaves free. Standing at a side it would hide that side of all of them; at the foot, only of one shown by itself. */
 let way = { top: 0, bottom: 0, left: 0, right: 0 }
 function makeWay() {
-  const at = w && slides() && !paired() && !full() ? w.bar.place : null, next = { top: 0, bottom: 0, left: 0, right: 0, ...(at && { [at.edge]: at.deep }) }
+  const at = w && !full() ? w.bar.place : null, next = { top: 0, bottom: 0, left: 0, right: 0, ...(at && ((slides() && !paired()) || /left|right/.test(at.edge)) && { [at.edge]: at.deep }) }
   if (Object.entries(next).every(([k, v]) => way[k as keyof typeof way] === v)) return
   way = next
   for (const [k, v] of Object.entries(way)) if (k !== 'bottom') document.body.style.setProperty(`--tray-${k}`, `${v}px`)
-  if (slides() && !custom && els.get(doc.order[now])?.parentElement === stage) refit()
+  if (!custom && els.get(doc.order[now])?.parentElement === stage) refit()
 }
 /** Share the window out again. */
 function fitPair() {
