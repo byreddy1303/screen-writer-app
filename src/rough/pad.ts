@@ -393,7 +393,7 @@ export class Pad {
     root.append(this.ghost, this.pad, this.pill, this.calc.el, this.tip)
 
     drag(this.head, e => ((e.target as Element).closest('button') ? undefined : this.carry(e)))
-    this.head.addEventListener('dblclick', e => { if (!(e.target as Element).closest('button')) this.stand(this.prefs.place === 'free' ? 'full' : 'free') })
+    this.head.addEventListener('dblclick', e => { if (!(e.target as Element).closest('button') && !this.board.beside(e)) this.stand(this.prefs.place === 'free' ? 'full' : 'free') })
     drag(this.pill, e => {
       const r = this.pill.getBoundingClientRect(), dx = e.clientX - r.left, dy = e.clientY - r.top, x0 = e.clientX, y0 = e.clientY
       let moved = false
@@ -403,6 +403,12 @@ export class Pad {
         if (done) { if (moved) this.keep({}); else this.show() }
       }
     })
+
+    // A stroke often begins a hair beside the paper: on the header, which would carry the whole sheet along, on the bar, or on the tools below.
+    this.pad.addEventListener('pointerdown', e => {
+      if (e.button || !/^(pen|marker|eraser)$/.test(this.prefs.tool) || (e.target as Element).closest('button, .pull, .board') || !this.board.beside(e)) return
+      e.stopPropagation(); this.board.begin(e)
+    }, true)
 
     // The page hears nothing of what is done here, and nothing here takes its keyboard.
     for (const t of ['pointerdown', 'pointerup', 'pointermove', 'pointercancel', 'mousedown', 'mouseup', 'mousemove', 'click', 'dblclick', 'auxclick', 'contextmenu', 'touchstart', 'touchmove', 'touchend', 'wheel', 'keydown', 'keyup', 'keypress']) root.addEventListener(t, e => e.stopPropagation())

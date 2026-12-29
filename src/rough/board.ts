@@ -358,6 +358,13 @@ export class Board {
     return clamp(Math.pow(e.pressure, 1.8 - 1.4 * this.feel.touch), 0.02, 1)
   }
 
+  /** Whether this is just outside the paper, within a few points of its edge. */
+  beside(e: { clientX: number; clientY: number }): boolean {
+    const r = this.el.getBoundingClientRect(), out = Math.max(r.left - e.clientX, e.clientX - r.right, r.top - e.clientY, e.clientY - r.bottom)
+    return out >= 0 && out < 6
+  }
+  /** A stroke that begins there is meant for the paper all the same. */
+  begin(e: PointerEvent) { this.down(e) }
   private down = (e: PointerEvent) => {
     if (this.g) {
       // The end of the last stroke never reached us, as when another window came up in the middle of it.
@@ -521,6 +528,8 @@ export class Board {
   }
   private commit(l: Live) {
     clearTimeout(l.held)
+    // A press beside the paper that never came on to it leaves nothing.
+    if (pairs(l.pts).every(([x, y]) => x < 0 || y < 0 || x > this.w || y > this.h)) return
     const made: Stroke = { ...(l.formed ?? this.stroke(l, true)), id: uid(), z: this.doc.topZ + 1 }
     this.formed = l.formed && isFormed(made) && !l.marker ? made.id : null
     this.doc.change([], [made])

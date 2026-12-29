@@ -216,6 +216,10 @@ test('on the paper the pen always writes: at its edges, in its corners, and wher
   await writes(p, squiggle(X + 60, Y + 200), 'in the middle')
   for (const y of [40, 130, 260, 390]) await writes(p, squiggle(R - 4, Y + y, -50), `begun at the right edge, ${y} down`)
   await writes(p, squiggle(X + 60, F - 20), 'at the foot'); for (const x of [30, 70, 120]) await writes(p, squiggle(R - x, F - 22, 24, 4), `at the foot, ${x} from the right`); await writes(p, squiggle(X + 3, F - 60, 30), 'at the left edge')
+  // A pen starts a hair beside the paper easily: on the header, which carries the whole sheet about, on the bar, on the tools.
+  const stands = () => p.locator('.pad').boundingBox(), at = await stands()
+  await writes(p, straight([X + 260, Y - 3], [X + 268, Y + 24]), 'begun above the paper'); await writes(p, straight([R + 3, Y + 100], [R - 20, Y + 118]), 'begun on the bar'); await writes(p, straight([X + 180, F + 2], [X + 190, F - 24]), 'begun below it'); assert.deepEqual(await stands(), at, 'the sheet stands where it stood')
+  const n = await ink(p, 'n'); await p.mouse.click(X + 260, Y - 3); await p.mouse.dblclick(X + 262, Y - 3); await pause(80); assert.equal(await ink(p, 'n'), n, 'a press there that never comes on to the paper leaves nothing'); assert.deepEqual(await stands(), at)
   await fresh(p, 500)
   // A tree, two states with an arrow between them, a table. Each line begins just where another ended.
   await writes(p, straight([X + 200, Y + 40], [X + 120, Y + 120]), 'a branch', 650); await writes(p, straight([X + 122, Y + 122], [X + 70, Y + 200]), 'the next one from its end', 650); await writes(p, straight([X + 122, Y + 122], [X + 170, Y + 200]), 'and another')
