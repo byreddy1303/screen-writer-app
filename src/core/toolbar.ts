@@ -121,6 +121,7 @@ export class Toolbar {
         this.toolButton('note', ICON.note, undefined, 'note'),
         this.toolButton('stamp', ICON.stamp, undefined, 'stamp'),
         ...(w.env.picture ? [this.button('picture', 'Add a picture', undefined, ICON.picture, () => w.env.picture!())] : []),
+        ...(w.env.ready ? [this.button('ready', 'Ready-made drawings: K-maps, tables, trees', 'K', ICON.frames, () => w.env.ready!())] : []),
         this.toolButton('cover', ICON.cover)),
       group(this.toolButton('laser', ICON.laser), this.toolButton('fade', ICON.fade), this.toolButton('spot', ICON.spot)),
       group(
@@ -564,9 +565,9 @@ export class Toolbar {
         {
         const keys = (l: readonly (readonly [string, string])[]) => h('dl', {}, ...l.flatMap(([k, v]) => [h('dt', {}, h('kbd', {}, k)), h('dd', {}, v)]))
         // Beside a slide the notes come first, since those are the keys less likely to be known.
-        if (w.kind === 'sheet') kids.push(h('h2', {}, 'Notes and typing, with the pen down'), keys([['B', 'Show or hide notes'], ['N', 'New note, or type on a page'], ['S', 'Cut a part out'], ['⇥', 'Add a branch'], ['⇧↵', 'Add the next one'], ['↵', 'Write in it'], ['Space', 'Open it large'], ['M', 'Shrink it'], ['F', 'Fold its branch'], ['J', 'Join it to…'], ['L', 'Arrange them all'], ['1 – 6', 'Mark it']]))
+        if (w.kind === 'sheet') kids.push(h('h2', {}, 'Notes and typing, with the pen down'), keys([['B', 'Show or hide notes'], ['N', 'New note, or type on a page'], ['S', 'Cut a part out'], ['⇥', 'Add a branch'], ['⇧↵', 'Add the next one'], ['↵', 'Write in it'], ['Space', 'Open it large'], ['M', 'Shrink it'], ['F', 'Fold its branch'], ['J', 'Join it to…'], ['L', 'Arrange them all'], ...(w.env.ready ? [['K', 'Ready-made drawing'] as const] : []), ['1 – 6', 'Mark it']]))
         kids.push(h('h2', {}, 'While a pen is in hand'), keys([
-          ['P', 'Last pen'], ['H', 'Highlighter'], ['A', 'Free-form highlight'], ['E', 'Eraser'], ['S', 'Select'], ...(w.env.read ? [['W', 'Turn what I wrote into neat words'] as const] : []), ['G', 'Shapes'], ['U', 'Wavy underline'], ['T', 'Text'], ['N', 'Sticky note'], ['B', 'Block prints'],
+          ['P', 'Last pen'], ['H', 'Highlighter'], ['A', 'Free-form highlight'], ['E', 'Eraser'], ['S', 'Select'], ...(w.env.read ? [['W', 'Turn what I wrote into neat words'] as const] : []), ['G', 'Shapes'], ['U', 'Wavy underline'], ['T', 'Text'], ['N', 'Sticky note'], ...(w.env.ready ? [['K', 'Ready-made drawing'] as const] : []), ['B', 'Block prints'],
           ['C', 'Cover'], ['L', 'Laser'], ['F', 'Fading ink'], ['O', 'Spotlight'], ['1 – 6', 'Colours'], ['[  ]', 'Thinner, thicker'],
           ['⌘Z', 'Undo'], ['⇧⌘Z', 'Redo'], ['M', 'Smaller tray'], ['Esc', 'Use the page'], ...(w.env.rough ? [['R', 'Rough sheet'] as const] : []), ...(w.pager ? [['←  →', 'Turn slides'] as const, ['X', 'Leave slide out'] as const] : []),
         ]))

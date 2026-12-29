@@ -2,7 +2,7 @@ import { bounds, transform } from '../core/geometry'
 import type { Item } from '../core/types'
 import type { Artist, Doc } from '../pages/document'
 import { keyOf, pathOf } from '../pages/keys'
-import { ACROSS, amend, around, boxOf, cardOf, folded, meets, TEXT, wideOf, type Board, type Box, type Card, type Size } from './graph'
+import { ACROSS, amend, APART, around, boxOf, cardOf, folded, meets, TEXT, wideOf, type Board, type Box, type Card, type Size } from './graph'
 import { shutIn } from './keep'
 
 /**
@@ -72,6 +72,25 @@ export function patches(doc: Doc, items: readonly Item[], key: string, b: Board,
     out.push({ ...around([one, ...near]), items: [item, ...near.flatMap(o => o.items)], parts: [...parts, ...near.flatMap(o => o.parts)] })
   }
   return out.map((o, i) => ({ ...o, id: `ink:${i}` }))
+}
+/**
+ * A card has grown: whatever it now covers goes down out of its way, and so on from there. Handwriting goes together, all of it by as much, so
+ * that its lines keep their distance. The patches given are moved themselves; `land` says where a card may come to rest,
+ * and `stay` which are meant to lie where they do.
+ */
+export function makeRoom(b: Board, id: string, size: (id: string) => Size, ink: Patch[], land: (id: string, y: number) => number = (_, y) => y, stay?: ReadonlySet<string>): Board {
+  const gone = folded(b), at = new Map(b.cards.filter(c => !gone.has(c.id)).map(c => [c.id, boxOf(c, size)])), me = at.get(id), queue: Box[] = me ? [me] : [], under = (a: Box, o: Box) => meets(a, o, 4) && o.y + o.h / 2 > a.y + Math.min(a.h / 2, 40)
+  let moved = false
+  for (let i = 0; queue.length && i < 400; i++) {
+    const a = queue.shift()!, all = new Set(ink.filter(p => p !== a && under(a, p)))
+    if (all.size) {
+      const by = a.y + a.h + APART - Math.min(...[...all].map(p => p.y))
+      for (let more = true; more;) { more = false; for (const p of ink) if (p !== a && !all.has(p) && [...all].some(q => meets({ ...q, y: q.y + by }, p, 4))) { all.add(p); more = true } }
+      for (const p of all) { p.y += by; queue.push(p) }
+    }
+    for (const [k, o] of at) if (k !== id && o !== a && !stay?.has(k) && under(a, o)) { o.y = land(k, a.y + a.h + APART); moved = true; queue.push(o) }
+  }
+  return moved ? { ...b, cards: b.cards.map(c => { const o = at.get(c.id); return o && o.y !== c.y ? { ...c, y: Math.round(o.y) } : c }) } : b
 }
 /** A board on which that handwriting counts as if it were notes, so that nothing is put down on top of it. */
 export const crowded = (b: Board, l: readonly Patch[]): Board => (l.length ? { ...b, cards: [...b.cards, ...l.map(({ id, x, y, w, h }): Card => ({ id, x, y, w, h, at: 0, doc: { type: 'doc' } }))] } : b)

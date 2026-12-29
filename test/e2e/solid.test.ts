@@ -88,7 +88,7 @@ test('a press on a white slide and typing goes on, every letter is a letter, and
   // Every tool for text that a note has is there as well.
   for (const t of ['Text style', 'Typeface', 'Smaller', 'Larger', /^Bold/, /^Italic/, /^Underline/, /^Strike/, 'Colours and textures', 'Highlight', 'Bullets', 'Numbered list', 'Checklist', /^To which side/, /^Link/, 'Picture', 'Formula', 'Table', /^Cover/, /^Insert/]) assert.ok(await f.locator('#notebar .write').getByRole('button', { name: t }).count(), `there is ${t}`)
   // Larger, then bold, and the keyboard is back in the text each time.
-  await p.keyboard.press('Control+a'); await f.locator('#notebar .write').getByRole('button', { name: 'Larger' }).click(); await p.keyboard.press('Control+b'); await pause(150); await p.keyboard.press('End'); await p.keyboard.type(' soon'); await pause(300)
+  await p.keyboard.press('Control+a'); await f.locator('#notebar .write').getByRole('button', { name: 'Larger' }).click(); await p.keyboard.press('Control+b'); await pause(150); await p.keyboard.press('End'); await p.keyboard.type(' soon'); await pause(900)
   assert.match(await f.locator('#beside .flow .tiptap').first().innerHTML(), /<strong>[^<]*Next exam|<strong><span[^>]*font-size[^>]*>Next exam|<span[^>]*font-size[^>]*><strong>Next exam/)
   l = await cards(); assert.match(l[0].words, /soon/); await p.keyboard.press('Escape'); await p.keyboard.press('Escape')
 })

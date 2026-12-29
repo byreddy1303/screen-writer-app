@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Item } from '../../src/core/types'
-import { carried, spread, unfolded } from '../../src/notes/carry'
+import { carried, makeRoom, patches, spread, unfolded } from '../../src/notes/carry'
 import { ACROSS, addCard, amend, branch, cardOf, EMPTY, opened, redone, remove, shrunk, SLIDE, treeOf, wideOf, type Board } from '../../src/notes/graph'
 import { bounds } from '../../src/core/geometry'
 import type { Artist, Doc } from '../../src/pages/document'
@@ -66,4 +66,14 @@ test('undo changes only what that step had changed, whatever has been done there
   const mean = amend(after, ids[2], { x: 500 }), again = redone(mean, after, before); assert.equal(again.cards.length, 3); assert.equal(cardOf(again, ids[2])!.x, 500); assert.equal(again.links.length, before.links.length)
   // Only the part of a note that the step had touched goes back.
   const coloured = amend(b, ids[2], { hue: 3 }), written = amend(coloured, ids[2], { doc: { type: 'doc', content: [] } }), plain = redone(written, coloured, b); assert.equal(cardOf(plain, ids[2])!.hue, undefined); assert.ok(cardOf(plain, ids[2])!.doc)
+})
+
+test('under a note that grows, handwriting goes down as one piece, and pushes what is typed below it', () => {
+  let b: Board = EMPTY; const a = addCard(b, { x: 26, y: 26 }, { id: SLIDE }); b = a.board; const c = addCard(b, { x: 26, y: 330 }, { id: SLIDE }); b = c.board
+  // Three lines of writing under the first note, a note under them, and a line far off to the side.
+  const ink = [line('one', 60, 160), line('two', 60, 200), line('three', 60, 240), line('beside', 500, 200)], all = patches(docOf(b), ink, KEY, b, size(b, { [a.card.id]: 100, [c.card.id]: 60 })), at = () => all.map(p => Math.round(p.y)), was = at(); assert.equal(all.length, 4)
+  const next = makeRoom(b, a.card.id, size(b, { [a.card.id]: 190, [c.card.id]: 60 }), all), by = at().map((y, i) => y - was[i]); assert.ok(by[0] > 0); assert.deepEqual(by, [by[0], by[0], by[0], 0], 'the lines keep their distance, and the one beside stays')
+  assert.ok(Math.min(...all.slice(0, 3).map(p => p.y)) >= 26 + 190, 'clear of the note'); assert.ok(cardOf(next, c.card.id)!.y >= Math.max(...all.slice(0, 3).map(p => p.y + p.h)), 'and the note below is clear of them'); assert.equal(cardOf(next, a.card.id)!.y, 26)
+  // Growing by less than there is room for moves nothing.
+  const same = patches(docOf(b), ink, KEY, b, size(b, { [a.card.id]: 100, [c.card.id]: 60 })), old = same.map(p => p.y); assert.equal(makeRoom(b, a.card.id, size(b, { [a.card.id]: 110, [c.card.id]: 60 }), same), b); assert.deepEqual(same.map(p => p.y), old)
 })

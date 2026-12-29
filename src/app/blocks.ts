@@ -22,6 +22,8 @@ import { draw } from '../notes/diagram'
 import { editDiagram } from '../notes/drawing'
 import type { DiagramKind } from '../notes/paste'
 import { momentOf, videoOf } from '../platform/peek'
+import type { Kept } from '../ready/read'
+import type { View } from '../ready/view'
 import { Cloth } from './cloths'
 import { I } from './icons'
 import { h } from './ui'
@@ -31,7 +33,7 @@ export const freshId = () => crypto.randomUUID().slice(0, 8)
 declare module '@tiptap/core' {
   interface Commands<ReturnType> {
     hide: { toggleHide(): ReturnType }
-    blocks: { addPicture(a: { src: string; w?: number; caption?: string }): ReturnType; addHand(a?: { h?: number; paper?: string }): ReturnType; addBorder(a?: { border?: Border; way?: number }): ReturnType; addDocLink(a: { id: string; page?: string; label: string; kind: string }): ReturnType; addDiagram(a: { code: string; kind: DiagramKind; hand?: boolean; w?: number }): ReturnType; addWebCard(a: { url: string; title?: string; site?: string; about?: string; src?: string }): ReturnType }
+    blocks: { addPicture(a: { src: string; w?: number; caption?: string }): ReturnType; addHand(a?: { h?: number; paper?: string }): ReturnType; addBorder(a?: { border?: Border; way?: number }): ReturnType; addDocLink(a: { id: string; page?: string; label: string; kind: string }): ReturnType; addDiagram(a: { code: string; kind: DiagramKind; hand?: boolean; w?: number }): ReturnType; addWebCard(a: { url: string; title?: string; site?: string; about?: string; src?: string }): ReturnType; addReady(a: { fig: string; name: string; kept?: Kept; k?: number }): ReturnType }
   }
 }
 
@@ -48,6 +50,8 @@ export interface Host {
   adopt?(src: string): Promise<string | null>
   /** Always on white, whatever the hour. */
   white?: boolean
+  /** Ready-made drawings can be changed here, even while nothing is being written. A page they stand on by themselves moves, copies and takes them away as its own. */
+  ready?: { haul?(el: HTMLElement, e: PointerEvent): void; drop?(el: HTMLElement): boolean; twin?(el: HTMLElement): boolean; out?(el: HTMLElement): (() => void) | null }
 }
 
 /* ---------- words to hide ---------- */
@@ -237,6 +241,44 @@ const Diagram = (host: Host) => Node.create({
   },
 })
 
+/* ---------- ready-made drawings ---------- */
+
+/** Whether it lies on something dark: a blackboard, or a note at night. */
+const darkUnder = (el: Element) => !!el.closest('.chalk') || (document.documentElement.classList.contains('night') && !el.closest('.noted'))
+/** A K-map, a schedule, a parse table: drawn from what the question gives, to be filled in and checked. All that is kept is which it is and what was put into it. */
+const Ready = (host: Host) => Node.create({
+  name: 'ready', group: 'block', atom: true, draggable: true,
+  addAttributes: () => ({ fig: { default: '', rendered: false }, name: { default: '', rendered: false }, kept: { default: null, rendered: false }, k: { default: null, rendered: false }, open: { default: false, rendered: false } }),
+  parseHTML: () => [{ tag: 'div[data-ready]', getAttrs: e => { let kept: Kept | null = null; try { kept = JSON.parse(e.dataset.kept || 'null') as Kept | null } catch { /* it comes with nothing in it */ } return { fig: e.dataset.ready, name: e.dataset.name ?? '', kept, k: +(e.dataset.k ?? 0) || null, open: e.dataset.open === '1' } } }],
+  renderHTML: ({ node: { attrs: a }, HTMLAttributes }) => ['div', mergeAttributes(HTMLAttributes, { 'data-ready': a.fig, 'data-name': a.name, 'data-kept': a.kept ? JSON.stringify(a.kept) : null, 'data-k': a.k, 'data-open': a.open ? '1' : null })],
+  renderMarkdown: node => { const l = Object.values((node.attrs?.kept as Kept | null)?.v ?? {}).filter(x => typeof x === 'string' && x.trim()).map(x => String(x).trim().replace(/\s*\n\s*/g, '; ')); return `**${node.attrs?.name || 'Drawing'}**${l.length ? `: ${l.join('. ')}` : ''}` },
+  addCommands() { return { addReady: a => ({ commands }) => commands.insertContent({ type: this.name, attrs: a }) } },
+  addNodeView() {
+    return ({ node, editor, getPos, HTMLAttributes }) => {
+      let now = node, view: View | undefined, gone = false
+      const made = () => ({ fig: String(now.attrs.fig), kept: (now.attrs.kept ?? {}) as Kept, k: now.attrs.k as number | null, open: !!now.attrs.open })
+      const at = (f: (p: number) => ReturnType<typeof editor.state.tr.delete>) => { const p = getPos(); if (p !== undefined) editor.view.dispatch(f(p)) }
+      const dom = h('div', { ...HTMLAttributes, class: 'readymade coming', contenteditable: 'false', role: 'group' })
+      // What draws them is large, so it is only loaded once there is one to draw.
+      void import('../ready/view').then(({ View }) => {
+        if (gone) return
+        view = new View(dom, {
+          night: () => darkUnder(dom), paper: () => (dom.closest('.typed') ? 'var(--page)' : dom.closest('.noted') ? '#fff' : 'var(--paper)'), free: () => !!host.ready || editor.isEditable,
+          keep: a => at(p => editor.state.tr.setNodeMarkup(p, undefined, { ...now.attrs, ...a })),
+          drop: () => { if (!host.ready?.drop?.(dom)) at(p => editor.state.tr.delete(p, p + now.nodeSize)) },
+          twin: () => { if (!host.ready?.twin?.(dom)) at(p => editor.state.tr.insert(p + now.nodeSize, now.type.create({ ...now.attrs, id: null }))) },
+          ...(host.ready?.haul && { haul: (e: PointerEvent) => host.ready!.haul!(dom, e) }), out: () => host.ready?.out?.(dom) ?? null,
+        })
+        view.show(made()); dom.classList.remove('coming')
+      }, () => { dom.classList.remove('coming'); dom.append(h('p', { class: 'why' }, 'This drawing couldn’t be loaded. Close the page and open it again.')) })
+      return {
+        dom, update: n => { if (n.type !== now.type) return false; now = n; view?.show(made()); return true }, destroy: () => { gone = true; view?.destroy() },
+        stopEvent: e => !!(e.target as HTMLElement).closest?.('.grip, input, button, [data-slot]'), ignoreMutation: () => true,
+      }
+    }
+  },
+})
+
 /** A web address with what it leads to: its name, what it is about, and a picture. */
 const WebCard = (host: Host) => Node.create({
   name: 'webCard', group: 'block', atom: true, draggable: true,
@@ -349,7 +391,7 @@ export function blocks(host: Host, place: (node: { type: { name: string }; attrs
     Highlight.configure({ multicolor: true }), Subscript, Superscript, TextStyle, Color, Cloth, FontFamily, FontSize, TextAlign.configure({ types: ['heading', 'paragraph'] }),
     Details.configure({ persist: true, openWithoutDelay: true }), DetailsSummary, DetailsContent, Mathematics.configure({ inlineOptions: math(false), blockOptions: math(true), katexOptions: { throwOnError: false } }),
     Placeholder.configure({ placeholder: ({ node }) => place(node), includeChildren: true, showOnlyCurrent: true }),
-    UniqueID.configure({ attributeName: 'id', types: ['paragraph', 'heading', 'codeBlock', 'picture', 'hand', 'border', 'blockMath', 'details', 'table', 'diagram', 'webCard'], generateID: freshId }),
-    Markdown, Hide, Picture(host), Hand(host), Divider(host), DocLink(host), Diagram(host), WebCard(host), Strides, Habits,
+    UniqueID.configure({ attributeName: 'id', types: ['paragraph', 'heading', 'codeBlock', 'picture', 'hand', 'border', 'blockMath', 'details', 'table', 'diagram', 'webCard', 'ready'], generateID: freshId }),
+    Markdown, Hide, Picture(host), Hand(host), Divider(host), DocLink(host), Diagram(host), WebCard(host), Ready(host), Strides, Habits,
   ]
 }

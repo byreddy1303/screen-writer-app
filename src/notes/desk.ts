@@ -2,9 +2,9 @@ import type { Editor, JSONContent } from '@tiptap/core'
 import type { Transaction } from '@tiptap/pm/state'
 import type { EditorView } from '@tiptap/pm/view'
 import { borderMenu, editMath, followLink, putIn } from '../app/asks'
-import { blocks, type Host } from '../app/blocks'
+import { blocks, freshId, type Host } from '../app/blocks'
 import { suggest } from '../app/suggest'
-import { Typing } from '../app/typing'
+import { openFor, Typing } from '../app/typing'
 import { h, menu, open, pageFor, type Choice } from '../app/ui'
 import { fetchPicture, lookAt } from '../app/web'
 import { faceOf } from '../core/faces'
@@ -14,13 +14,14 @@ import { FONTS, type Item, type Prefs } from '../core/types'
 import { uid, type Writer } from '../core/writer'
 import { isNotes, pathOf, type Doc } from '../pages/document'
 import { keyOf } from '../pages/keys'
+import type { Kept } from '../ready/read'
 import { files, kv } from '../platform/kv'
 import { wordsKey, type Meta } from '../platform/library'
 import { draw } from './diagram'
 import { ACROSS, addCard, amend, amendLink, APART, around, arrange, boxOf, branch, CARD, cardOf, clearOf, copyIn, copyOut, EDGE, EMPTY, folded, freshSize, hang, HUES, makeWay, MARKS, meets, newId, nodesOf, opened, pinsOf, placeFor, placeOn, redone, remove, roomFor, settled, sheetFor, shift, shrunk, sizeIn, SLIDE, stretch, TEXT, tie, treeOf, untie, wideOf, type Board, type Box, type Card, type Link, type Look, type MarkKind, type More, type Size, type Spot, type Way } from './graph'
 import { carried, crowded, lyingOn, patches, taken, uncrowded, type Patch } from './carry'
-import { cursorAt, Flow, freshLine, pasteInto } from './flow'
-import { blank, titleOf, wordsOf } from './keep'
+import { cursorAt, Flow, freshLine, pasteInto, roomOf } from './flow'
+import { blank, drawingIn, titleOf, wordsOf } from './keep'
 import { boxed, dropOf, PAD, roomAt, seat, settingOf, shows, startAt, TYPE, within, type Setting } from './onpage'
 import { read, sectionCount, sections, type Section } from './paste'
 import { hueOf, NoteSlide, type Hand } from './slide'
@@ -56,8 +57,10 @@ const lookOf = (on: Setting | null, t: Prefs['text']): Partial<Card> => ({
   ...(shows(on, t.color) && { ink: t.color, ...(t.finish && { finish: t.finish }) }), ...(t.size !== 22 && { size: Math.max(0.6, Math.min(4, Math.round((t.size / 22) * 100) / 100)) }), ...(t.face ? { font: faceOf(t.face) } : t.font !== 'sans' && { font: FONTS[t.font] }),
 })
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
-const away = '.float, .menu, dialog, #notebar, #cardbar, #toast, #wall'
+const away = '.float, .rfloat, .menu, dialog, #notebar, #cardbar, #toast, #wall'
 
+/** One thing that was done to a board, as it is kept for undo. */
+interface Done { key: string; before: Board; after: Board; also: Also }
 /**
  * Runs the notes: which cards are picked, the one being written in, dragging,
  * the keyboard, the clipboard and undo. The reader shows the note slides and
@@ -79,7 +82,7 @@ export class Desk implements Hand {
   private timer = 0
   private chain: Promise<void> = Promise.resolve()
   /** The latest thing done, so that what settles by itself afterwards is undone with it. */
-  private last: { key: string; before: Board; after: Board; also: Also } | null = null
+  private last: Done | null = null
   /** White slides waiting for their first note, by page. */
   private waiting = new Map<string, string>()
   private urls = new Map<string, Promise<string | null>>()
@@ -123,6 +126,30 @@ export class Desk implements Hand {
     takePen: () => this.r.w.setMode('draw'),
     openDoc: (id, page) => { if (id !== this.r.meta.id) return open(pageFor(id, page)); if (page) void this.r.go(page) },
     adopt: async src => { const b = await fetchPicture(src); return b ? this.addFile(b) : null },
+    ready: { haul: (el, e) => this.haul(el, e), drop: el => this.alone(el, () => this.erase()), twin: el => this.alone(el, c => void this.putReady({ ...drawingIn(c)!.attrs as { fig: string; name: string }, kept: { ...(drawingIn(c)!.attrs?.kept as Kept | null), t: undefined } })), out: el => { const key = this.slideAt(el)?.key; return key && el.closest('.flow') ? () => void this.flow.outOf(key, el) : null } },
+  }
+  /** Do something to the card that a drawing has to itself. False where it is part of something longer. */
+  private alone(el: HTMLElement, f: (c: Card) => void): boolean {
+    const s = this.slideAt(el), id = el.closest<HTMLElement>('.card')?.dataset.card, c = s && id ? cardOf(this.boardOf(s.key), id) : undefined
+    if (!s || !c || !drawingIn(c)) return false
+    this.done(); this.pick(s.key, [c.id], null, false); f(c); if (this.r.w.mode === 'draw') this.pick(null)
+    return true
+  }
+  /** Taken hold of by the small bar over it, which can be done with the pen out as well. What is written on it goes along. */
+  private haul(el: HTMLElement, e: PointerEvent) {
+    const s = this.slideAt(el), id = el.closest<HTMLElement>('.card')?.dataset.card
+    if (!s || !id) return
+    this.done(); this.lift(s, e, id)
+    if (this.r.w.mode === 'draw') addEventListener('pointerup', () => setTimeout(() => { if (this.r.w.mode === 'draw') this.pick(null) }), { once: true })
+  }
+  /** Put a ready-made drawing on a page or a white slide, and open its panel. Its rows are about as tall as the lines of ruled paper, unless it is too wide for that. */
+  async putReady(f: { fig: string; name: string; kept?: Kept }, key = this.target(), at?: { x: number; y: number }) {
+    const { usualOf } = await import('../ready/view'), on = this.setting(key), { w } = usualOf(f.fig, f.kept), room = on ? roomAt(on, on.left) - 30 : 700, k = Math.round(Math.max(0.6, Math.min(1, room / w)) * 100) / 100, id = freshId()
+    // Near the side of the page there isn't room for all of it, so it begins further in.
+    const to = at && on ? { x: Math.max(4, Math.min(at.x, on.w - w * k - 34)), y: at.y } : at
+    const node = { type: 'ready', attrs: { id, fig: f.fig, name: f.name, kept: f.kept ?? null, k } }, [card] = await this.put_([{ type: 'doc', content: [node] }], key, { at: to, room: await roomOf(node) })
+    if (this.r.w.mode === 'draw') this.pick(null)
+    void openFor(id); return card
   }
 
   /* ---------- what is on show ---------- */
@@ -155,6 +182,8 @@ export class Desk implements Hand {
     if (this.slides.has(key)) return this.fit(key)
     const s = new NoteSlide(key, el, this); el.classList.toggle('listed', this.list && isNotes(key))
     this.slides.set(key, s); this.fit(key)
+    // What stands in the text of a slide may be about to become larger or smaller. This is the last moment to see what lies where.
+    for (const what of ['stir', 'pointerdown']) s.board.addEventListener(what, e => { if ((e.target as Element).closest('.flow')) this.flow.grip(key) }, true)
     s.board.addEventListener('dragstart', e => { if (!this.editing || !this.view(this.editing)?.el.contains(e.target as Node)) e.preventDefault() })
     el.addEventListener('dblclick', this.double); el.addEventListener('contextmenu', this.context); el.addEventListener('change', this.ticked, true)
   }
@@ -179,7 +208,8 @@ export class Desk implements Hand {
     if (!on) for (const k of this.slides.keys()) this.flow.catchUp(k)
     this.r.w.refresh(); this.onlook()
   }
-  redraw() { for (const s of this.slides.values()) s.draw() }
+  /** The paper may be of another colour now, which drawings have to go along with. */
+  redraw() { for (const s of this.slides.values()) s.draw(); dispatchEvent(new Event('repaper')) }
   /** The notebook has other paper now: what is typed moves to the nearest line of that. */
   reseat() {
     for (const key of this.r.doc.meta.typed ?? []) { const on = this.setting(key), b = this.boardOf(key); if (on && b.cards.length) this.quiet(key, { ...b, cards: b.cards.map(c => ({ ...c, y: seat(on, c, c.y) })) }) }
@@ -216,14 +246,15 @@ export class Desk implements Hand {
     // It is part of what was done last, and goes back with it. While a note is being written, that is seen to when it is done.
     if (mine && this.editing?.key !== key) doc.extend(mine.also, moved.flatMap(i => doc.get(i.id) ?? []), moved); else doc.amend(moved)
   }
-  /** Something was done to a note slide, and can be undone, with any ink that went with it. */
-  change(key: string, next: Board, ink: { del: Item[]; add: Item[] } = { del: [], add: [] }, before = this.boardOf(key)) {
+  /** Something was done to a note slide, and can be undone, with any ink that went with it. `along` makes it part of what was done just before. */
+  change(key: string, next: Board, ink: { del: Item[]; add: Item[] } = { del: [], add: [] }, before = this.boardOf(key), along = false) {
     next = this.inside(key, next)
     if (next === before && !ink.del.length && !ink.add.length) return
     this.adopt(key)
-    const s = (this.last = { key, before, after: next, also: { undo: () => this.back(s, s.after, s.before), redo: () => this.back(s, s.before, s.after), here: () => this.slides.has(key) } as Also })
+    const s: Done = (this.last = { key, before, after: next, also: { undo: () => this.back(s, s.after, s.before), redo: () => this.back(s, s.before, s.after), here: () => this.slides.has(key) } })
     this.put(key, next)
-    this.r.w.doc.alongside(s.also, ink.del, ink.add)
+    const { doc } = this.r.w
+    if (along) { doc.along(s.also); s.also = doc.last!; doc.extend(s.also, ink.del, ink.add) } else doc.alongside(s.also, ink.del, ink.add)
   }
   /** Handwriting that has had to make way since these were the strokes, as it was then and as it is now. It is back where it was after this, until that is made one step with whatever it made way for. */
   private pushed(key: string, stood: readonly Item[]): { del: Item[]; add: Item[] } {
@@ -364,7 +395,7 @@ export class Desk implements Hand {
     const ask = () => (this.editing?.fresh ? 'Write, or press / to insert' : 'Write, or press / to insert')
     const mine = () => this.editing && this.view(this.editing)?.editor
     return {
-      extensions: [...blocks(this.host, n => (n.type.name === 'heading' ? 'Heading' : n.type.name === 'detailsSummary' ? 'What it’s about' : ask())), suggest('insert', '/', this.typing.findInsert), suggest('docs', '[[', this.typing.findDocs, { spaces: true, empty: 'No note or PDF by that name.' })],
+      extensions: [...blocks(this.host, n => (n.type.name === 'heading' ? 'Heading' : n.type.name === 'detailsSummary' ? 'What it’s about' : ask())), suggest('insert', '/', this.typing.findInsert, { spaces: true, quiet: true }), suggest('docs', '[[', this.typing.findDocs, { spaces: true, empty: 'No note or PDF by that name.' })],
       editorProps: {
         attributes: { 'aria-label': 'Note', spellcheck: 'true' }, scrollThreshold: this.clear, scrollMargin: this.clear,
         handlePaste: (_v: unknown, e: ClipboardEvent) => { const ed = mine(); return !!ed && !!e.clipboardData && !e.clipboardData.types.includes(KIND) && putIn(ed, e.clipboardData, { link: url => void this.typing.putLink(url), pictures: l => void this.typing.putPictures(l) }) },
@@ -391,7 +422,7 @@ export class Desk implements Hand {
     const steps = (t: Transaction, more?: Transaction[]) => [t, ...(more ?? [])]
     return {
       editable: true,
-      extensions: [...blocks(this.host, n => (n.type.name === 'heading' ? 'Heading' : n.type.name === 'detailsSummary' ? 'What it’s about' : this.editing?.id === TEXT ? 'Write, or press / to insert' : '')), suggest('insert', '/', this.typing.findInsert), suggest('docs', '[[', this.typing.findDocs, { spaces: true, empty: 'No note or PDF by that name.' })],
+      extensions: [...blocks(this.host, n => (n.type.name === 'heading' ? 'Heading' : n.type.name === 'detailsSummary' ? 'What it’s about' : this.editing?.id === TEXT ? 'Write, or press / to insert' : '')), suggest('insert', '/', this.typing.findInsert, { spaces: true, quiet: true }), suggest('docs', '[[', this.typing.findDocs, { spaces: true, empty: 'No note or PDF by that name.' })],
       editorProps: {
         attributes: { 'aria-label': 'Text of this slide', spellcheck: 'true' }, scrollThreshold: this.clear, scrollMargin: this.clear,
         handlePaste: (_v: unknown, x: ClipboardEvent) => { this.enter(key); const e = this.flow.editorOf(key); return !!e && !!x.clipboardData && !x.clipboardData.types.includes(KIND) && putIn(e, x.clipboardData, { link: url => void this.typing.putLink(url), pictures: l => void this.typing.putPictures(l) }) },
@@ -436,6 +467,8 @@ export class Desk implements Hand {
   })(this)
   private whose(e: Editor): { key: string; id: string } | null { for (const s of this.slides.values()) for (const [id, v] of s.cards) if (v.editor === e) return { key: s.key, id }; return null }
 
+  /** Open the panel of a drawing that is on show. */
+  private async askReady(el: Element | null | undefined) { const { viewIn, change } = await import('../ready/tools'), v = viewIn(el); if (v) change(v) }
   edit(key: string, id: string, where?: { clientX: number; clientY: number } | 'end' | 'all', o: { fresh?: boolean; before?: Board; stood?: readonly Item[]; pen?: boolean; tool?: boolean } = {}) {
     if (this.editing?.key === key && this.editing.id === id) return
     if (id === TEXT) return this.write(key, where, o)
@@ -543,9 +576,15 @@ export class Desk implements Hand {
   loose = (key: string, b = this.boardOf(key), size = this.sizeOn(key)): Patch[] => patches(this.r.doc, this.r.items(), key, b, size)
   lower = (key: string, i: Item, by: number): Item => this.taken(i, key, 0, by)
   /** A white slide with that counted in, so that nothing new comes to lie on top of it. On paper, typing goes under all the handwriting there is. */
-  private crowd(key: string, b: Board, size: (id: string) => Size): [Board, (id: string) => Size] {
-    const ink = this.setting(key) ? [] : this.loose(key, b)
+  private crowd(key: string, b: Board, size: (id: string) => Size, all = !this.setting(key)): [Board, (id: string) => Size] {
+    const ink = all ? this.loose(key, b) : []
     return [crowded(b, ink), id => ink.find(p => p.id === id) ?? size(id)]
+  }
+  /** The nearest place up or down a page of paper with room for something as large as this, handwriting counted in. */
+  private level(key: string, b: Board, size: (id: string) => Size, on: Setting, at: { x: number; y: number }, s: Size): { x: number; y: number } | undefined {
+    const [all, of] = this.crowd(key, b, size, true), boxes = all.cards.map(c => boxOf(c, of)), ys = [at.y, ...boxes.flatMap(o => [o.y + o.h + 6, o.y - s.h - 6, o.y - s.h - 6 - on.lead])].map(y => seat(on, {}, y, true))
+    const y = ys.filter(y => y >= 0 && !boxes.some(o => meets({ x: at.x, y, ...s }, o, 3))).sort((p, q) => Math.abs(p - at.y) - Math.abs(q - at.y))[0]
+    return y === undefined ? undefined : { x: at.x, y }
   }
   /** Beside a node that was put on the text of a slide, that text is not in the way. */
   private clearly(key: string, b: Board, up: string): Board { return up !== SLIDE && this.lying(key).has(up) ? { ...b, cards: nodesOf(b) } : b }
@@ -568,6 +607,11 @@ export class Desk implements Hand {
       if (this.last?.key === key && this.last.after === b) this.last.after = next
       this.put(key, next)
     }
+  }
+  /** Move a card to the free place nearest to this one, as part of what was done last. */
+  near(key: string, id: string, at: { x: number; y: number }) {
+    const b = this.boardOf(key), s = this.slides.get(key), rest = { ...b, cards: b.cards.filter(c => c.id !== id) }
+    if (s && cardOf(b, id)) this.quiet(key, amend(b, id, clearOf(...this.crowd(key, rest, s.size), { x: Math.round(at.x), y: Math.round(at.y) }, s.size(id))))
   }
   /** Boxes of the handwriting on a page or slide, on its board. */
   private inkBoxes(key: string): Box[] { const p = this.r.doc.page(key), u = p.own.w / ACROSS; return this.r.doc.inkFor(this.r.items(), key).map(({ item, tf }) => { const b = bounds(item); return { x: (b.x * tf.s + tf.dx - (p.shift?.x ?? 0)) / u, y: (b.y * tf.s + tf.dy - (p.shift?.y ?? 0)) / u, w: (b.w * tf.s) / u, h: (b.h * tf.s) / u } }) }
@@ -624,19 +668,23 @@ export class Desk implements Hand {
     return all.cards.some(o => o.id !== id && meets({ ...at, ...s }, boxOf(o, of), APART - 2)) ? placeFor(all, of, freshSize({ w: ACROSS, h: 450 }), SLIDE, s) : at
   }
   /** Cards that come ready written, such as from the clipboard. Returns the new cards. */
-  async put_(docs: JSONContent[], key = this.target(), o: { at?: { x: number; y: number }; from?: string | null; spot?: Spot; mark?: MarkKind; size?: number } = {}): Promise<string[]> {
+  async put_(docs: JSONContent[], key = this.target(), o: { at?: { x: number; y: number }; from?: string | null; spot?: Spot; mark?: MarkKind; size?: number; /** How large it will be, where that is known. */ room?: Size } = {}): Promise<string[]> {
     this.done()
     const ids: string[] = [], before = this.boardOf(key), s = this.slides.get(key)
     let b = before
     const on = this.setting(key), size = (id: string) => (cardOf(before, id) && s ? s.size(id) : { w: wideOf(cardOf(b, id)), h: cardOf(b, id)?.h ?? 120 })
     for (const doc of docs) {
       // On a page, words run from side to side; a picture or a drawing is as large as it would be on a white slide.
-      const own = Math.min(ACROSS - 2 * EDGE, Math.round((await widthFor(doc, this.picture)) * (o.size ?? 1))), alone = !!doc.content?.every(n => /^(picture|diagram|webCard)$/.test(n.type ?? '') || (n.type === 'paragraph' && !n.content?.length)), box = { w: on ? Math.min(own, on.w - 40) : own, h: 120 }, up = o.from ?? SLIDE
-      const free = o.at && !ids.length ? clearOf(...this.crowd(key, b, size), o.at, box) : this.placed(b, size, key, up, box), p = on && o.at && !ids.length ? { x: free.x, y: seat(on, {}, free.y, true) } : free
-      const made = addCard(b, { ...p, ...(on && !alone ? { w: up === SLIDE ? roomAt(on, p.x) : Math.min(own, roomAt(on, p.x)), fit: true } : { w: box.w }), doc, mark: o.mark, ...(o.size && { size: o.size }), h: 60 }, { id: up, spot: ids.length ? undefined : o.spot })
+      const own = o.room?.w ?? Math.min(ACROSS - 2 * EDGE, Math.round((await widthFor(doc, this.picture)) * (o.size ?? 1))), alone = !!doc.content?.every(n => /^(picture|diagram|webCard|ready)$/.test(n.type ?? '') || (n.type === 'paragraph' && !n.content?.length)), drawing = !!drawingIn({ doc }), box = { w: on ? Math.min(own, on.w - 40) : own, h: o.room?.h ?? 120 }, up = o.from ?? SLIDE
+      // Pressed near the edge of a page, words would come out as a thin strip down it. They begin as far to the left as they need to.
+      const wants = on && !alone ? Math.min(box.w, roomAt(on, on.left)) : 0, at = o.at && !ids.length ? (wants && roomAt(on!, o.at.x) < wants ? { x: Math.round(on!.left), y: o.at.y } : o.at) : null
+      let free = at ? clearOf(...this.crowd(key, b, size), at, box) : this.placed(b, size, key, up, box); if (at && wants && roomAt(on!, free.x) < wants) free = this.placed(b, size, key, up, box)
+      const near = on && at && o.room ? this.level(key, b, size, on, at, box) : undefined, p = near ?? (on && at ? { x: free.x, y: seat(on, {}, free.y, true) } : free)
+      // A ready-made drawing takes what room it needs, as that changes with what is put into it.
+      const made = addCard(b, { ...p, ...((on && !alone) || drawing ? { w: !on ? 760 : up === SLIDE ? roomAt(on, p.x) : Math.min(own, roomAt(on, p.x)), fit: true } : { w: box.w }), doc, mark: o.mark, ...(o.size && { size: o.size }), h: o.room?.h ?? 60, ...(drawing && { wide: box.w }) }, { id: up, spot: ids.length ? undefined : o.spot })
       b = made.board; ids.push(made.card.id)
     }
-    this.change(key, b); this.keepOff(key, ids, o.at); this.pick(key, ids); if (ids[0]) this.reveal(key, ids[0])
+    this.change(key, b); if (!o.room) this.keepOff(key, ids, o.at); this.pick(key, ids); if (ids[0]) this.reveal(key, ids[0])
     return ids
   }
 
@@ -1045,6 +1093,8 @@ export class Desk implements Hand {
     const id = t.closest<HTMLElement>('.card, .flow')?.dataset.card, line = t.closest<HTMLElement>('[data-line]')?.dataset.line
     if (id === TEXT) return
     if (id && t.closest('.edge')) { const c = cardOf(this.boardOf(s.key), id); if (c && s.on) this.set({ w: roomAt(s.on, c.x), fit: true }, s.key, [id]); else if (c?.doc) void widthFor(c.doc, this.picture).then(w => this.set({ w: w === c.w ? CARD : w }, s.key, [id])); return }
+    const drawn = t.closest<HTMLElement>('.readymade')
+    if (id && drawn && drawingIn(cardOf(this.boardOf(s.key), id))) { if (!t.closest('.fold, .port, input, button, .grip')) void this.askReady(drawn); return }
     if (id) { if (!t.closest('.fold, .port, input') && !(this.editing?.id === id)) this.edit(s.key, id, e); return }
     if (line) return this.wordsOn(s.key, line)
     if (this.list && !s.on) return void this.add('free', s.key, null)
@@ -1097,7 +1147,7 @@ export class Desk implements Hand {
     if (dir) return
     if (e.altKey) return
     if (k === 'Tab') return use(() => { if (one) this.add(e.shiftKey ? 'after' : 'under', this.at!, one); else this.add('free', this.at!) })
-    if (k === 'Enter' || k === 'F2') return use(() => { if (this.line) this.wordsOn(this.at!, this.line); else if (e.shiftKey && one) this.add('after', this.at!, one); else if (one) this.edit(this.at!, one, 'end'); else if (isNotes(this.at!)) this.flow.begin(this.at!); else this.add('free', this.at!) })
+    if (k === 'Enter' || k === 'F2') return use(() => { if (this.line) this.wordsOn(this.at!, this.line); else if (e.shiftKey && one) this.add('after', this.at!, one); else if (one && drawingIn(cardOf(this.boardOf(this.at!), one))) void this.askReady(s.cards.get(one)?.el); else if (one) this.edit(this.at!, one, 'end'); else if (isNotes(this.at!)) this.flow.begin(this.at!); else this.add('free', this.at!) })
     if (k === 'Backspace' || k === 'Delete') return use(() => { if (this.line) this.cut(); else this.erase(e.shiftKey) })
     if (k === 'Escape') { if (this.joining) return use(() => this.stopJoining()); if (this.sel.size || this.line) return use(() => this.pick(this.at)); return use(() => { (document.activeElement as HTMLElement | null)?.blur(); this.pick(null) }) }
     const c = k.toLowerCase()
@@ -1163,7 +1213,7 @@ export class Desk implements Hand {
   /** An editor for one card, opened large. */
   openLarge(box: HTMLElement, key: string, c: Card): Editor {
     const e = new EditorClass({
-      element: box, content: c.doc ?? '', autofocus: 'end', extensions: [...blocks(this.host, () => 'Write, or press / to insert'), suggest('insert', '/', this.typing.findInsert), suggest('docs', '[[', this.typing.findDocs, { spaces: true, empty: 'No note or PDF by that name.' })],
+      element: box, content: c.doc ?? '', autofocus: 'end', extensions: [...blocks(this.host, () => 'Write, or press / to insert'), suggest('insert', '/', this.typing.findInsert, { spaces: true, quiet: true }), suggest('docs', '[[', this.typing.findDocs, { spaces: true, empty: 'No note or PDF by that name.' })],
       editorProps: { attributes: { 'aria-label': 'Note', spellcheck: 'true' }, handlePaste: (_v, x) => !!x.clipboardData && putIn(e, x.clipboardData, { link: url => void this.typing.putLink(url), pictures: l => void this.typing.putPictures(l) }) },
       onTransaction: () => { if (this.typing.e === e) { this.typing.bar(); this.typing.around() } }, onUpdate: () => this.saveTyping(),
     })
@@ -1195,6 +1245,7 @@ export async function widthFor(doc: JSONContent, picture: (src: string) => Promi
     else if (n.type === 'picture' && n.attrs?.src) { const u = /^(data|https?):/.test(n.attrs.src) ? n.attrs.src as string : await picture(n.attrs.src).catch(() => null); const wide = u ? await new Promise<number>(ok => { const i = new Image(); i.onload = () => ok(i.naturalWidth); i.onerror = () => ok(0); i.src = u; setTimeout(() => ok(0), 4000) }) : 0; if (wide) w = Math.max(w, hold(wide / 2 + 34, 180, 480)) }
     else if (n.type === 'blockMath') w = Math.max(w, hold(String(n.attrs?.latex ?? '').replace(/\\[a-z]+|[{}^_\\]/gi, '').length * 9.4 + 60, CARD, 560))
     else if (n.type === 'webCard') w = Math.max(w, n.attrs?.src ? 300 : CARD)
+    else if (n.type === 'ready') w = Math.max(w, hold((await import('../ready/view')).usualOf(String(n.attrs?.fig), (n.attrs?.kept ?? {}) as Kept).w * (n.attrs?.k ?? 1) + 34))
   }
   const long = all.reduce((a, n) => a + (/^(paragraph|bulletList|orderedList|taskList|blockquote|heading)$/.test(n.type ?? '') ? wordsOf(n).length : 0), 0)
   return Math.max(w, long > 900 ? 492 : long > 320 ? 360 : CARD)

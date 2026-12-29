@@ -109,6 +109,16 @@ export async function noteHtml(o: Out): Promise<string> {
     if (made && art) { d.className = 'diagram'; art.innerHTML = made.svg; (d.querySelector('.frame') as HTMLElement).style.width = `${+say('w') || made.w}px` }
   }
   copy.querySelectorAll('[code]').forEach(x => ['code', 'kind', 'w', 'hand'].forEach(k => x.removeAttribute(k)))
+  // So are ready-made ones, with their answers only where those are kept in sight.
+  const figures = [...o.dom.querySelectorAll('.readymade')]
+  if (figures.length) {
+    const [{ viewIn }, { toSvg }] = await Promise.all([import('../ready/tools'), import('../ready/scene')])
+    for (const [i, d] of [...copy.querySelectorAll<HTMLElement>('.readymade')].entries()) {
+      const v = viewIn(figures[i]), art = d.querySelector('.art')
+      if (v && art) { art.innerHTML = toSvg(v.scene, { show: v.made.open, mine: v.made.kept.t, paper: '#fff' }).svg; d.className = 'readymade' }
+      d.querySelector('.why')?.remove(); d.querySelectorAll('.hit').forEach(x => x.remove())
+    }
+  }
   // Link cards take their pictures with them.
   const cards = [...o.dom.querySelectorAll('.webcard')]
   for (const [i, c] of [...copy.querySelectorAll('.webcard')].entries()) {

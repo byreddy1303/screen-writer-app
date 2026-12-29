@@ -150,6 +150,7 @@ What is on it is a **board** (`src/notes/graph.ts`): cards with a place and a wi
 
 - **It grows on any side.** A board measures 800 across to begin with, and the slide is the box round its cards. Growing to the left or upwards moves the slide's corner, so ink is measured from where the corner first was (`.origin`) and never has to be rewritten.
 - **One history.** Moving a card carries the handwriting lying on it, so both go into one step of the ink's own undo (`InkDoc.alongside`).
+- **What grows makes room.** Whatever a taller card now covers goes down, handwriting as one piece so that its lines keep their distance (`makeRoom` in `src/notes/carry.ts`), and undoing what made it grow brings it back. A card with something in it that is still on its way, such as a picture or a drawing, isn't measured until it is there. Otherwise what was written on it would be taken for something under it.
 - **An editor only where it is needed.** Cards are drawn by the editor that would edit them, but only the one being written in can be typed in. It costs a few milliseconds a card, and only the slide in sight has any.
 - **The same look everywhere.** Thumbnails, PDFs, the wall of notes and the maker's preview all come from one place (`src/notes/face.ts`), which lays the slide out off-screen in a shadow root. In the Mac app a PDF gets the page as printed by Chromium, so words stay words. The extension can't print, so it uses the picture.
 
@@ -167,6 +168,16 @@ The text tool of the pens asks `Env.type` first, so the same key opens this kind
 **When a slide comes back** (`src/notes/due.ts`): missed, the next day; shaky, in two; known, after 3, 7, 16, 35, 75 and 150 days, moving one step along each time it is known again. A slip starts it over.
 
 **Reading words in pictures** (`src/mac/eyes.ts`) uses the Mac's own Vision framework through `osascript`, so the app needs nothing compiled. Pages go four at a time, nearest first, only while nobody is writing. The lines are kept with their places and laid over the page unseen, as pdf.js does with printed text.
+
+## Ready-made drawings
+
+A drawing (`src/ready`) is a function from its settings to a **scene**: lines, words, and places to fill in (`scene.ts`). It is made afresh each time from what was typed, so a note keeps only the name of the drawing, its settings, what was typed into its places and where nodes were dragged to. That is a few words in a file, and an older note gets whatever is mended later.
+
+- **An answer is marked as one.** Whatever would give something away is `ans` in the scene. `toSvg` leaves it out unless it is asked for, and the box round the drawing is the same with and without it, so nothing moves. A test goes through every drawing with every setting and counts the words that show. Rows whose number would tell something get a few empty ones besides (`spare`).
+- **Working out is kept apart from drawing.** `src/ready/work` has the schedulers, parsers, solvers and tables as plain functions that know nothing about pictures. `test/unit/work*.test.ts` holds each of them against a slower way that can hardly be wrong in the same manner: every order tried, every string up to six letters, every subset, one unit of time after another.
+- **What can't be read is said in words.** A mistake in the settings throws an `Oops` with a sentence for whoever typed it, and the last drawing that worked stays.
+- **It is a block of the editor** (`ready` in `src/app/blocks.ts`), so it goes wherever a block goes: notes, white slides, pages of paper, the wall, recall, PDFs. The drawings are loaded when the first one is needed.
+- **The rough sheet has the empty ones only**, turned into ink (`inked` in `src/rough/frames.ts`). It lies over tests, where nothing should work out an answer, and it is one file that goes into web pages, so it takes just `blank.ts` along.
 
 ## The Telugu calendar
 
@@ -208,6 +219,7 @@ Each of the 44 arts is one text file in `culture/stories`. `src/guide/story.ts` 
 | `src/ext` | The extension: background worker, page script, full-page capture |
 | `src/pages` | The PDF reader and notebooks, used by both, the PDF maker, and the extension's library |
 | `src/notes` | White slides: cards and lines, pasting, diagrams, recall, and when a slide is due |
+| `src/ready` | Ready-made drawings: one file for each subject, and in `work` what fills them in |
 | `src/export` | PNG, PDF and HTML output |
 | `src/platform` | Storage |
 | `src/mac` | The windows, menus, Touch ID, printing and reading of handwriting that only the Mac can do |

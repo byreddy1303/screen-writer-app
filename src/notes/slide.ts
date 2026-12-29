@@ -4,8 +4,8 @@ import { h } from '../app/ui'
 import { HOUSE } from '../core/frames'
 import type { Item } from '../core/types'
 import { ACROSS, APART, around, boxOf, branch, cardOf, EDGE, folded, HUES, lineOf, makeWay, markOf, meets, sizeIn, SLIDE, TEXT, textOf, treeOf, wideOf, type Board, type Box, type Card, type Pin, type Size, type Tree } from './graph'
-import { crowded, uncrowded, type Patch } from './carry'
-import { titleOf } from './keep'
+import { makeRoom, type Patch } from './carry'
+import { drawingIn, titleOf } from './keep'
 import { boxed, CHALK, dress, seat, shows, TYPE, typeOf, type Setting } from './onpage'
 
 /** What a note slide asks of whoever runs it. */
@@ -28,7 +28,7 @@ export interface Hand {
   refill?(e: Editor, doc: JSONContent | null): void
   /** The nodes that were put on the text itself, and mean to lie there. */
   lying?(key: string): Set<string>
-  /** Something settled by itself, such as how tall a card is. Nothing to undo. */
+  /** Something settled by itself, such as how tall a card is. Nothing to undo by itself: with the handwriting that made way for it, it is part of what made it do so. */
   quiet(key: string, b: Board, ink?: Item[]): void
   /** Handwriting that lies on no note, and the same so much further down. */
   loose?(key: string, b: Board, size: (id: string) => Size): Patch[]
@@ -57,6 +57,7 @@ export class NoteSlide {
   private guides = h('div', { class: 'guides' })
   private ro = new ResizeObserver(() => this.settleSoon())
   private queued = 0
+  private own: Size | null = null
   /** Cards are being dragged, so nothing should be tidied under them. */
   busy = false
 
@@ -93,7 +94,7 @@ export class NoteSlide {
 
   /** The slide is shown at another size, or has grown: put the board back where it began. */
   fit(own: Size, shift: { x: number; y: number }, z: number) {
-    const s = this.origin.style
+    this.own = own; const s = this.origin.style
     s.left = `${shift.x * z}px`; s.top = `${shift.y * z}px`; s.width = `${own.w * z}px`; s.height = `${own.h * z}px`
     // Drawn larger or smaller rather than laid out again, so lines end at the same word however large it is shown, and in print.
     this.board.style.transform = `scale(${(own.w * z) / ACROSS})`
@@ -122,7 +123,7 @@ export class NoteSlide {
       s.left = `${c.x}px`; s.top = `${c.y}px`; s.width = c.fit ? '' : `${c.w}px`; s.maxWidth = c.fit ? `${page ? Math.max(60, Math.min(c.w, page.w - c.x - 12)) : c.w}px` : ''; s.fontFamily = c.font ?? ''
       // On a page, words are all in one colour until a mark or a branch gives them another.
       s.setProperty('--c', !page ? hueOf(t, c.id) : c.hue !== undefined ? HUES[c.hue % HUES.length] : mark && !mapped(t, c.id) ? mark.c : mapped(t, c.id) ? hueOf(t, c.id) : page.dark ? CHALK : HUES[0])
-      el.classList.toggle('fit', !!c.fit); el.classList.toggle('boxed', !!page && frame); el.classList.toggle('wordy', !frame); const ink = c.ink && shows(page, c.ink) ? c.ink : ''; el.classList.toggle('inked', !!ink); s.color = ink
+      el.classList.toggle('sole', !!drawingIn(c)); el.classList.toggle('fit', !!c.fit); el.classList.toggle('boxed', !!page && frame); el.classList.toggle('wordy', !frame); const ink = c.ink && shows(page, c.ink) ? c.ink : ''; el.classList.toggle('inked', !!ink); s.color = ink
       const cloth = ink ? clothOf(c.finish, ink).split(' ') : []; for (const k of [...el.classList]) if (/^(cloth$|c-)/.test(k) && !cloth.includes(k)) el.classList.remove(k); if (cloth[0]) el.classList.add(...cloth)
       // Nothing follows how it begins, so in recall all of it is covered.
       if (page) el.classList.toggle('brief', (c.doc?.content ?? []).filter(n => n.type !== 'paragraph' || n.content?.length).length < 2)
@@ -213,6 +214,8 @@ export class NoteSlide {
     let b = this.b
     const tall = new Map<string, { h: number; wide?: number }>(), grew: string[] = []
     for (const [id, v] of this.cards) {
+      // A drawing that is only being tried out has to wait.
+      if (v.el.querySelector('.trying')) continue
       const c = cardOf(b, id), now = v.el.hidden ? 0 : v.el.offsetHeight, was = c?.h ?? 0, wide = c?.fit ? v.el.offsetWidth : undefined
       if (!c || !now || (Math.abs(now - was) < 1 && (wide === undefined || Math.abs(wide - (c.wide ?? 0)) < 1))) continue
       // Pictures, drawings and typefaces come in a moment later. Taken to be shorter until then, it would seem that what lies on its lower part lies under it.
@@ -222,18 +225,21 @@ export class NoteSlide {
     if (!tall.size) return
     b = { ...b, cards: b.cards.map(c => (tall.has(c.id) ? { ...c, ...tall.get(c.id) } : c)) }
     // On ruled paper, what is moved down goes on to the next line.
-    const { on } = this, before = this.b, ink = on || !grew.length ? [] : this.hand.loose?.(this.key, before, sizeIn(before)) ?? [], was = new Map(ink.map(p => [p.id, p.y])), lying = on ? new Set<string>() : this.hand.lying?.(this.key) ?? new Set<string>()
+    const { on } = this, before = this.b, down = (k: string, y: number) => { const c = cardOf(b, k); return on && c ? seat(on, c, y - APART / 2, true) : y }
+    // On paper handwriting stays where it was put. Only a ready-made drawing that is given more rows moves what is under it.
+    const moves = (id: string) => !on || !!drawingIn(cardOf(before, id)), ink = grew.some(moves) ? this.hand.loose?.(this.key, before, sizeIn(before)) ?? [] : [], was = new Map(ink.map(p => [p.id, p.y])), lying = on ? new Set<string>() : this.hand.lying?.(this.key) ?? new Set<string>()
     for (const id of grew) {
-      if (on) { b = makeWay(b, sizeIn(b), id, (k, y) => seat(on, cardOf(b, k)!, y - APART / 2, true)); continue }
+      if (!moves(id)) { b = makeWay(b, sizeIn(b), id, down); continue }
       // On a white slide the handwriting under it makes way as well, unless it touched the note before it grew, and so belongs to it.
       // What only touches the text of the slide isn't on it. A node put on that text stays on it, and the text doesn't get out of its way.
       const old = boxOf(cardOf(before, id)!, sizeIn(before)), text = textOf(before), stay = new Set(lying)
       if (text && id !== TEXT && (lying.has(id) || meets(old, boxOf(text, sizeIn(before))))) stay.add(TEXT)
-      const free = id === TEXT ? ink : ink.filter(p => !p.parts.some(q => meets(old, q, 6))), next = makeWay(crowded(b, free), i => { const c = cardOf(b, i) ?? free.find(p => p.id === i); return { w: c && 'items' in c ? c.w : wideOf(c), h: c?.h ?? 44 } }, id, undefined, stay)
-      for (const p of free) p.y = cardOf(next, p.id)!.y
-      b = uncrowded(next)
+      b = makeRoom(b, id, sizeIn(b), id === TEXT ? ink : ink.filter(p => !p.parts.some(q => meets(old, q, 6))), down, stay)
     }
-    this.hand.quiet(this.key, b, ink.filter(p => p.y !== was.get(p.id)).flatMap(p => p.items.map(i => this.hand.lower!(this.key, i, p.y - was.get(p.id)!))))
+    const sunk = ink.filter(p => p.y !== was.get(p.id)).map(p => ({ p, by: p.y - was.get(p.id)! }))
+    // A page grows for handwriting that has gone further down, as it does for what is typed.
+    if (on && this.own && sunk.length) { const need = (Math.max(...sunk.map(({ p }) => p.y + p.h)) * this.own.w) / ACROSS + 34 - this.own.h; if (need > (b.more?.b ?? 0)) b = { ...b, more: { ...b.more, b: Math.ceil(need / 96) * 96 } } }
+    this.hand.quiet(this.key, b, sunk.flatMap(({ p, by }) => p.items.map(i => this.hand.lower!(this.key, i, by))))
   }
 
   /* ---------- finding things ---------- */

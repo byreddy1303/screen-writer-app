@@ -6,10 +6,11 @@ import { blocksOf, changedIn, lettersOf, lineIn, lineOf } from '../app/letters'
 import type { Also } from '../core/doc'
 import type { Item } from '../core/types'
 import { uid } from '../core/writer'
+import type { Kept } from '../ready/read'
 import { boxesOf, patches, taken, wentIn, type Patch } from './carry'
 import type { Desk } from './desk'
-import { ACROSS, amend, boxOf, cardOf, EDGE, folded, nodesOf, remove, sizeIn, TEXT, textOf, treeOf, type Board, type Box, type Card, type More } from './graph'
-import { blank } from './keep'
+import { ACROSS, amend, boxOf, cardOf, EDGE, folded, nodesOf, remove, sizeIn, TEXT, textOf, treeOf, type Board, type Box, type Card, type More, type Size } from './graph'
+import { blank, drawingIn } from './keep'
 import type { NoteSlide } from './slide'
 
 type Place = { x: number; y: number }
@@ -31,6 +32,8 @@ interface Lifted { text: string; marks: { k: number; whole: boolean; x: number; 
 const SAME = 1.25
 /** Handwriting taller than this is no single remark, so each stroke of it belongs to its own line. */
 const TALL = 260
+/** How much room a ready-made drawing takes on a slide or a page, with what stands round it there. */
+export async function roomOf(n: JSONContent): Promise<Size> { const { usualOf } = await import('../ready/view'), { w, h } = usualOf(String(n.attrs?.fig), (n.attrs?.kept ?? {}) as Kept), k = (n.attrs?.k as number | null) ?? 1; return { w: Math.round(w * k) + 26, h: Math.round(h * k) + 26 } }
 const empty = (d: Doc) => { for (let i = 0; i < d.childCount; i++) { const c = d.child(i); if (c.type.name !== 'paragraph' || c.content.size) return false } return true }
 const within = (o: Box, b: Box) => { const x = b.x + b.w / 2, y = b.y + b.h / 2; return x > o.x && x < o.x + o.w && y > o.y && y < o.y + o.h }
 
@@ -140,7 +143,8 @@ export class Flow {
   }
   private whereIs(e: Editor, s: NoteSlide, pos: number, whole: boolean): Place | null {
     try {
-      const r = whole ? (e.view.nodeDOM(pos) as HTMLElement | null)?.getBoundingClientRect() : e.view.coordsAtPos(pos, 1)
+      // A picture or a drawing stands in the middle of its line in the text, and at the side in a node.
+      const el = whole ? (e.view.nodeDOM(pos) as HTMLElement | null) : null, r = whole ? (el?.querySelector(':scope > .frame') ?? el)?.getBoundingClientRect() : e.view.coordsAtPos(pos, 1)
       // Folded away, it is nowhere.
       return r && r.bottom > r.top ? s.at({ clientX: r.left, clientY: r.top }) : null
     } catch { return null }
@@ -387,6 +391,8 @@ export class Flow {
     if (h) { const all = new Map(d.r.items().map(i => [i.id, i])); return h.list.flatMap(({ ink, node, ...at }) => (ink && !node && at.pos >= from && at.pos < to ? [{ ink: ink.flatMap(i => all.get(i) ?? []), ...at }] : [])) }
     return patches(d.r.doc, d.r.items(), key, b, sizeIn(b), id).flatMap(p => { const at = this.belongs(e, s, key, p, p.items); return at && at.pos >= from && at.pos < to ? [{ ink: p.items, ...at }] : [] })
   }
+  /** Once what was put there can be seen: where a picture or a drawing lies in its line depends on how wide it is. */
+  private async there(e: Editor) { const el = e.view.dom; for (let i = 0; i < 60 && (el.querySelector('.coming') || [...el.querySelectorAll('img')].some(p => !p.complete || !p.src)); i++) await new Promise(r => setTimeout(r, 20)) }
   /** Take it along. `where` says at which letter of the other text each of them is now. It is part of what was done last. */
   private bring(key: string, marks: ReturnType<Flow['marksOn']>, e: Editor, where: (pos: number) => number) {
     const { d } = this, s = d.slides.get(key)!, del: Item[] = [], add: Item[] = []
@@ -394,29 +400,42 @@ export class Flow {
     d.r.w.doc.extend(d.r.w.doc.last, del, add)
   }
 
+  /** A ready-made drawing in the text becomes a node, which can be put anywhere. */
+  async outOf(key: string, el: HTMLElement) {
+    const e = this.editorOf(key), at = e && blocksOf(e.state.doc).get(el.closest<HTMLElement>('[data-id]')?.dataset.id ?? '')?.pos
+    if (!e || typeof at !== 'number') return
+    const { d } = this, s = d.slides.get(key)!, r = (el.querySelector(':scope > .frame') ?? el).getBoundingClientRect(), was = s.at({ clientX: r.left, clientY: r.top })
+    d.enter(key); e.commands.setNodeSelection(at)
+    const id = await this.out()
+    // It stays as near to where it was as the rest of the text lets it.
+    if (id) { s.settle(); d.near(key, id, was) }
+  }
   /** What is selected in the text becomes a node, to be moved about and joined to others. */
-  async out() {
+  async out(): Promise<string | undefined> {
     const { d } = this, at = d.editing, e = at?.id === TEXT ? this.editorOf(at.key) : null
     if (!at || !e || e.state.selection.empty) return
     const { key } = at, { from, to } = e.state.selection, deep = e.state.doc.resolve(from).depth, doc: JSONContent = { type: 'doc', content: e.state.doc.slice(from, to, true).content.toJSON() }
     if (blank({ doc } as Card)) return
-    const marks = this.marksOn(key, TEXT, e, from, to), [id] = await d.put_([doc], key, { size: SAME }), left = this.editorOf(key), node = d.view({ key, id })?.editor
+    const drawn = drawingIn({ doc }), marks = this.marksOn(key, TEXT, e, from, to), [id] = await d.put_([doc], key, drawn ? { room: await roomOf(drawn) } : { size: SAME }), left = this.editorOf(key), node = d.view({ key, id })?.editor
     if (!left) return
-    if (node) this.bring(key, marks, node, p => p - from + deep)
+    if (node) { await this.there(node); this.bring(key, marks, node, p => p - from + deep) }
     this.joined = true
     try { left.chain().setTextSelection({ from, to }).deleteSelection().run() } finally { this.joined = false }
     this.rest(key); d.pick(key, [id]); d.reveal(key, id)
+    return id
   }
   /** Nodes that would rather have been in the text: their words go to its end, in the order they are read, with any handwriting on them. */
-  take(key: string, ids: ReadonlySet<string>) {
+  async take(key: string, ids: ReadonlySet<string>) {
     const { d } = this, b = d.boardOf(key), list = treeOf(b).order.filter(o => ids.has(o.id)).map(o => cardOf(b, o.id)!).filter(c => c.doc && !c.min), marks = list.map(c => { const e = d.view({ key, id: c.id })?.editor; return e ? this.marksOn(key, c.id, e) : [] })
     const e = list.length ? this.begin(key, undefined, ids) : null
     if (!e) return
-    const last = e.state.doc.lastChild, size = e.state.doc.content.size, at = last?.type.name === 'paragraph' && !last.content.size ? size - last.nodeSize : size, docs = list.map(c => e.schema.nodeFromJSON(c.doc))
-    d.change(key, remove(d.boardOf(key), list.map(c => c.id)))
+    const last = e.state.doc.lastChild, size = e.state.doc.content.size, at = last?.type.name === 'paragraph' && !last.content.size ? size - last.nodeSize : size, docs = list.map(c => e.schema.nodeFromJSON(c.doc)), left = !!this.spaced
+    // A space that was left for what lies under the text is part of this, and goes when it is undone.
+    this.spaced = null; d.change(key, remove(d.boardOf(key), list.map(c => c.id)), undefined, undefined, left)
     d.enter(key); this.joined = true
     try { e.chain().insertContentAt({ from: at, to: size }, list.flatMap(c => c.doc!.content ?? [])).run(); cursorAt(e) } finally { this.joined = false }
     this.keep(key)
+    if (marks.some(m => m.length)) await this.there(e)
     let first = at
     docs.forEach((c, i) => { const by = first; this.bring(key, marks[i], e, p => by + p); first += c.content.size })
     this.held.delete(key)
