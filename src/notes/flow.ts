@@ -2,7 +2,7 @@ import type { Editor, JSONContent } from '@tiptap/core'
 import { closeHistory, undoDepth } from '@tiptap/pm/history'
 import type { Node as Doc } from '@tiptap/pm/model'
 import { Selection, TextSelection, type Transaction } from '@tiptap/pm/state'
-import { blocksOf, changedIn, lettersOf, lineIn, lineOf } from '../app/letters'
+import { blockAt, blocksOf, changedIn, lettersOf, lineIn, lineOf } from '../app/letters'
 import type { Also } from '../core/doc'
 import type { Item } from '../core/types'
 import { uid } from '../core/writer'
@@ -137,7 +137,7 @@ export class Flow {
     let el: HTMLElement | null = null, far = Infinity
     // What is level with it counts as nearer than what is above or below. Of two, one in the other, the inner one is meant.
     for (const b of e.view.dom.querySelectorAll<HTMLElement>('[data-id]')) { const r = b.getBoundingClientRect(), d = Math.max(r.top - y, 0, y - r.bottom) * 4 + Math.max(r.left - x, 0, x - r.right); if (r.height && d <= far) { far = d; el = b } }
-    const b = el && blocksOf(e.state.doc).get(el.dataset.id!)
+    const b = el && blockAt(e, el)
     if (line && el) { const foot = el.getBoundingClientRect().bottom; if (y > foot && y - foot < lineIn(el) * 0.6) y = foot - 1 }
     return el && b ? { el, node: b.node, pos: b.pos, letter: b.node.isTextblock ? lettersOf(e).letter(el, x, y) : null } : null
   }
@@ -151,13 +151,13 @@ export class Flow {
   }
   /** A line drawn between two paragraphs, clear of the letters of the lower, is under the last line of the upper: a heading is mostly underlined so. */
   private upper(e: Editor, r: DOMRect, low: HTMLElement) {
-    const x = r.left + r.width / 2, y = r.top + r.height / 2, top = low.getBoundingClientRect().top, blocks = blocksOf(e.state.doc), cell = low.closest('td, th')
+    const x = r.left + r.width / 2, y = r.top + r.height / 2, top = low.getBoundingClientRect().top, cell = low.closest('td, th')
     if (y > top + lineIn(low) * 0.34) return null
     let el: HTMLElement | null = null, foot = -Infinity
-    for (const b of e.view.dom.querySelectorAll<HTMLElement>('[data-id]')) { const q = b.getBoundingClientRect(); if (q.bottom > foot && q.bottom <= top + 2 && x >= q.left && x <= q.right && blocks.get(b.dataset.id!)?.node.isTextblock) { foot = q.bottom; el = b } }
+    for (const b of e.view.dom.querySelectorAll<HTMLElement>('[data-id]')) { const q = b.getBoundingClientRect(); if (q.bottom > foot && q.bottom <= top + 2 && x >= q.left && x <= q.right && blockAt(e, b)?.node.isTextblock) { foot = q.bottom; el = b } }
     if (!el || y - foot > lineIn(el) * 0.6 || (cell && el.closest('td, th') !== cell && y > cell.getBoundingClientRect().top)) return null
     const letter = lettersOf(e).letter(el, x, foot - lineIn(el) * 0.4)
-    return letter?.on ? { el, ...blocks.get(el.dataset.id!)!, letter } : null
+    return letter?.on ? { el, ...blockAt(e, el)!, letter } : null
   }
   /** What a patch of handwriting, or a node, belongs to. */
   private belongs(e: Editor, s: NoteSlide, key: string, p: Box, ink: readonly Item[] | null): Omit<Held, 'ink' | 'node'> | null {
@@ -402,7 +402,7 @@ export class Flow {
 
   /** A ready-made drawing in the text becomes a node, which can be put anywhere. */
   async outOf(key: string, el: HTMLElement) {
-    const e = this.editorOf(key), at = e && blocksOf(e.state.doc).get(el.closest<HTMLElement>('[data-id]')?.dataset.id ?? '')?.pos
+    const e = this.editorOf(key), own = el.closest('[data-id]'), at = e && own ? blockAt(e, own)?.pos : undefined
     if (!e || typeof at !== 'number') return
     const { d } = this, s = d.slides.get(key)!, r = (el.querySelector(':scope > .frame') ?? el).getBoundingClientRect(), was = s.at({ clientX: r.left, clientY: r.top })
     d.enter(key); e.commands.setNodeSelection(at)
@@ -433,7 +433,9 @@ export class Flow {
     // A space that was left for what lies under the text is part of this, and goes when it is undone.
     this.spaced = null; d.change(key, remove(d.boardOf(key), list.map(c => c.id)), undefined, undefined, left)
     d.enter(key); this.joined = true
-    try { e.chain().insertContentAt({ from: at, to: size }, list.flatMap(c => c.doc!.content ?? [])).run(); cursorAt(e) } finally { this.joined = false }
+    // Words that were taken out of this text may come back to where a line of theirs was left, which still has their name.
+    const names = new Set(blocksOf(e.state.doc).keys()), named = (n: JSONContent): JSONContent => { const id = n.attrs?.id as string | undefined, twin = !!id && names.has(id); if (id) names.add(id); return { ...n, ...(twin && { attrs: { ...n.attrs, id: null } }), ...(n.content && { content: n.content.map(named) }) } }
+    try { e.chain().insertContentAt({ from: at, to: size }, list.flatMap(c => c.doc!.content ?? []).map(named)).run(); cursorAt(e) } finally { this.joined = false }
     this.keep(key)
     if (marks.some(m => m.length)) await this.there(e)
     let first = at

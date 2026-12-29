@@ -257,3 +257,18 @@ test('a line just above a node in the text goes as far as its own words, and no 
   const by = (await word('above')).y - q.y, c = await now(); assert.ok(by > 15, `the line above is longer by a line: ${by}`); near(c.ink.find(i => i.id === line.id)!.y - line.y, by, 0.8, 'the line goes with its word'); near(c.nodes[0].y - node.y, by, 1, 'and the node as far')
   await p.keyboard.press('Escape'); for (let i = 0; i < 12 && (await count()) > had; i++) await undo(); assert.equal(await count(), had)
 })
+
+test('words made a node and put back on the page keep their ink, though the line they came from is still there', async () => {
+  await goto('4'); await p.keyboard.press('Escape'); await p.keyboard.press('Escape'); const count = () => f.locator('#beside .leaf').count(), had = await count()
+  await f.getByRole('button', { name: 'Another note slide' }).click(); await pause(600); assert.equal((await now()).text, '')
+  await p.keyboard.type('- The first of them'); await p.keyboard.press('Enter'); await p.keyboard.type('The movable one'); await p.keyboard.press('Enter'); await p.keyboard.type('The last of them'); await p.keyboard.press('Escape'); await p.keyboard.press('Escape'); await pause(200)
+  const m = await word('movable'); await press(m.x + 5, m.y + m.h / 2, 3); await f.evaluate(() => (window as any).reader.desk.flow.out()); await pause(700); let b = await now(); assert.equal(b.nodes.length, 1); assert.match(b.nodes[0].t, /movable/)
+  // Written on while it is a node, and then put back at the end of the text.
+  const n = await f.evaluate(() => { const d = (window as any).reader.desk, s = d.slides.get(d.target()), w = document.createTreeWalker(s.el.querySelector('.card:not(.flow)'), 4); for (let q; (q = w.nextNode()); ) { const i = (q as Text).data.indexOf('movable'); if (i >= 0) { const r = document.createRange(); r.setStart(q, i); r.setEnd(q, i + 7); const b = r.getBoundingClientRect(), a = s.at({ clientX: b.left, clientY: b.top }), z = s.at({ clientX: b.right, clientY: b.bottom }); return { x: a.x, y: a.y, w: z.x - a.x, h: z.y - a.y } } } return null }) as { x: number; y: number; w: number; h: number }
+  await pen([n.x, n.y + n.h + 1], [n.x + n.w, n.y + n.h + 1]); await f.evaluate(id => { const d = (window as any).reader.desk; return d.flow.take(d.target(), new Set([id])) }, b.nodes[0].id); await pause(700); await p.keyboard.press('Escape'); await p.keyboard.press('Escape'); await pause(200)
+  b = await now(); assert.equal(b.nodes.length, 0); assert.match(b.text, /The movable one/); const names = await f.evaluate(() => { const d = (window as any).reader.desk; return [...d.slides.get(d.target()).el.querySelectorAll('.flow [data-id]')].map(e => (e as HTMLElement).dataset.id) }); assert.equal(new Set(names).size, names.length, 'no two lines have one name')
+  const was = await word('movable'), line = b.ink.at(-1)!; near(line.y - was.y, was.h + 1, 3, 'under its word'); const first = await word('first')
+  await press(first.x + 4, first.y + first.h / 2); await p.keyboard.press('End'); await p.keyboard.press('Enter'); await p.keyboard.type('One more in between'); await p.keyboard.press('Escape'); await pause(300)
+  const is = await word('movable'), by = is.y - was.y; assert.ok(by > 15, `it went down by a line: ${by}`); near((await now()).ink.find(i => i.id === line.id)!.y - line.y, by, 0.8, 'and its ink with it')
+  await p.keyboard.press('Escape'); for (let i = 0; i < 12 && (await count()) > had; i++) await undo(); assert.equal(await count(), had)
+})

@@ -8,11 +8,19 @@ import { uid, type Writer } from '../core/writer'
 
 /** Every block that has a name, and where it begins. */
 type Blocks = Map<string, { node: Doc; pos: number }>
-const known = new WeakMap<Doc, Blocks>()
+const known = new WeakMap<Doc, Blocks>(), twins = new WeakMap<Doc, Set<string>>()
 export function blocksOf(doc: Doc): Blocks {
   let all = known.get(doc)
-  if (!all) { known.set(doc, (all = new Map())); const m = all; doc.descendants((node, pos) => { const { id } = node.attrs; if (id && !m.has(id)) m.set(id, { node, pos }); return !node.isTextblock }) }
+  if (!all) { known.set(doc, (all = new Map())); const m = all, two = new Set<string>(); twins.set(doc, two); doc.descendants((node, pos) => { const { id } = node.attrs; if (id) { if (m.has(id)) two.add(id); else m.set(id, { node, pos }) } return !node.isTextblock }) }
   return all
+}
+/** The block that something on the page shows. Two may have come to have one name, when words were taken out of a text and put back into it; then it is told by its place. */
+export function blockAt(e: Editor, el: Element): { node: Doc; pos: number } | undefined {
+  const { doc } = e.state, id = (el as HTMLElement).dataset.id ?? '', first = blocksOf(doc).get(id)
+  if (!first || !twins.get(doc)!.has(id) || e.view.nodeDOM(first.pos) === el) return first
+  let is = first
+  doc.descendants((node, pos) => { if (node.attrs.id === id && e.view.nodeDOM(pos) === el) is = { node, pos }; return !node.isTextblock })
+  return is
 }
 const ids = new WeakMap<Anchor, string>()
 const idOf = (a: Anchor) => { let id = ids.get(a); if (id === undefined) ids.set(a, (id = a.path.match(/^\[data-id="(.+)"\]$/)?.[1] ?? '')); return id }
@@ -40,13 +48,13 @@ export function lettersOf(e: Editor): Print {
   const at = (pos: number) => { try { return e.view.coordsAtPos(pos, 1) } catch { return null } }
   return {
     place(el, n) {
-      const b = blocksOf(e.state.doc).get((el as HTMLElement).dataset.id ?? '')
+      const b = blockAt(e, el)
       if (!b?.node.isTextblock) return null
       const c = at(b.pos + 1 + Math.min(n, b.node.content.size))
       return c && { x: c.left, y: c.top }
     },
     letter(el, x, y) {
-      const b = blocksOf(e.state.doc).get((el as HTMLElement).dataset.id ?? ''), size = b?.node.content.size ?? 0
+      const b = blockAt(e, el), size = b?.node.content.size ?? 0
       if (!b?.node.isTextblock || !size) return null
       const half = lineIn(el as HTMLElement) / 2, start = b.pos + 1
       /** Whether a letter comes before the point (-1) or after it, as they are read. */
@@ -63,7 +71,7 @@ export function lettersOf(e: Editor): Print {
       return { at: n, x: c.left, y: c.top, on: y >= c.top - 2 && y <= c.bottom + 2 && x >= c.left - 6 && x <= right + 6 }
     },
     words(el, r, line) {
-      const b = blocksOf(e.state.doc).get((el as HTMLElement).dataset.id ?? ''), inset = Math.min(8, r.w * 0.12), mid = r.y + r.h / 2
+      const b = blockAt(e, el), inset = Math.min(8, r.w * 0.12), mid = r.y + r.h / 2
       const first = this.letter(el, r.x + inset, line ?? Math.min(mid, r.y + 14)), last = this.letter(el, r.x + r.w - inset, line ?? Math.max(mid, r.y + r.h - 14))
       if (!b || !first || !last || last.at < first.at) return null
       const all = b.node.textBetween(0, b.node.content.size, '', '\ufffc'), word = (n: number) => { let a = n, z = n; while (a > 0 && /\S/.test(all[a - 1])) a--; while (z < all.length && /\S/.test(all[z])) z++; return [a, z] }
