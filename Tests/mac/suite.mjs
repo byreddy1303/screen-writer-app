@@ -25,9 +25,9 @@ console.log('knob at', knob, 'page', await page('[screenX,screenY,outerWidth,out
 
 // 1. The pace, on a page that the joystick isn't even over.
 for (const r of [30, 60, 88]) {
-  await home(); const b = await saw(), job = reach(`${grab(0, 0)}; down; glide ${knob[0]} ${knob[1] + r} 80; hold 2600 0.6; up; pos`); await wait(1100); const p = await at(); if (r === 60) shot('pull'); await wait(1200); const q = await at(); await job
-  const v = (q[2] - p[2]) / ((q[0] - p[0]) / 1000); check(Math.abs(v / pace(r) - 1) < 0.08, `a pull of ${r} goes at ${pace(r).toFixed(0)} px/s`, `measured ${v.toFixed(1)}`)
-  await wait(40); const s = (await at())[2]; await wait(400); const f = await saw(), more = (await at())[2] - s; if (r < 88) check(more === 0, '  and stops dead', `${more} more`); check(q[1] === 0, '  straight down'); check(f.down === b.down && f.up === b.up && f.moveHeld === b.moveHeld, '  the page saw no pen', JSON.stringify([f.down - b.down, f.up - b.up, f.moveHeld - b.moveHeld]))
+  // The whole way it went, in the time that the app itself says the pen was down. A browser that has only just started shows it late.
+  await home(); const b = await saw(), from = (await at())[2], job = reach(`${grab(0, 0)}; down; glide ${knob[0]} ${knob[1] + r} 80; hold 2600 0.6; up; pos`); await wait(1100); if (r === 60) shot('pull'); await job
+  await wait(40); const s = (await at())[2]; await wait(500); const q = await at(), f = await saw(), more = q[2] - s, ms = +/after (\d+) ms/.exec(log().at(-1))[1], v = (q[2] - from) / ((ms - 130) / 1000); check(Math.abs(v / pace(r) - 1) < 0.08, `a pull of ${r} goes at ${pace(r).toFixed(0)} px/s`, `measured ${v.toFixed(1)}, ${q[2] - from} px in ${ms} ms`); if (r < 88) check(more === 0, '  and stops dead', `${more} more`); check(q[1] === 0, '  straight down'); check(f.down === b.down && f.up === b.up && f.moveHeld === b.moveHeld, '  the page saw no pen', JSON.stringify([f.down - b.down, f.up - b.up, f.moveHeld - b.moveHeld]))
 }
 check(await page('document.hasFocus()'), 'the page kept the keyboard all along'); { const [x, y] = hand('pos').split(' ').map(Number); check(Math.abs(x - knob[0]) < 3 && Math.abs(y - knob[1] - 88) < 3, 'the pointer is where the pen left it', `${x},${y}`) }
 
