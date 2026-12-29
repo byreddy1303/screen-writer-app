@@ -26,7 +26,7 @@ async function lecture(n: number) {
 const home = await mkdtemp(join(tmpdir(), 'kalam-')), pdf = join(home, 'Lecture.pdf'); await writeFile(pdf, await lecture(40))
 const app = await _electron.launch({ args: ['.', `--user-data-dir=${home}`] }), page = await app.firstWindow(); await page.waitForSelector('body.ready')
 await app.evaluate(({ app: a }, p) => { a.emit('open-file', { preventDefault() {} }, p) }, pdf); await wait(3500)
-const b = await app.evaluate(({ BrowserWindow, app: a }) => { const w = BrowserWindow.getAllWindows().find(x => x.isVisible())!; w.setBounds({ x: 0, y: 34, width: 850, height: 650 }); a.focus({ steal: true }); return w.getContentBounds() }); await wait(1500)
+const b = await app.evaluate(({ BrowserWindow, app: a, screen }) => { const w = BrowserWindow.getAllWindows().find(x => x.isVisible())!, d = screen.getPrimaryDisplay().size; w.setBounds({ x: 0, y: 34, width: Math.min(d.width - 170, 1400), height: Math.min(d.height - 110, 900) }); a.focus({ steal: true }); return w.getContentBounds() }); await wait(1500)
 const f = await inner(page), knob = readFileSync('/tmp/joy.log', 'utf8').match(/ready knob ([\d.]+),([\d.]+)/)!.slice(1).map(Number)
 const grab = (x: number, y: number) => `move ${knob[0] + x} ${knob[1] + y}; wait 60`, number = async () => Number(await f.locator('#page').inputValue()), top = () => f.evaluate(() => [performance.now(), document.scrollingElement!.scrollTop]), ink = () => f.evaluate(() => (window as unknown as { reader: { w: { doc: { items: unknown[] } } } }).reader.w.doc.items.length)
 const swap = async () => { await reach(`${grab(0, 0)}; wait 250; move ${knob[0]} ${knob[1] + 49}; wait 250; down; wait 50; up; wait 100; move 940 640`); await wait(300) }
@@ -40,7 +40,7 @@ await reach(`${grab(0, 0)}; down; glide ${knob[0] + 104} ${knob[1]} 80; hold 140
 await swap()
 
 // 2. Its scroll view.
-await f.locator('#view').click(); await wait(1500); await f.evaluate(() => scrollTo(0, 3000)); await wait(900)
+await f.evaluate(() => (document.querySelector('#view') as HTMLElement).click()); await wait(1500); await f.evaluate(() => scrollTo(0, 3000)); await wait(900)
 for (const r of [40, 60, 85]) {
   const n = await ink(), job = reach(`${grab(0, 0)}; down; glide ${knob[0]} ${knob[1] + r} 80; hold 2600 0.6; up`); await wait(1100); const p = await top(); if (r === 60) shot('pull'); await wait(1200); const q = await top(); await job
   const v = (q[1] - p[1]) / ((q[0] - p[0]) / 1000); check(Math.abs(v / pace(r) - 1) < 0.1, `a pull of ${r} goes at ${pace(r).toFixed(0)} px/s`, `measured ${v.toFixed(1)}`); await wait(60); const s = (await top())[1]; await wait(400); check((await top())[1] === s, '  and stops dead'); check(await ink() === n, '  and leaves no ink')

@@ -27,3 +27,5 @@ for c in CommandLine.arguments[1].split(separator: ";") {
   default: print("? \(what)")
   }
 }
+// Whoever leaves at once may take the last thing it did along.
+wait(60)
