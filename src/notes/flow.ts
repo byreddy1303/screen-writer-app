@@ -2,11 +2,11 @@ import type { Editor, JSONContent } from '@tiptap/core'
 import { closeHistory, undoDepth } from '@tiptap/pm/history'
 import type { Node as Doc } from '@tiptap/pm/model'
 import { Selection, TextSelection, type Transaction } from '@tiptap/pm/state'
-import { blocksOf, changedIn, lettersOf, lineOf } from '../app/letters'
+import { blocksOf, changedIn, lettersOf, lineIn, lineOf } from '../app/letters'
 import type { Also } from '../core/doc'
 import type { Item } from '../core/types'
 import { uid } from '../core/writer'
-import { boxesOf, patches, taken, type Patch } from './carry'
+import { boxesOf, patches, taken, wentIn, type Patch } from './carry'
 import type { Desk } from './desk'
 import { ACROSS, amend, boxOf, cardOf, EDGE, folded, nodesOf, remove, sizeIn, TEXT, textOf, treeOf, type Board, type Box, type Card, type More } from './graph'
 import { blank } from './keep'
@@ -44,6 +44,9 @@ function become(e: Editor, doc: Doc, [a, h]: [number, number]) {
   const at = (p: number) => tr.doc.resolve(Math.max(0, Math.min(tr.doc.content.size, p)))
   e.view.dispatch(tr.setSelection(TextSelection.between(at(a), at(h))).setMeta('addToHistory', false).scrollIntoView())
 }
+
+/** Whether two texts say the same, though they may be from two editors. */
+const alike = (a: Doc, b: Doc) => a === b || (a.content.size === b.content.size && JSON.stringify(a.toJSON()) === JSON.stringify(b.toJSON()))
 
 /** Put the cursor somewhere, or at the end, and the keyboard with it. The editor's own way does the second part a moment later, by which time somebody may have gone on to something else. */
 export function cursorAt(e: Editor, pos?: number, show = true) {
@@ -126,12 +129,13 @@ export class Flow {
   }
   private nodesAt(b: Board) { return nodesOf(b).map(c => `${c.id} ${c.x} ${c.y} ${c.fold ? 1 : 0}`).join() }
 
-  /** The place in the text that a point of the window is at. */
-  private under(e: Editor, x: number, y: number) {
+  /** The place in the text that a point of the window is at. A line drawn a little below a paragraph is still at its last line. */
+  private under(e: Editor, x: number, y: number, line = false) {
     let el: HTMLElement | null = null, far = Infinity
     // What is level with it counts as nearer than what is above or below. Of two, one in the other, the inner one is meant.
     for (const b of e.view.dom.querySelectorAll<HTMLElement>('[data-id]')) { const r = b.getBoundingClientRect(), d = Math.max(r.top - y, 0, y - r.bottom) * 4 + Math.max(r.left - x, 0, x - r.right); if (r.height && d <= far) { far = d; el = b } }
     const b = el && blocksOf(e.state.doc).get(el.dataset.id!)
+    if (line && el) { const foot = el.getBoundingClientRect().bottom; if (y > foot && y - foot < lineIn(el) * 0.6) y = foot - 1 }
     return el && b ? { el, node: b.node, pos: b.pos, letter: b.node.isTextblock ? lettersOf(e).letter(el, x, y) : null } : null
   }
   private whereIs(e: Editor, s: NoteSlide, pos: number, whole: boolean): Place | null {
@@ -141,15 +145,33 @@ export class Flow {
       return r && r.bottom > r.top ? s.at({ clientX: r.left, clientY: r.top }) : null
     } catch { return null }
   }
+  /** A line drawn between two paragraphs, clear of the letters of the lower, is under the last line of the upper: a heading is mostly underlined so. */
+  private upper(e: Editor, r: DOMRect, low: HTMLElement) {
+    const x = r.left + r.width / 2, y = r.top + r.height / 2, top = low.getBoundingClientRect().top, blocks = blocksOf(e.state.doc), cell = low.closest('td, th')
+    if (y > top + lineIn(low) * 0.34) return null
+    let el: HTMLElement | null = null, foot = -Infinity
+    for (const b of e.view.dom.querySelectorAll<HTMLElement>('[data-id]')) { const q = b.getBoundingClientRect(); if (q.bottom > foot && q.bottom <= top + 2 && x >= q.left && x <= q.right && blocks.get(b.dataset.id!)?.node.isTextblock) { foot = q.bottom; el = b } }
+    if (!el || y - foot > lineIn(el) * 0.6 || (cell && el.closest('td, th') !== cell && y > cell.getBoundingClientRect().top)) return null
+    const letter = lettersOf(e).letter(el, x, foot - lineIn(el) * 0.4)
+    return letter?.on ? { el, ...blocks.get(el.dataset.id!)!, letter } : null
+  }
   /** What a patch of handwriting, or a node, belongs to. */
-  private belongs(e: Editor, s: NoteSlide, p: Box, marker: boolean, node: boolean): Omit<Held, 'ink' | 'node'> | null {
-    const r = s.inWindow(p), k = s.scale, flat = !node && p.h < 16
+  private belongs(e: Editor, s: NoteSlide, key: string, p: Box, ink: readonly Item[] | null): Omit<Held, 'ink' | 'node'> | null {
+    // A line that is much longer than high is an underline, though it may slant a little or be wavy.
+    const node = !ink, marker = !!ink?.every(i => i.type === 'stroke' && i.pen === 'marker'), went = ink && wentIn(this.d.r.doc, ink, key), flat = went ? went.h < Math.max(10, Math.min(24, went.w * 0.2)) : !node && p.h < 16
+    if (went && flat) p = went
+    const r = s.inWindow(p), k = s.scale
     // An underline is under its words, so what is just above it counts. A node is level with its first line.
-    const hit = this.under(e, flat ? r.left + Math.min(8 * k, r.width / 5) : r.left + r.width / 2, node ? r.top + Math.min(16 * k, r.height / 2) : flat && !marker ? r.top - 4 * k : r.top + r.height / 2)
+    let hit = this.under(e, flat ? r.left + Math.min(8 * k, r.width / 5) : r.left + r.width / 2, node ? r.top + Math.min(16 * k, r.height / 2) : flat && !marker ? r.top - 4 * k : r.top + r.height / 2, flat && !marker)
     if (!hit) return null
+    if (flat && !marker && hit.node.isTextblock) hit = this.upper(e, r, hit.el) ?? hit
     const whole = !hit.node.isTextblock, l = hit.letter
     if (l?.on && !node && (flat || marker || p.h < 76)) {
-      const w = lettersOf(e).words(hit.el, { x: r.x, y: flat && !marker ? r.y - 6 * k : r.y, w: r.width, h: Math.max(r.height, 2) }, null), at = w && this.whereIs(e, s, hit.pos + 1 + w.at, false)
+      const on = lettersOf(e), h = Math.max(r.height, 2), box = hit.el.getBoundingClientRect()
+      // Between two lines of a paragraph it is under the upper one, for as long as it is clear of the letters of the lower. Where that one has ended already, it isn't.
+      let y = r.y
+      if (flat && !marker) { const up = Math.min(Math.max(r.y + h / 2 - lineIn(hit.el) * 0.4, box.top + 2), box.bottom - 2); y = (on.letter(hit.el, r.left + r.width / 2, up)?.on ? up : r.y - 6 * k + h / 2) - h / 2 }
+      const w = on.words(hit.el, { x: r.x, y, w: r.width, h }, null), at = w && this.whereIs(e, s, hit.pos + 1 + w.at, false)
       if (at) return { pos: hit.pos + 1 + w.at, to: hit.pos + 1 + w.to, whole: false, ...at }
     }
     const pos = whole ? hit.pos : hit.pos + 1 + (l?.at ?? 0), at = this.whereIs(e, s, pos, whole)
@@ -164,8 +186,8 @@ export class Flow {
     if (!t || !s || !e) return
     const size = sizeIn(b), list: Held[] = [], { doc } = d.r
     const all: Pick<Patch, 'items' | 'x' | 'y' | 'w' | 'h'>[] = patches(doc, items, key, b, size, TEXT).flatMap(p => (p.h > TALL ? boxesOf(doc, p.items, key).map(o => ({ items: [o.item], ...o.box })) : [p]))
-    for (const p of all) { const to = this.belongs(e, s, p, p.items.every(i => i.type === 'stroke' && i.pen === 'marker'), false); if (to) list.push({ ink: p.items.map(i => i.id), ...to }) }
-    for (const id of this.lying(key)) { const to = this.belongs(e, s, boxOf(cardOf(b, id)!, size), false, true); if (to) list.push({ node: id, ...to }) }
+    for (const p of all) { const to = this.belongs(e, s, key, p, p.items); if (to) list.push({ ink: p.items.map(i => i.id), ...to }) }
+    for (const id of this.lying(key)) { const to = this.belongs(e, s, key, boxOf(cardOf(b, id)!, size), null); if (to) list.push({ node: id, ...to }) }
     this.held.set(key, { ink: items, nodes, list })
   }
   /** After it has changed: all of that goes along with its letters. */
@@ -218,14 +240,15 @@ export class Flow {
     const { d } = this, deep = undoDepth(e.state), more = deep > (this.deep.get(e) ?? 0), changed = steps.some(t => t.docChanged)
     this.deep.set(e, deep)
     if (changed && !this.turning) {
-      const l = this.latest, { doc } = d.r.w, goes = l && (this.open || this.whole) && l.key === key && doc.last === l
+      const l = this.latest, { doc } = d.r.w, goes = l && (this.open || this.whole) && l.key === key && doc.last === l, was = steps[0].before
       if ((more && !(goes && this.whole)) || (!goes && steps.some(t => t.docChanged && t.getMeta('addToHistory') !== false))) {
-        const s: Step = { key, before: steps[0].before, after: e.state.doc, from: this.sel, to: this.sel, nodes: new Map(), undo: () => this.turn(s, false), redo: () => this.turn(s, true), here: () => d.slides.has(key) }
+        const s: Step = { key, before: was, after: e.state.doc, from: this.sel, to: this.sel, nodes: new Map(), undo: () => this.turn(s, false), redo: () => this.turn(s, true), here: () => d.slides.has(key) }
         this.latest = s; this.open = true
         if (this.joined) doc.along(s); else doc.alongside(s)
       }
       // A picture that has come, or the name of a page that was linked to, is no typing. What was typed last has it from now on.
-      if (this.latest?.key === key) { this.latest.after = e.state.doc; this.latest.to = [e.state.selection.anchor, e.state.selection.head] }
+      // Unless that has been undone: then it has to come back as it was, whatever has happened to the slide without it.
+      if (this.latest?.key === key && (goes || this.latest !== l || alike(was, this.latest.after))) { this.latest.after = e.state.doc; this.latest.to = [e.state.selection.anchor, e.state.selection.head] }
       // From its first letter on a slide has a text, so that what lies there can make way.
       if (!textOf(d.boardOf(key)) !== empty(e.state.doc)) this.keep(key); else this.stirred.add(key)
       // What lies under it makes way first, while it can still be told from what lies on it.
@@ -357,7 +380,11 @@ export class Flow {
   /** What is written on one text, and at which of its letters, to be taken along to another. */
   private marksOn(key: string, id: string, e: Editor, from = 0, to = Infinity) {
     const { d } = this, s = d.slides.get(key)!, b = d.boardOf(key)
-    return patches(d.r.doc, d.r.items(), key, b, sizeIn(b), id).flatMap(p => { const at = this.belongs(e, s, p, p.items.every(i => i.type === 'stroke' && i.pen === 'marker'), false); return at && at.pos >= from && at.pos < to ? [{ ink: p.items, ...at }] : [] })
+    // Ink that has gone along with some words so far is on those, wherever other lines have come to lie since.
+    if (id === TEXT) this.grip(key)
+    const h = id === TEXT ? this.held.get(key) : null
+    if (h) { const all = new Map(d.r.items().map(i => [i.id, i])); return h.list.flatMap(({ ink, node, ...at }) => (ink && !node && at.pos >= from && at.pos < to ? [{ ink: ink.flatMap(i => all.get(i) ?? []), ...at }] : [])) }
+    return patches(d.r.doc, d.r.items(), key, b, sizeIn(b), id).flatMap(p => { const at = this.belongs(e, s, key, p, p.items); return at && at.pos >= from && at.pos < to ? [{ ink: p.items, ...at }] : [] })
   }
   /** Take it along. `where` says at which letter of the other text each of them is now. It is part of what was done last. */
   private bring(key: string, marks: ReturnType<Flow['marksOn']>, e: Editor, where: (pos: number) => number) {

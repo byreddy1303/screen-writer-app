@@ -45,6 +45,16 @@ function piecesOf(i: Item): Box[] {
   end(0, 0)
   return out
 }
+/** Where the pen itself went in some strokes, on the board, whatever the breadth of its line. */
+export function wentIn(doc: Doc, items: readonly Item[], key: string): Box | null {
+  const p = doc.page(key), u = p.own.w / ACROSS, at = p.shift ?? { x: 0, y: 0 }
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity
+  for (const { item, tf } of doc.inkFor(items, key)) {
+    if (item.type !== 'stroke') return null
+    for (let i = 0; i < item.pts.length; i += 3) { const x = (item.pts[i] * tf.s + tf.dx - at.x) / u, y = (item.pts[i + 1] * tf.s + tf.dy - at.y) / u; x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y) }
+  }
+  return x1 >= x0 ? { x: x0, y: y0, w: x1 - x0, h: y1 - y0 } : null
+}
 /** Where each stroke by itself lies on the board. */
 export function boxesOf(doc: Doc, items: readonly Item[], key: string): { item: Item; box: Box }[] {
   const p = doc.page(key), u = p.own.w / ACROSS, at = p.shift ?? { x: 0, y: 0 }

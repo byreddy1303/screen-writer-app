@@ -213,3 +213,34 @@ test('words that are cut or copied take the ink on them along, on the same slide
   await goto('4'); const m = (await now()).ink.length; await p.keyboard.press('Escape'); await p.keyboard.press('Control+v'); await pause(700); assert.equal((await now()).ink.length, m + 1); assert.equal(await off('Moving words'), 1, 'on the other slide too')
   await p.keyboard.press('Escape'); await undo(); assert.equal((await now()).ink.length, m); await goto('3'); await undo(3); void had
 })
+
+test('another white slide has the cursor in it at once, stays the one that things go to, and comes back with its words', async () => {
+  await goto('2'); await p.keyboard.press('Escape'); await p.keyboard.press('Escape'); const first = (await now()).key, count = () => f.locator('#beside .leaf').count(), had = await count()
+  await f.getByRole('button', { name: 'Another note slide' }).click(); await pause(600); const key = (await now()).key; assert.notEqual(key, first); assert.equal(await count(), had + 1)
+  await p.keyboard.type('Typed at once'); for (let i = 0; i < 3; i++) await p.keyboard.press('Escape'); await pause(200); assert.equal((await now()).text, 'Typed at once')
+  assert.equal((await now()).key, key, 'let go of, it is still the one'); await p.locator('iframe.on').hover({ position: { x: 200, y: 200 } }); await paste('Pasted with nothing picked'); assert.equal((await now()).key, key); assert.equal((await now()).text, 'Typed at once\nPasted with nothing picked')
+  // Undone to before there was such a slide, and all of it done again.
+  await p.keyboard.press('Escape'); await undo(3); assert.equal(await count(), had); assert.equal((await now()).key, first); await redo(3); assert.equal(await count(), had + 1); assert.equal((await now()).text, 'Typed at once\nPasted with nothing picked')
+  await undo(3); assert.equal(await count(), had)
+})
+
+test('a line drawn low is still under the words above it: under a heading, and between two lines', async () => {
+  await goto('2'); await p.keyboard.press('Escape'); await p.keyboard.press('Escape'); await f.getByRole('button', { name: 'Another note slide' }).click(); await pause(600); const had = await now(); assert.equal(had.text + had.ink.length, '0', 'a white slide with nothing on it')
+  const long = 'Each state remembers a little, and the tape remembers the rest of what the machine has been given to read so far, however long that may have become.'
+  await paste(`## What a machine keeps\n\nThe paragraph right under it.\n\n${long}`); await p.keyboard.press('Escape'); await p.keyboard.press('Escape')
+  const lone = async (x: number, y: number, w: number) => { const old = new Set((await now()).ink.map(i => i.id)); await pen([x, y], [x + w * 0.3, y + 1.5], [x + w * 0.7, y - 1], [x + w, y + 1]); return (await now()).ink.find(i => !old.has(i.id))!.id }, at = async (id: string) => (await now()).ink.find(i => i.id === id)
+  // Under a word of the heading, nearer to the paragraph below than to the letters it is meant for.
+  const m = await word('machine'), below = await word('paragraph'), h = await lone(m.x, below.y + 2, m.w)
+  // And between the two lines of the last paragraph, just over the small letters of the second.
+  const a = await word('remembers'), rows = await f.evaluate(() => { const e = [...document.querySelectorAll('.flow p')].find(q => /^Each state/.test(q.textContent!))!, r = document.createRange(); r.selectNodeContents(e); return new Set([...r.getClientRects()].map(q => Math.round(q.top))).size }), deep = (await word('Each state')).h; assert.ok(rows > 1, `it takes two lines: ${rows}`)
+  const u = await lone(a.x, a.y + a.h + deep * 0.12, a.w)
+  // Words before them on the same line push them along to the right.
+  const to = async (t: string) => { const q = await word(t); await press(q.x + 2, q.y + q.h / 2); await p.keyboard.press('Home') }
+  let was = (await at(h))!, w0 = await word('machine'); await to('What a'); await p.keyboard.type('So, '); await pause(300); let w1 = await word('machine'), is = (await at(h))!
+  assert.ok(w1.x - w0.x > 8); near(is.x - was.x, w1.x - w0.x, 0.8, 'under the heading'); near(is.y, was.y, 0.8, 'no higher or lower')
+  was = (await at(u))!; w0 = await word('remembers'); await to('Each state'); await p.keyboard.type('Now '); await pause(300); w1 = await word('remembers'); is = (await at(u))!
+  assert.ok(w1.x - w0.x > 8); near(is.x - was.x, w1.x - w0.x, 0.8, 'between the lines'); near(is.y, was.y, 0.8, 'no higher or lower')
+  // The first line of the heading, by now two, is cut: what is under it goes with it.
+  await to('What a'); await p.keyboard.press('End'); await p.keyboard.type(' in mind while it reads, and what it had better leave alone'); await pause(300); await to('What a'); await p.keyboard.press('Shift+End'); await p.keyboard.press('Control+x'); await pause(900); assert.equal(await at(h), undefined, 'it goes with its words, not with those that come to lie there'); assert.ok(await at(u), 'and the other stays')
+  await p.keyboard.press('Escape'); for (let i = 0; i < 14 && (await now()).text !== had.text; i++) await undo(); assert.equal((await now()).text, had.text); assert.equal((await now()).ink.length, had.ink.length)
+})

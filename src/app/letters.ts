@@ -24,6 +24,12 @@ function byBlock(items: readonly Item[]) {
   return all
 }
 
+/** How far apart the lines of a paragraph are, in the window. On a slide the words may be shown smaller or larger than they are. */
+export function lineIn(el: HTMLElement): number {
+  const s = getComputedStyle(el), k = el.offsetWidth ? el.getBoundingClientRect().width / el.offsetWidth : 1
+  return (parseFloat(s.lineHeight) || parseFloat(s.fontSize) * 1.5) * (Math.abs(k - 1) < 0.01 ? 1 : k)
+}
+
 /**
  * The letters of a note, for the ink on them. A stroke belongs to the letter it
  * was made on, so an underline stays under its word when words before it are
@@ -42,7 +48,7 @@ export function lettersOf(e: Editor): Print {
     letter(el, x, y) {
       const b = blocksOf(e.state.doc).get((el as HTMLElement).dataset.id ?? ''), size = b?.node.content.size ?? 0
       if (!b?.node.isTextblock || !size) return null
-      const cs = getComputedStyle(el), half = (parseFloat(cs.lineHeight) || parseFloat(cs.fontSize) * 1.5) / 2, start = b.pos + 1
+      const half = lineIn(el as HTMLElement) / 2, start = b.pos + 1
       /** Whether a letter comes before the point (-1) or after it, as they are read. */
       const side = (n: number) => { const c = at(start + n); if (!c) return 1; const mid = (c.top + c.bottom) / 2; return mid + half <= y ? -1 : mid - half > y ? 1 : c.left <= x ? -1 : 1 }
       let lo = 0, hi = size - 1

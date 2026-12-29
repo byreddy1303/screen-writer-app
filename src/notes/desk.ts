@@ -261,10 +261,14 @@ export class Desk implements Hand {
     set(after); w.doc.alongside({ undo: () => set(before.length ? before : [first]), redo: () => set(after), here: () => this.r.slide() === slide })
     return key
   }
-  /** And bring it into sight, ready to be written on. */
-  another(slide = this.r.slide()) {
-    const key = this.addSlide(slide)
-    if (this.r.paired()) { this.pick(key); this.r.el(key).scrollIntoView({ block: 'nearest', behavior: 'smooth' }) } else void this.r.go(key)
+  /** And bring it into sight, ready to be written on: with the pen, if that is in hand, or else with the cursor in it. */
+  async another(slide = this.r.slide()) {
+    this.done()
+    const key = this.addSlide(slide), { w } = this.r
+    if (this.r.paired()) this.pick(key); else await this.r.go(key)
+    for (let i = 0; i < 20 && !this.flow.editorOf(key); i++) await new Promise(ok => setTimeout(ok, 16))
+    if (this.r.paired()) this.r.el(key).scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+    if (w.mode === 'browse' && !this.editing && this.r.slide() === slide) this.flow.begin(key)
     return key
   }
   /** Take a note slide away, with everything on it. Its ink is kept aside, and undo brings all of it back. */
@@ -300,6 +304,7 @@ export class Desk implements Hand {
   pick(key: string | null, ids: Iterable<string> = [], line: string | null = null, focus = true) {
     const was = this.at
     this.at = key; this.sel = new Set(ids); this.sel.delete(TEXT); this.line = line; this.stand(null)
+    if (key && isNotes(key)) this.lately.set(this.r.doc.slideOf(key), key)
     if (was && was !== key) this.slides.get(was)?.draw()
     const s = key ? this.slides.get(key) : null
     s?.draw(); if (s && focus && !this.editing) s.board.focus({ preventScroll: true })
@@ -514,8 +519,14 @@ export class Desk implements Hand {
     // A page that was typed on and has been scrolled past isn't meant any more.
     if (at && (isNotes(at) || at === here)) return at
     if (!this.r.paired() && (isNotes(now) || this.setting(now))) return now
-    return this.notesOf(here).find(k => this.slides.has(k)) ?? this.notesOf(here)[0]
+    const all = this.notesOf(here), up = all.filter(k => this.slides.has(k)), l = this.lately.get(here)
+    if (up.length < 2) return up[0] ?? all[0]
+    // Of several, the one that was worked on last, as long as it can be seen. Or else the one there is most to see of.
+    const seen = (k: string) => { const r = this.slides.get(k)!.el.getBoundingClientRect(); return Math.min(r.bottom, innerHeight) - Math.max(r.top, 100) }
+    return l && up.includes(l) && seen(l) > 40 ? l : up.reduce((a, b) => (seen(b) > seen(a) + 1 ? b : a))
   }
+  /** Which of its note slides was worked on last, for every slide. */
+  private lately = new Map<string, string>()
   /** Where a new card goes for its writing to begin at a place that was pressed. */
   startAt(key: string, p: { x: number; y: number }, c: Partial<Card> = {}) { const on = this.setting(key); return on ? startAt(on, c, p) : { x: Math.round(p.x - PAD.x), y: Math.round(p.y - PAD.y - TYPE * 0.75 * (c.size ?? 1)) } }
   /** How far to the right a slide or page reaches, on its board. */
