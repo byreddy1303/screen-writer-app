@@ -215,8 +215,9 @@ export class Flow {
       if (x.node) { const c = cardOf(d.boardOf(key), x.node); if (c) moved.set(c.id, { x: c.x, y: Math.round(c.y + dy) }) }
     }
     h.list = h.list.filter(x => !gone.has(x))
-    if (del.length) d.r.w.doc.extend(this.joined ? d.r.w.doc.last : this.latest, del, add)
+    // The nodes go first, with what is written on them. The other way round, ink that has just been moved to where a node still stands would be taken to be on that.
     if (moved.size) { const b = d.boardOf(key); d.quiet(key, { ...b, cards: b.cards.map(c => { const p = moved.get(c.id); return p ? { ...c, ...p } : c }) }) }
+    if (del.length) d.r.w.doc.extend(this.joined ? d.r.w.doc.last : this.latest, del, add)
     if (del.length || moved.size) { h.ink = d.r.items(); h.nodes = this.nodesAt(d.boardOf(key)) }
   }
   /** Seen as a slide again: what was typed meanwhile has moved what lies on it. */

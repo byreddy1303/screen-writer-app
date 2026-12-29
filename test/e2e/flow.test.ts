@@ -244,3 +244,16 @@ test('a line drawn low is still under the words above it: under a heading, and b
   await to('What a'); await p.keyboard.press('End'); await p.keyboard.type(' in mind while it reads, and what it had better leave alone'); await pause(300); await to('What a'); await p.keyboard.press('Shift+End'); await p.keyboard.press('Control+x'); await pause(900); assert.equal(await at(h), undefined, 'it goes with its words, not with those that come to lie there'); assert.ok(await at(u), 'and the other stays')
   await p.keyboard.press('Escape'); for (let i = 0; i < 14 && (await now()).text !== had.text; i++) await undo(); assert.equal((await now()).text, had.text); assert.equal((await now()).ink.length, had.ink.length)
 })
+
+test('a line just above a node in the text goes as far as its own words, and no further', async () => {
+  await goto('3'); await p.keyboard.press('Escape'); await p.keyboard.press('Escape'); const count = () => f.locator('#beside .leaf').count(), had = await count()
+  await f.getByRole('button', { name: 'Another note slide' }).click(); await pause(600); assert.equal((await now()).text, '')
+  await p.keyboard.type('The first line, which gets longer'); await p.keyboard.press('Enter'); await p.keyboard.type('The one above the node'); await p.keyboard.press('Escape'); await p.keyboard.press('Escape'); await pause(200); let b = await now()
+  await f.evaluate(y => { const d = (window as any).reader.desk; d.add('free', d.target(), null, { x: 24, y }) }, b.y + b.h + 16); await p.keyboard.type('A node'); await p.keyboard.press('Escape'); await p.keyboard.press('Escape'); await pause(300); b = await now(); assert.equal(b.nodes.length, 1)
+  // What is typed below it goes on in the same text, so the node lies on that now.
+  await press(200, b.nodes[0].y + b.nodes[0].h + 60); await p.keyboard.type('And on below it'); await p.keyboard.press('Escape'); await p.keyboard.press('Escape'); await pause(300)
+  const q = await word('above'); await pen([q.x, q.y + q.h + 1], [q.x + q.w, q.y + q.h + 1]); b = await now(); const line = b.ink.at(-1)!, node = b.nodes[0], first = await word('first'); assert.ok(b.y + b.h > node.y + node.h, 'the node is on the text')
+  await press(first.x + 4, first.y + first.h / 2); await p.keyboard.press('End'); await p.keyboard.type(', by so many words that it takes two lines, and a little more than that, to say all of it'); await p.keyboard.press('Escape'); await pause(400)
+  const by = (await word('above')).y - q.y, c = await now(); assert.ok(by > 15, `the line above is longer by a line: ${by}`); near(c.ink.find(i => i.id === line.id)!.y - line.y, by, 0.8, 'the line goes with its word'); near(c.nodes[0].y - node.y, by, 1, 'and the node as far')
+  await p.keyboard.press('Escape'); for (let i = 0; i < 12 && (await count()) > had; i++) await undo(); assert.equal(await count(), had)
+})
