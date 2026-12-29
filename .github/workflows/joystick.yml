@@ -15,7 +15,7 @@ jobs:
       # An older macOS: does it open, and does opening it put it in the list for the permission?
       - run: |
           bash scripts/build.sh | tail -1; cp -R build/Joystick.app /Applications/; mkdir -p /tmp/out; open /Applications/Joystick.app --args --log /tmp/joy.log; sleep 5; sw_vers -productVersion; cat /tmp/joy.log; screencapture -x -t jpg /tmp/out/welcome15.jpg
-          sudo sqlite3 "/Library/Application Support/com.apple.TCC/TCC.db" "SELECT service, auth_value, auth_reason, length(csreq) FROM access WHERE client='com.kalyan.joystick'"; ls ~/Library/Logs/DiagnosticReports | grep -i joystick; bash scripts/send.sh /tmp/out/*.jpg
+          sudo sqlite3 "/Library/Application Support/com.apple.TCC/TCC.db" "SELECT service, auth_value, auth_reason, length(csreq) FROM access WHERE client='com.kalyan.joystick'"; ls ~/Library/Logs/DiagnosticReports | grep -i joystick || true; bash scripts/send.sh /tmp/out/*.jpg
   mac:
     strategy: { fail-fast: false, matrix: { mac: [xcode-27, macos-26, macos-26-intel] } }
     runs-on: ${{ matrix.mac }}

@@ -103,8 +103,8 @@ final class App: NSObject, NSApplicationDelegate, KnobOwner {
   }
   private var opened = false
   private func openSetting() {
-    // From macOS 26 on an app is in the list as soon as it is opened, and macOS's own question would only lie over the list. The second time it is asked all the same, in case.
-    if opened || ProcessInfo.processInfo.operatingSystemVersion.majorVersion < 26 { Post.ask() }
+    // From macOS 15 on an app is in the list as soon as it is opened, and macOS's own question would only lie over the list. The second time it is asked all the same, in case.
+    if opened || ProcessInfo.processInfo.operatingSystemVersion.majorVersion < 15 { Post.ask() }
     opened = true
     if let u = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") { NSWorkspace.shared.open(u) }
     driver.tell("Turn on Joystick in the list", 8000)
