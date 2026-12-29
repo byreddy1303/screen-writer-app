@@ -36,7 +36,9 @@ final class RingsView: NSView {
       }
       g.addPath(edges[0]); g.setFillColor(Ink.cream.cgColor); g.fillPath(); g.addPath(edges[0]); g.setStrokeColor(Ink.ink.withAlphaComponent(0.5).cgColor); g.setLineWidth(1); g.strokePath()
       let c = here(s.centre), p = here(s.pen)
-      g.setStrokeColor(Ink.ink.withAlphaComponent(0.75).cgColor); g.setLineWidth(5); g.setLineCap(.round); g.move(to: c); g.addLine(to: p); g.strokePath()
+      // The rod, with a light edge so that it shows on a black slide as well.
+      g.setLineCap(.round)
+      for (w, q) in [(7.5, NSColor(white: 1, alpha: 0.7)), (5, Ink.ink.withAlphaComponent(0.85))] as [(CGFloat, NSColor)] { g.setStrokeColor(q.cgColor); g.setLineWidth(w); g.move(to: c); g.addLine(to: p); g.strokePath() }
       Lacquer.stick(g, p, 14)
     }
     if let t = say { label(g, s, t) }
