@@ -76,7 +76,7 @@ test('the free-form highlighter keeps what was drawn, or makes it perfect if hel
   assert.ok(i.area && i.smooth > 0 && i.pen === 'marker', 'lifted at once, it stays as drawn'); assert.ok(box(i).n >= 24)
   let c = colours(await page.screenshot()); like(c(300, 192), PALE, 'its inside is coloured in'); assert.ok(Array.from({ length: 200 }, (_, k) => light(c(200 + k, 174))).some(v => v < 60), 'and the words in it can be read')
   let good = 0
-  for (let k = 0; k < 6; k++) { const s = 90 + k * 14; await hand(page, at(polygon([[0, 0], [s, 0], [s, s], [0, s]], 1), 900, 260), { rest: 480 }); i = await last(); const b = box(i); if (i.area && b.n === 4 && Math.abs(b.w - b.h) < 0.5) good++; await page.keyboard.press('Control+z'); await pause(60) }
+  for (let k = 0; k < 6; k++) { const s = 90 + k * 14; await hand(page, at(polygon([[0, 0], [s, 0], [s, s], [0, s]], 1), 900, 260), { rest: 480 }); i = await last(); const b = box(i); if (i.area && b.n === 4 && Math.abs(b.w - b.h) < 0.5) good++; await page.keyboard.press('ControlOrMeta+z'); await pause(60) }
   assert.ok(good >= 5, `${good} of 6 shaky squares came out square`)
   // A pause at each corner isn't the end of it.
   const s = 120, side: XY[] = [[0, 0], [s, 0], [s, s], [0, s], [0, 6]], q = side.slice(1).flatMap((b, k) => Array.from({ length: 12 }, (_, j): XY => [side[k][0] + ((b[0] - side[k][0]) * (j + 1)) / 12, side[k][1] + ((b[1] - side[k][1]) * (j + 1)) / 12]))
@@ -93,7 +93,7 @@ test('every shape can be resized by its dots, moved by its frame, and picked up 
   await drag([1156, 265], [1106, 290]); i = await last(); near(box(i).w, was.w + 30, 3, 'a side dot'); near(box(i).h, was.h + 30, 1, 'moves only that side')
   const b = box(i); await drag([1097 + 1, 337], [1198, 338], true); i = await last(); near(box(i).w / box(i).h, b.w / b.h, 0.03, 'with Shift it keeps its proportions'); assert.ok(box(i).w > b.w + 50)
   const x = i.pts[0]; await drag([940, 193], [960, 233]); i = await last(); near(i.pts[0] - x, 20, 2, 'the frame moves it'); assert.equal((await items()).length, 1)
-  for (let k = 0; k < 4; k++) await page.keyboard.press('Control+z'); i = await last(); near(box(i).w, was.w, 0.5, 'each change was one undo')
+  for (let k = 0; k < 4; k++) await page.keyboard.press('ControlOrMeta+z'); i = await last(); near(box(i).w, was.w, 0.5, 'each change was one undo')
   await drag([1200, 500], [1300, 580]); assert.equal((await items()).length, 2, 'pressing elsewhere draws the next one')
   await page.mouse.click(980, 201); await pause(150); await drag([1068, 308], [1128, 358]); const all = await items(), one = all.find(q => q.id === i.id)!; near(box(one).w, was.w + 60, 3, 'a click brings its dots back'); assert.equal(all.length, 2)
   await page.keyboard.press('Delete'); await pause(120); assert.deepEqual((await items()).map(q => q.id), [all.find(q => q.id !== i.id)!.id])
@@ -106,7 +106,7 @@ test('a shape that is picked takes on what the tray says, as one undo', async ()
   await menu(); await slide('Thickness', 9); await slide('Thickness', 12); let i = await last(); assert.equal(i.size, 12); assert.equal(i.kind, 'ellipse')
   await page.getByRole('group', { name: 'Shape', exact: true }).getByRole('button', { name: 'Star', exact: true }).click(); await pause(100); i = await last(); assert.equal(i.kind, 'star'); near(box(i).w, 140, 1, 'in the same place')
   await page.getByRole('group', { name: 'Draw with' }).getByRole('button', { name: 'Chalk', exact: true }).click(); i = await last(); assert.equal(i.pen, 'chalk'); assert.equal((await items()).length, 1)
-  await page.keyboard.press('Escape'); await pause(800); await page.keyboard.press('Control+z'); await pause(120); i = await last(); assert.equal(i.kind, 'ellipse'); assert.equal(i.pen, 'ball'); assert.equal(i.size, (await probe<{ shape: { size: number } }>(r, page, 'prefs')).shape.size)
+  await page.keyboard.press('Escape'); await pause(800); await page.keyboard.press('ControlOrMeta+z'); await pause(120); i = await last(); assert.equal(i.kind, 'ellipse'); assert.equal(i.pen, 'ball'); assert.equal(i.size, (await probe<{ shape: { size: number } }>(r, page, 'prefs')).shape.size)
 })
 
 test('wavy underlines, as thick, as tight and as high as you like, that lengthen without stretching', async () => {
@@ -135,7 +135,7 @@ test('scribbling over ink and holding still rubs it out; without holding, it is 
   await fresh()
   await tool(page, 'Ballpoint'); await stroke(page, wave(900, 260, 60, 8)); await stroke(page, [[760, 262], [1240, 262]], 14); const [word, rule] = await items()
   const zig: XY[] = Array.from({ length: 14 }, (_, i) => [893 + i * 5.6, i % 2 ? 284 : 238])
-  await hand(page, zig); assert.equal((await items()).length, 3, 'a scribble is ink'); await page.keyboard.press('Control+z'); await pause(80)
+  await hand(page, zig); assert.equal((await items()).length, 3, 'a scribble is ink'); await page.keyboard.press('ControlOrMeta+z'); await pause(80)
   await hand(page, zig, { rest: 640 }); assert.deepEqual((await items()).map(i => i.id), [rule.id], 'the word goes, the long line it sat on stays, and so does no trace of the scribble')
   await page.getByRole('button', { name: 'Undo', exact: true }).filter({ hasText: 'Undo' }).click(); await pause(150); assert.deepEqual((await items()).map(i => i.id).sort(), [word.id, rule.id].sort())
   await hand(page, at(zig, 0, 300), { rest: 640 }); assert.equal((await items()).length, 3, 'over nothing, it is ink again')
@@ -176,7 +176,7 @@ test('a PDF from the tab is exactly what the tab shows, however often it is take
   await tool(p, 'Ballpoint'); await p.keyboard.press('5'); await stroke(p, [P(100, 440), P(500, 470)], 10); await turn('Next Page'); await stroke(p, [P(100, 440), P(500, 470)], 10); await pause(500)
   const first = await take(); assert.equal((await PDFDocument.load(first)).getPageCount(), 6)
   // Rub it out on slide 2, leave slide 1 out, and write on slide 3.
-  await p.keyboard.press('Control+z'); await turn('Previous Page'); await p.keyboard.press('x'); await pause(200); await turn('Next Page'); await turn('Next Page'); await tool(p, 'Ballpoint'); await stroke(p, [P(100, 440), P(500, 470)], 10); await pause(500)
+  await p.keyboard.press('ControlOrMeta+z'); await turn('Previous Page'); await p.keyboard.press('x'); await pause(200); await turn('Next Page'); await turn('Next Page'); await tool(p, 'Ballpoint'); await stroke(p, [P(100, 440), P(500, 470)], 10); await pause(500)
   const second = await take(), d = await PDFDocument.load(second); assert.equal(d.getPageCount(), 5, 'the slide left out is out'); await writeFile(`${OUT}/tab-second.pdf`, second)
   const sizes = await inked(second); assert.ok(sizes.length === 5)
   // Read it back: orange only on what was slide 3.
@@ -186,7 +186,7 @@ test('a PDF from the tab is exactly what the tab shows, however often it is take
   const orange = async () => { const q = (await back.locator('.sheet.now canvas').first().boundingBox())!, c = colours(await back.screenshot()), m = q.width / 960; let n = 0; for (let x = 100; x <= 500; x += 2) for (let y = 430; y <= 480; y += 2) { const [R, G, B] = c(Math.round(q.x + x * m), Math.round(q.y + y * m)); if (R > 190 && G > 80 && G < 170 && B < 90) n++ } return n }
   assert.equal(await orange(), 0, 'nothing on slide 2 any more'); await back.keyboard.press('ArrowRight'); await pause(700); assert.ok((await orange()) > 60, 'and the new ink on slide 3')
   // Undo in the tab brings a mark back, and it is carried again. The slide put back is in again.
-  await turn('Previous Page'); await p.keyboard.press('Control+Shift+z'); await turn('Previous Page'); await p.keyboard.press('x'); await pause(500)
+  await turn('Previous Page'); await p.keyboard.press('ControlOrMeta+Shift+z'); await turn('Previous Page'); await p.keyboard.press('x'); await pause(500)
   assert.equal((await PDFDocument.load(await take())).getPageCount(), 6)
   await lib.close(); await p.close()
 })

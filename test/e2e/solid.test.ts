@@ -5,7 +5,7 @@ import { readFile } from 'node:fs/promises'
 import type { Frame, Page } from 'playwright'
 import { app, inner, type App } from './apprig.ts'
 import { deck } from './deck.ts'
-import { pause, stroke, wave } from './helpers.ts'
+import { END, pause, stroke, wave } from './helpers.ts'
 
 let a: App, p: Page, f: Frame
 const TOPICS = Array.from({ length: 14 }, (_, i) => `Topic ${i + 1}`), INK = '#e0149a'
@@ -19,13 +19,13 @@ const go = async (k: string, notes = true) => {
 const cards = () => f.evaluate(() => { const r = window.reader, k = r.desk.target(); return r.doc.boardOf(k).cards.map((c: any) => ({ id: c.id, x: c.x, y: c.y, w: c.w, h: c.h, words: JSON.stringify(c.doc).match(/"text":"[^"]*"/g)?.join(' ') ?? '' })) }) as Promise<{ id: string; x: number; y: number; w: number; h: number; words: string }[]>
 const pen = async (on: boolean) => { await f.evaluate(([on, c]) => { const w = window.reader.w as any; if ((w.mode === 'draw') !== on) w.setMode(on ? 'draw' : 'browse'); if (on) { w.setTool('fountain'); w.setColor(c) } }, [on, INK] as const); await pause(200) }
 const bring = async (name: string, topics: string[]) => {
-  const [c] = await Promise.all([p.waitForEvent('filechooser'), p.keyboard.press('Control+o')])
+  const [c] = await Promise.all([p.waitForEvent('filechooser'), p.keyboard.press('ControlOrMeta+o')])
   await c.setFiles([{ name: `${name}.pdf`, mimeType: 'application/pdf', buffer: Buffer.from(await deck(name, topics)) }]); await pause(1500)
   f = await inner(p); await f.evaluate('window.__name = f => f'); await f.waitForSelector('#controls:not([hidden])')
 }
 /** Every page of a saved PDF, opened again: its size, its words, and where on it (from 0 to 1) there is ink in the colour that was written with. */
 async function seen(bytes: Uint8Array) {
-  const [c] = await Promise.all([p.waitForEvent('filechooser'), p.keyboard.press('Control+o')])
+  const [c] = await Promise.all([p.waitForEvent('filechooser'), p.keyboard.press('ControlOrMeta+o')])
   await c.setFiles([{ name: 'Saved.pdf', mimeType: 'application/pdf', buffer: Buffer.from(bytes) }]); await pause(1500)
   const g = await inner(p); await g.waitForSelector('#controls:not([hidden])')
   const out = await g.evaluate(async ink => {
@@ -76,7 +76,7 @@ test('every slide carries its own ink, and none is ever blank, however fast they
 test('X takes a slide out only when it is pressed twice', async () => {
   await go('3', false); const n = () => f.evaluate(() => window.reader.doc.slides().length), was = await n()
   await p.keyboard.press('x'); await pause(400); assert.equal(await n(), was, 'one X does nothing yet'); await p.keyboard.press('x'); await pause(500); assert.equal(await n(), was - 1)
-  await p.keyboard.press('Control+z'); await pause(500); assert.equal(await n(), was)
+  await p.keyboard.press('ControlOrMeta+z'); await pause(500); assert.equal(await n(), was)
 })
 
 test('a press on a white slide and typing goes on, every letter is a letter, and every tool for text is there', async () => {
@@ -88,7 +88,7 @@ test('a press on a white slide and typing goes on, every letter is a letter, and
   // Every tool for text that a note has is there as well.
   for (const t of ['Text style', 'Typeface', 'Smaller', 'Larger', /^Bold/, /^Italic/, /^Underline/, /^Strike/, 'Colours and textures', 'Highlight', 'Bullets', 'Numbered list', 'Checklist', /^To which side/, /^Link/, 'Picture', 'Formula', 'Table', /^Cover/, /^Insert/]) assert.ok(await f.locator('#notebar .write').getByRole('button', { name: t }).count(), `there is ${t}`)
   // Larger, then bold, and the keyboard is back in the text each time.
-  await p.keyboard.press('Control+a'); await f.locator('#notebar .write').getByRole('button', { name: 'Larger' }).click(); await p.keyboard.press('Control+b'); await pause(150); await p.keyboard.press('End'); await p.keyboard.type(' soon'); await pause(900)
+  await p.keyboard.press('ControlOrMeta+a'); await f.locator('#notebar .write').getByRole('button', { name: 'Larger' }).click(); await p.keyboard.press('ControlOrMeta+b'); await pause(150); await p.keyboard.press(END); await p.keyboard.type(' soon'); await pause(900)
   assert.match(await f.locator('#beside .flow .tiptap').first().innerHTML(), /<strong>[^<]*Next exam|<strong><span[^>]*font-size[^>]*>Next exam|<span[^>]*font-size[^>]*><strong>Next exam/)
   l = await cards(); assert.match(l[0].words, /soon/); await p.keyboard.press('Escape'); await p.keyboard.press('Escape')
 })
@@ -113,7 +113,7 @@ test('undo on one slide leaves alone what was written since on another', async (
   await go('8'); await p.keyboard.press('n'); await p.keyboard.type('On the next slide'); await p.keyboard.press('Escape'); await p.keyboard.press('Escape'); await pause(200)
   await go('7'); const list = async () => (await cards()).map(c => c.words).join('|')
   await f.evaluate(() => { const { desk, doc } = window.reader, k = desk.target(), b = doc.boardOf(k); desk.pick(k, [b.cards[1].id]) }); await p.keyboard.press('Backspace'); await pause(300); assert.doesNotMatch(await list(), /Goes away/)
-  await p.keyboard.press('Control+z'); await pause(300); assert.match(await list(), /Stays here.*Goes away/)
+  await p.keyboard.press('ControlOrMeta+z'); await pause(300); assert.match(await list(), /Stays here.*Goes away/)
   await go('8'); assert.match(await list(), /On the next slide/)
 })
 
@@ -128,7 +128,7 @@ test('notes keep off the handwriting, and make room for each other', async () =>
   await go('10'); const c = await box('#beside .sheet.noted'); await p.keyboard.press('n'); await p.keyboard.type('Grows'); await p.keyboard.press('Escape'); await p.keyboard.press('Escape'); await pause(300)
   await pen(true); await stroke(p, wave(c.x + c.width * 0.06, c.y + c.height * 0.36, c.width * 0.2, 5)); await pen(false)
   const low = () => f.evaluate(() => { const { desk, doc, w } = window.reader, [{ item, tf }] = (doc as any).inkFor(w.doc.items, desk.target()); return item.pts[1] * tf.s + tf.dy }), was = await low()
-  await f.locator('#beside .card').first().dblclick(); await p.keyboard.press('End'); for (let i = 0; i < 8; i++) { await p.keyboard.press('Enter'); await p.keyboard.type(`line ${i}`); await pause(60) }
+  await f.locator('#beside .card').first().dblclick(); await p.keyboard.press(END); for (let i = 0; i < 8; i++) { await p.keyboard.press('Enter'); await p.keyboard.type(`line ${i}`); await pause(60) }
   await p.keyboard.press('Escape'); await p.keyboard.press('Escape'); await pause(400); assert.ok(await low() > was + 60, `${was} → ${await low()}`); assert.equal(await over(), 0)
 })
 
@@ -158,7 +158,7 @@ test('what is written past the edge of a slide, and on a note that is shrunk, is
 })
 
 test('in a note the ink is painted from end to end, and opening the side takes none of it away', async () => {
-  await p.keyboard.press('Control+n'); await pause(1300); const g = await inner(p); await g.waitForSelector('.tiptap')
+  await p.keyboard.press('ControlOrMeta+n'); await pause(1300); const g = await inner(p); await g.waitForSelector('.tiptap')
   await g.evaluate(() => { const { e } = (window as any).note; e.commands.setContent({ type: 'doc', content: Array.from({ length: 70 }, (_, i) => ({ type: 'paragraph', content: [{ type: 'text', text: `Paragraph ${i + 1}. ${'A flip-flop stores one bit. '.repeat(6)}` }] })) }) }); await pause(500)
   await g.locator('#pen').click(); await pause(600)
   const o = (await p.locator('iframe.on').boundingBox())!
@@ -233,13 +233,13 @@ test('a stroke over any edge of a note slide stays where the pen was, and the sl
     const off = (await p.locator('iframe.on').boundingBox())!, want = { x: (pts[0][0] + pts[8][0]) / 2 - off.x, y: (pts[0][1] + pts[8][1]) / 2 - off.y }
     for (const wait of [60, 900]) { await pause(wait); const s = (await seen())!; assert.ok(s, `${edge}: there is ink`); assert.ok(Math.abs(s.x - want.x) < 1.5 && Math.abs(s.y - want.y) < 1.5, `${edge}: it is where the pen was: ${JSON.stringify([s, want])}`) }
     const [w2, h2] = await size(); assert.ok(side ? w2 > w + 100 && w2 < w + 260 && h2 === h : h2 > h + 100 && h2 < h + 260 && w2 === w, `${edge}: it has grown there, and once: ${[w, h, w2, h2]}`)
-    await p.keyboard.press('Control+z'); await pause(200)
+    await p.keyboard.press('ControlOrMeta+z'); await pause(200)
     // A small mark right on the edge, inside it or just outside, is this slide's too, and not that of the PDF slide next to it.
     for (const by of edge === 'bottom' ? [4, -2] : [4, 1, -2]) {
       await f.evaluate(right => document.querySelector('#beside')!.scrollTo({ left: right ? 9e3 : 0, top: 0, behavior: 'instant' }), edge === 'right'); await pause(80)
       const c = await box('#beside .sheet.noted'), e = edge === 'top' ? c.y + by : edge === 'bottom' ? c.y + c.height - by : edge === 'left' ? c.x + by : c.x + c.width - by, m = side ? c.y + c.height * 0.4 : c.x + c.width * 0.5
       await stroke(p, Array.from({ length: 6 }, (_, n) => (side ? [e, m + n * 8] : [m + n * 8, e])) as [number, number][]); await pause(200)
-      assert.equal(await f.evaluate(() => [...window.reader.w.doc.items].at(-1)!.anchor?.path), `[data-sheet="${key}"]`, `${edge}, ${by} inside it`); await p.keyboard.press('Control+z'); await pause(120)
+      assert.equal(await f.evaluate(() => [...window.reader.w.doc.items].at(-1)!.anchor?.path), `[data-sheet="${key}"]`, `${edge}, ${by} inside it`); await p.keyboard.press('ControlOrMeta+z'); await pause(120)
     }
   }
 })

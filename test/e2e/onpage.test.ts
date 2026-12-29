@@ -6,7 +6,7 @@ import { PDFDocument } from 'pdf-lib'
 import type { Frame, Page } from 'playwright'
 import { app, inner, type App } from './apprig.ts'
 import { deck } from './deck.ts'
-import { OUT, pause, stroke } from './helpers.ts'
+import { HOME, OUT, pause, stroke } from './helpers.ts'
 
 let a: App, p: Page, f: Frame
 interface One { id: string; x: number; y: number; w: number; wide?: number; h: number; fit?: boolean; mark?: string; size?: number; ink?: string; box?: boolean; done?: boolean; min?: boolean; doc: unknown }
@@ -15,7 +15,7 @@ const run = <T,>(js: string) => f.evaluate(js) as Promise<T>, links = (k = '1') 
 const paste = (html: string, text = 'x') => run(`(() => { const d = new DataTransfer(); d.setData('text/html', ${JSON.stringify(html)}); d.setData('text/plain', ${JSON.stringify(text)}); (document.activeElement ?? document.body).dispatchEvent(new ClipboardEvent('paste', { clipboardData: d, bubbles: true, cancelable: true })) })()`)
 const card = (text: string) => f.locator('.typed .card').filter({ hasText: text })
 async function notebook(title: string) {
-  await p.keyboard.press('Control+Shift+N'); await pause(300); await p.locator('dialog.newbook input').fill(title); await p.getByRole('button', { name: 'Make notebook' }).click(); await pause(900)
+  await p.keyboard.press('ControlOrMeta+Shift+N'); await pause(300); await p.locator('dialog.newbook input').fill(title); await p.getByRole('button', { name: 'Make notebook' }).click(); await pause(900)
   f = await inner(p); await f.waitForSelector('#controls:not([hidden])'); await run('new Promise(ok => { const t = setInterval(() => { if (reader.desk) { clearInterval(t); ok(1) } }, 30) })'); await pause(250)
 }
 /** How far the letters of a card's first line stand over a line of the paper, in page units. Nought is right on it. */
@@ -33,14 +33,14 @@ after(async () => { await a.close(); assert.deepEqual(a.errors, [], 'nothing wen
 test('the text tool types on the page itself, sits on the lines, and stays in hand', async () => {
   await stroke(p, [[500, 300], [560, 320], [620, 300], [700, 330]]); await pause(200)
   await p.keyboard.press('t'); await p.mouse.click(600, 424); await pause(250)
-  await p.keyboard.type('Flip-flops hold '); await p.keyboard.press('Control+b'); await p.keyboard.type('one bit'); await p.keyboard.press('Control+b'); await p.keyboard.press('Enter'); await p.keyboard.type('- edge triggered'); await pause(150)
+  await p.keyboard.type('Flip-flops hold '); await p.keyboard.press('ControlOrMeta+b'); await p.keyboard.type('one bit'); await p.keyboard.press('ControlOrMeta+b'); await p.keyboard.press('Enter'); await p.keyboard.type('- edge triggered'); await pause(150)
   assert.equal(await f.locator('#notebar .write').isVisible(), true, 'with everything to do while typing at hand')
   await p.mouse.click(1100, 700); await pause(250)
   const [c, ...rest] = await cards(); assert.equal(rest.length, 0); assert.match(JSON.stringify(c.doc), /"bold"/); assert.match(JSON.stringify(c.doc), /bulletList/); assert.ok(c.fit && c.wide! < 300 && c.w > 400, `only as wide as it is: ${c.wide} of ${c.w}`)
   assert.deepEqual(await run('[reader.w.mode, reader.w.prefs.tool]'), ['draw', 'text']); assert.equal(c.ink, '#1d2f8f', 'in the colour of the text tool'); await onLine('Flip-flops')
   assert.equal(await run('reader.w.doc.items.length'), 1, 'and it is no ink'); assert.deepEqual(await run('reader.doc.meta.typed'), ['1'])
   // Pressed again with the same tool, it is written in where it was pressed. Escape goes back to the tool as well.
-  const b = (await card('Flip-flops').boundingBox())!; await p.mouse.click(b.x + 26, b.y + 22); await pause(250); await p.keyboard.press('Home'); await p.keyboard.type('All '); await p.keyboard.press('Escape'); await pause(200)
+  const b = (await card('Flip-flops').boundingBox())!; await p.mouse.click(b.x + 26, b.y + 22); await pause(250); await p.keyboard.press(HOME); await p.keyboard.type('All '); await p.keyboard.press('Escape'); await pause(200)
   assert.match(says((await cards())[0]), /^All Flip-flops/); assert.equal((await cards()).length, 1); assert.deepEqual(await run('[reader.w.mode, reader.w.prefs.tool, document.querySelector("#notebar").hidden]'), ['draw', 'text', true])
   // Nothing written, nothing kept.
   await p.mouse.click(700, 620); await pause(200); await p.keyboard.press('Escape'); await pause(200); assert.equal((await cards()).length, 1)
@@ -57,7 +57,7 @@ test('with the pen down it takes keys, branches, marks and undo, like the notes 
   assert.equal(await card('SR latch').evaluate(e => e.classList.contains('boxed')), true, 'with branches it is a card'); assert.equal(await card('Latches').evaluate(e => getComputedStyle(e).backgroundColor), 'rgba(0, 0, 0, 0)', 'and words by themselves have nothing behind them')
   await p.keyboard.press('5'); await pause(150); assert.equal((await cards()).find(c => says(c) === 'Needs no clock')!.mark, 'doubt')
   await p.screenshot({ path: `${OUT}/onpage-branches.png` })
-  const was = JSON.stringify((await cards()).map(says)); for (let i = 0; i < 5; i++) await p.keyboard.press('Control+z'); await pause(250); assert.equal((await cards()).length, 1); for (let i = 0; i < 5; i++) await p.keyboard.press('Control+Shift+z'); await pause(250); assert.equal(JSON.stringify((await cards()).map(says)), was)
+  const was = JSON.stringify((await cards()).map(says)); for (let i = 0; i < 5; i++) await p.keyboard.press('ControlOrMeta+z'); await pause(250); assert.equal((await cards()).length, 1); for (let i = 0; i < 5; i++) await p.keyboard.press('ControlOrMeta+Shift+z'); await pause(250); assert.equal(JSON.stringify((await cards()).map(says)), was)
 })
 
 test('a double press types at that place, and the menu there has the rest', async () => {
@@ -79,7 +79,7 @@ test('dragged, it keeps to the lines and to the page, and takes the handwriting 
   assert.ok(Math.abs(now[0] - was[0] - (c1.x - c0.x) * u) < 1 && Math.abs(now[1] - was[1] - (c1.y - c0.y) * u) < 1, `ink moved ${now[0] - was[0]}, ${now[1] - was[1]}; the words ${c1.x - c0.x}, ${c1.y - c0.y}`)
   // Pulled far past the side, it stops at the side.
   const d = (await card('Beside it').boundingBox())!; await p.mouse.move(d.x + 12, d.y + 12); await p.mouse.down(); await p.mouse.move(1430, d.y + 20, { steps: 8 }); await p.mouse.up(); await pause(250); const c2 = (await cards()).find(x => says(x) === 'Beside it')!; assert.ok(c2.x + c2.wide! <= 801 && c2.x > 600, `${c2.x} and ${c2.wide}`)
-  await p.keyboard.press('Control+z'); await p.keyboard.press('Control+z'); await pause(200); assert.deepEqual((await inkAt()).map(Math.round), was.map(Math.round), 'and undo puts both back')
+  await p.keyboard.press('ControlOrMeta+z'); await p.keyboard.press('ControlOrMeta+z'); await pause(200); assert.deepEqual((await inkAt()).map(Math.round), was.map(Math.round), 'and undo puts both back')
 })
 
 test('what is pasted goes under everything on the page, and the page grows to hold it', async () => {
@@ -105,12 +105,12 @@ test('saved as a PDF, its words are real words, between the paper and the ink', 
 })
 
 test('it is all there after closing and opening, and can be found, revised and seen with the rest', async () => {
-  const was = (await cards()).map(c => [says(c), c.x, c.y]); await run('flush()'); await p.keyboard.press('Control+w'); await pause(500)
+  const was = (await cards()).map(c => [says(c), c.x, c.y]); await run('flush()'); await p.keyboard.press('ControlOrMeta+w'); await pause(500)
   await p.locator('#search').fill('sequential circuit keeps'); await pause(700); const hit = p.locator('.hit').first(); assert.match((await hit.textContent())!, /Digital Logic.*page 1/); assert.doesNotMatch((await hit.textContent())!, /your notes on/); await p.screenshot({ path: `${OUT}/onpage-found.png` })
   await hit.click(); await pause(1200); f = await inner(p); await f.waitForSelector('.typed .card'); await pause(400); assert.deepEqual((await cards()).map(c => [says(c), c.x, c.y]), was)
   assert.equal(await run('reader.doc.page("1").h > 1600'), true, 'as long as it was'); assert.equal(await run('reader.w.mode'), 'draw')
   // Every doubt and formula, whichever page it is on.
-  await p.keyboard.press('Control+2'); await pause(900); assert.match((await p.locator('#view .slips').textContent())!, /Needs no clock/); await p.locator('.slip .to').first().click(); await pause(900)
+  await p.keyboard.press('ControlOrMeta+2'); await pause(900); assert.match((await p.locator('#view .slips').textContent())!, /Needs no clock/); await p.locator('.slip .to').first().click(); await pause(900)
   f = await inner(p); assert.equal(await card('Needs no clock').evaluate(e => e.classList.contains('on')), true, 'and from there straight to it')
   await f.locator('#notebar').getByRole('button', { name: 'All notes in this document' }).click(); await pause(900); assert.equal(await f.locator('#wall .tile').count(), 1); assert.equal(await f.locator('#wall .tile canvas').count(), 1); await p.keyboard.press('Escape'); await pause(200)
 })
@@ -155,11 +155,11 @@ test('dragged on to the next page it belongs there', async () => {
   await run('reader.w.setPrefs({ dock: { edge: "left", pos: 0.5 } }); reader.w.bar.layout()'); for (let i = 0; i < 5; i++) await f.locator('#out').click(); await pause(500)
   const b = (await card('Carry me').boundingBox())!, to = (await f.locator('.sheet[data-sheet="2"]').boundingBox())!; await p.mouse.move(b.x + 20, b.y + 14); await p.mouse.down(); await p.mouse.move(b.x + 40, b.y + 60, { steps: 5 }); await p.mouse.move(b.x + 60, to.y + 120, { steps: 12 }); await p.mouse.up(); await pause(400)
   assert.equal((await cards()).length, 0); const [c] = await cards('2'); assert.equal(says(c), 'Carry me over'); await onLine('Carry me'); assert.equal(await run('reader.doc.order.length'), 3, 'and there is another fresh page')
-  await p.keyboard.press('Control+z'); await pause(300); assert.equal((await cards()).length, 1); assert.equal((await cards('2')).length, 0)
+  await p.keyboard.press('ControlOrMeta+z'); await pause(300); assert.equal((await cards()).length, 1); assert.equal((await cards('2')).length, 0)
 })
 
 test('it works on paper added to a PDF, and with the pen out on a white slide', async () => {
-  const [c] = await Promise.all([p.waitForEvent('filechooser'), p.keyboard.press('Control+o')]); await c.setFiles([{ name: 'Counters.pdf', mimeType: 'application/pdf', buffer: Buffer.from(await deck('Digital Logic', ['Mod-6', 'Ring'])) }]); await pause(1600)
+  const [c] = await Promise.all([p.waitForEvent('filechooser'), p.keyboard.press('ControlOrMeta+o')]); await c.setFiles([{ name: 'Counters.pdf', mimeType: 'application/pdf', buffer: Buffer.from(await deck('Digital Logic', ['Mod-6', 'Ring'])) }]); await pause(1600)
   f = await inner(p); await f.waitForSelector('#controls:not([hidden])'); assert.equal(await f.locator('#type').isVisible(), false, 'a slide itself is written on with the pens')
   await f.locator('#add').click(); await pause(200); await f.locator('.papers button').first().click(); await pause(900); assert.equal(await f.locator('#type').isVisible(), true)
   const key = await run<string>('reader.doc.order[1]'); assert.match(key, /^\+ruled-960x540/); await f.locator('#type').click(); await pause(400); await p.keyboard.type('Ring counter: n states'); await p.keyboard.press('Escape'); await pause(300); assert.equal((await cards(key)).length, 1); await p.screenshot({ path: `${OUT}/onpage-slide.png` })

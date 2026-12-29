@@ -19,7 +19,7 @@ const more = async (what: string | RegExp) => { await tool('More'); await p.loca
 
 before(async () => {
   await mkdir(OUT, { recursive: true }); a = await app(); p = a.page
-  const [c] = await Promise.all([p.waitForEvent('filechooser'), p.keyboard.press('Control+o')])
+  const [c] = await Promise.all([p.waitForEvent('filechooser'), p.keyboard.press('ControlOrMeta+o')])
   await c.setFiles([{ name: 'Counters.pdf', mimeType: 'application/pdf', buffer: Buffer.from(await deck('Digital Logic', ['Mod-6', 'Ring', 'Johnson'])) }]); await pause(1500)
 })
 after(async () => { await a.close(); assert.deepEqual(a.errors, [], 'nothing went wrong unseen') })
@@ -34,7 +34,7 @@ test('a sheet can stay with the notes of the slide it was for', async () => {
 })
 
 test('in a typed note the caret comes back to where it was, and a sheet can be put there', async () => {
-  await p.mouse.move(420, 500); await p.keyboard.press('Control+n'); await pause(1000); const f = await inner(p)
+  await p.mouse.move(420, 500); await p.keyboard.press('ControlOrMeta+n'); await pause(1000); const f = await inner(p)
   await f.locator('#title').fill('Sums'); await p.keyboard.press('Enter'); await p.keyboard.type('Before '); await p.keyboard.press('Alt+r'); await pause(400)
   const b = await board(); await line(squiggle(b.x + 40, b.y + 130)); await p.keyboard.press('e'); await p.keyboard.press('p'); await tool('Put it away'); await pause(250)
   await p.keyboard.type('after'); assert.equal((await f.locator('.tiptap > p').first().innerText()).trim(), 'Before after', 'typing goes on, and no letter meant for the sheet ended up here')

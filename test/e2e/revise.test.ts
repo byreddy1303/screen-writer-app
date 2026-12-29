@@ -9,11 +9,11 @@ import { OUT, pause } from './helpers.ts'
 
 let a: App, p: Page
 const day = 864e5
-const room = async () => { await p.keyboard.press('Control+2'); await p.locator('.head h1', { hasText: 'Revise' }).waitFor(); await pause(900) }
+const room = async () => { await p.keyboard.press('ControlOrMeta+2'); await p.locator('.head h1', { hasText: 'Revise' }).waitFor(); await pause(900) }
 const got = async (act: () => Promise<unknown>) => { const [d] = await Promise.all([p.waitForEvent('download', { timeout: 60000 }), act()]); return readFile((await d.path())!) }
 /** A PDF with notes put straight on its slides, and how earlier rounds went. */
 async function bring(name: string, topics: string[], notes: Record<string, { html: string; mark?: string }[]>, knows: object) {
-  const [c] = await Promise.all([p.waitForEvent('filechooser'), p.keyboard.press('Control+o')])
+  const [c] = await Promise.all([p.waitForEvent('filechooser'), p.keyboard.press('ControlOrMeta+o')])
   await c.setFiles([{ name: `${name}.pdf`, mimeType: 'application/pdf', buffer: Buffer.from(await deck(name, topics)) }]); await pause(1600)
   const f = await inner(p); await f.evaluate('window.__name = f => f'); await f.waitForSelector('#controls:not([hidden])'); await f.getByRole('button', { name: 'Notes', exact: true }).click(); await pause(600)
   for (const [slide, list] of Object.entries(notes)) { await f.evaluate(k => window.goto(k), slide); await pause(400); await f.evaluate(async list => { const d = window.reader.desk, k = d.target(); for (const x of list) await d.put_([d.parse(x.html)], k, { mark: x.mark }); d.done(); d.pick(null) }, list); await pause(250) }
@@ -51,7 +51,7 @@ test('every doubt, formula and trap from every PDF, side by side', async () => {
 test('a doubt cleared up here is cleared in its PDF, open or not', async () => {
   const left = async () => (await p.locator('.marks').getByRole('tab', { name: /Doubts/ }).innerText()).replace(/\D/g, ''), tick = async (words: string) => { await p.locator('.slip', { hasText: words }).getByRole('checkbox').click(); await pause(1100) }
   await tick('Why three'); assert.equal(await left(), '2')
-  await p.locator('.tab', { hasText: 'Scheduling' }).click(); await p.keyboard.press('Control+w'); await pause(500); await room(); await tick('arrive later'); assert.equal(await left(), '1')
+  await p.locator('.tab', { hasText: 'Scheduling' }).click(); await p.keyboard.press('ControlOrMeta+w'); await pause(500); await room(); await tick('arrive later'); assert.equal(await left(), '1')
   // Pressing one goes to it, in a PDF that has to be opened first.
   await p.getByRole('tab', { name: /Key points/ }).click(); await pause(600); await p.locator('.slip .tiptap').click(); await pause(2200)
   const f = await inner(p); assert.equal(await f.locator('.card.on').innerText().then(t => /Least average/.test(t)), true); assert.equal(await f.evaluate(() => window.reader.doc.boardOf(window.reader.desk.at).cards.find((c: { mark: string }) => c.mark === 'doubt').done), true)

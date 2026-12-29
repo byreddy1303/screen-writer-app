@@ -15,7 +15,7 @@ const place = async (small: boolean, edge: string, pos: number) => { await f.eva
 
 before(async () => {
   await mkdir(OUT, { recursive: true }); a = await app({ width: 1280, height: 800 }); p = a.page
-  const [c] = await Promise.all([p.waitForEvent('filechooser'), p.keyboard.press('Control+o')])
+  const [c] = await Promise.all([p.waitForEvent('filechooser'), p.keyboard.press('ControlOrMeta+o')])
   await c.setFiles([{ name: 'Counters.pdf', mimeType: 'application/pdf', buffer: Buffer.from(await deck('Digital Logic', ['Mod-6', 'Ring', 'Johnson'])) }]); await pause(1500)
   f = await inner(p); await f.waitForSelector('#controls:not([hidden])')
 })

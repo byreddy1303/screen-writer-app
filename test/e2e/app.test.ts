@@ -5,7 +5,7 @@ import { PDFDocument } from 'pdf-lib'
 import type { Frame, Page } from 'playwright'
 import { app, inner, type App } from './apprig.ts'
 import { deck } from './deck.ts'
-import { OUT, pause, stroke, wave } from './helpers.ts'
+import { END, OUT, pause, stroke, wave } from './helpers.ts'
 
 let a: App, p: Page
 before(async () => { await mkdir(OUT, { recursive: true }); a = await app(); p = a.page })
@@ -14,7 +14,7 @@ after(async () => { await a.close(); assert.deepEqual(a.errors, [], 'nothing wen
 const near = (x: number, y: number, by: number, what: string) => assert.ok(Math.abs(x - y) <= by, `${what}: ${x} vs ${y}`)
 const go = async (name: string | RegExp) => { await p.locator('#side').getByRole('button', { name }).click(); await pause(350) }
 const bring = async (list: [string, Uint8Array][]) => {
-  const [c] = await Promise.all([p.waitForEvent('filechooser'), p.keyboard.press('Control+o')])
+  const [c] = await Promise.all([p.waitForEvent('filechooser'), p.keyboard.press('ControlOrMeta+o')])
   await c.setFiles(list.map(([name, b]) => ({ name, mimeType: name.endsWith('pdf') ? 'application/pdf' : 'application/zip', buffer: Buffer.from(b) }))); await pause(1500)
 }
 const got = async (act: () => Promise<unknown>): Promise<Buffer> => { const [d] = await Promise.all([p.waitForEvent('download'), act()]); return readFile((await d.path())!) }
@@ -30,12 +30,11 @@ const boxes = async (f: Frame) => { const o = (await p.locator('iframe.on').boun
 const inside = (f: Frame) => f.evaluate(() => { const w = (window as unknown as { note: { w: { layers: Map<string, { items: unknown[]; box(i: unknown): { x: number; y: number; w: number; h: number }; origin(): { x: number; y: number }; tf(i: unknown): { clip?: { w: number } } }> } } }).note.w; return [...w.layers.values()].flatMap(l => l.items.map(i => { const b = l.box(i), o = l.origin(); return { x: b.x + o.x, y: b.y + o.y, w: b.w, h: b.h, gone: l.tf(i).clip?.w === 0 } })) })
 const json = (f: Frame) => f.evaluate(() => (window as unknown as { note: { e: { getJSON(): { content: { type: string; attrs?: Record<string, unknown> }[] } } } }).note.e.getJSON())
 const note = async (title: string, ...lines: string[]) => {
-  await p.keyboard.press('Control+n'); await pause(700)
+  await p.keyboard.press('ControlOrMeta+n'); await pause(700)
   const f = await inner(p); await f.locator('#title').fill(title); await p.keyboard.press('Enter')
   for (const [i, l] of lines.entries()) { if (i) await p.keyboard.press('Enter'); await p.keyboard.type(l) }
   await pause(800); return f
 }
-const mac = 'Control'
 const card = (name: string) => p.locator('.card').filter({ has: p.getByRole('button', { name: new RegExp(`^Open ${name}`) }) })
 
 /* ---------- PDFs ---------- */
@@ -125,13 +124,13 @@ test('ink stays with its paragraph while the text around it changes', async () =
   const b = (await f.locator('.tiptap > p').nth(1).boundingBox())!
   await stroke(p, [[b.x + 4, b.y + 26], [b.x + 170, b.y + 26]]); await pause(300); await p.keyboard.press('Escape'); await pause(300)
   const [was] = await boxes(f)
-  await f.locator('.tiptap > p').first().click(); await p.keyboard.press('End'); for (const l of ['One.', 'Two.', 'Three.']) { await p.keyboard.press('Enter'); await p.keyboard.type(l) } await pause(400)
+  await f.locator('.tiptap > p').first().click(); await p.keyboard.press(END); for (const l of ['One.', 'Two.', 'Three.']) { await p.keyboard.press('Enter'); await p.keyboard.type(l) } await pause(400)
   const moved = (await f.locator('.tiptap > p').nth(4).boundingBox())!.y - b.y
   assert.ok(moved > 60); near((await boxes(f))[0].y, was.y + moved, 1.5, 'moved down with the words')
   // Deleting the paragraph takes the ink away, and undo brings both back.
   await f.locator('.tiptap > p').nth(4).click({ clickCount: 3 }); await p.keyboard.press('Backspace'); await p.keyboard.press('Backspace'); await pause(500)
   assert.equal((await boxes(f))[0].gone, true)
-  await p.keyboard.press(`${mac}+z`); await pause(500)
+  await p.keyboard.press('ControlOrMeta+z'); await pause(500)
   assert.equal((await boxes(f))[0].gone, false); near((await boxes(f))[0].y, was.y + moved, 1.5, 'back on its words')
 })
 test('writing below the text makes room for itself', async () => {
@@ -172,14 +171,14 @@ test('[[ links to a slide, which opens there and lists the note that mentions it
 })
 test('find and replace, words split by bold included', async () => {
   const f = await note('Find me', 'The clock edge triggers the flip-flop. The clock rules.')
-  await p.keyboard.press(`${mac}+f`); await pause(200); await p.keyboard.type('clock'); await pause(200)
+  await p.keyboard.press('ControlOrMeta+f'); await pause(200); await p.keyboard.type('clock'); await pause(200)
   assert.equal(await f.locator('#find output').textContent(), '1 of 2')
   await f.getByLabel('Replace with').fill('CLK'); await f.locator('#find').getByRole('button', { name: 'All' }).click(); await p.keyboard.press('Escape')
   assert.match((await f.locator('.tiptap').textContent())!, /The CLK edge.*The CLK rules/)
 })
 test('testing yourself hides the chosen words until they are tapped', async () => {
   const f = await inner(p)
-  await f.locator('.tiptap > p').first().click({ clickCount: 3 }); await p.keyboard.press(`${mac}+Shift+h`); await pause(150)
+  await f.locator('.tiptap > p').first().click({ clickCount: 3 }); await p.keyboard.press('ControlOrMeta+Shift+h'); await pause(150)
   await f.getByRole('button', { name: 'Test yourself', exact: true }).click(); await pause(300)
   assert.equal(await f.locator('.covered').first().evaluate(e => getComputedStyle(e).color), 'rgba(0, 0, 0, 0)')
   await f.locator('.covered').first().click(); await pause(150); assert.equal(await f.locator('.shown').count(), 1)
@@ -189,7 +188,7 @@ test('an earlier version can be brought back', async () => {
   const f = await note('Changing my mind', 'The original thought.')
   await pause(700); await p.locator('.tab.on .ic').click(); await pause(300); await go(/^Library/); await card('Changing my mind').locator('.open').click(); await pause(1000)
   const g = await inner(p)
-  await g.locator('.tiptap').click(); await p.keyboard.press(`${mac}+a`); await p.keyboard.type('Something worse.'); await pause(1000)
+  await g.locator('.tiptap').click(); await p.keyboard.press('ControlOrMeta+a'); await p.keyboard.type('Something worse.'); await pause(1000)
   await g.getByRole('button', { name: 'More', exact: true }).click(); await g.getByRole('menuitem', { name: 'Earlier versions' }).click(); await pause(500)
   assert.match((await g.locator('.past .view').textContent())!, /The original thought/)
   await g.getByRole('button', { name: 'Bring back this version' }).click(); await pause(900)
@@ -223,7 +222,7 @@ test('handwriting is neatened on request, and that can be undone', async () => {
   const spread = (v: number[]) => Math.max(...v) - Math.min(...v), was = spread(await feet())
   await f.getByRole('button', { name: 'More', exact: true }).last().click(); await f.getByRole('button', { name: /Neaten the handwriting/ }).click(); await pause(500)
   const now = spread(await feet()); assert.ok(was > 20 && now < was * 0.45, `the words were ${was} apart, now ${now}`)
-  await p.keyboard.press(`${mac}+z`); await pause(300); near(spread(await feet()), was, 1, 'undone'); await p.keyboard.press('Escape')
+  await p.keyboard.press('ControlOrMeta+z'); await pause(300); near(spread(await feet()), was, 1, 'undone'); await p.keyboard.press('Escape')
 })
 
 /* ---------- journal, Tijori, copies ---------- */
@@ -233,7 +232,7 @@ test('a day counts only once something is written', async () => {
   let f = await inner(p); await f.locator('.tiptap').click(); await pause(700)
   await p.locator('.tab.on .ic').click(); await pause(400)
   assert.ok(!(await stored(p)).keys.some(k => String(k).startsWith('meta:day:')))
-  await p.keyboard.press(`${mac}+j`); await pause(900); f = await inner(p)
+  await p.keyboard.press('ControlOrMeta+j'); await pause(900); f = await inner(p)
   await f.getByRole('radio', { name: 'Veera' }).click(); await f.locator('.tiptap').click(); await p.keyboard.type('Finished the counters chapter.'); await pause(900)
   await go('Journal'); assert.equal(await p.locator('.day.has').count(), 1); assert.equal(await p.locator('.garland g').count(), 1); assert.match((await p.locator('.entry').first().textContent())!, /Finished the counters/)
 })
@@ -245,14 +244,14 @@ test('Tijori keeps its secrets, from search and from storage', async () => {
   const f = await inner(p); await f.locator('#title').fill('Zanzibar plan'); await p.keyboard.press('Enter'); await p.keyboard.type('Quokka sighting at dawn.'); await pause(1000)
   assert.equal((await stored(p, 'Zanzibar')).found, false); assert.equal((await stored(p, 'Quokka')).found, false)
   await go(/^Library/); await p.locator('#search').fill('quokka'); await pause(900); assert.match((await p.locator('.none').textContent())!, /Nothing has/); await p.locator('#search').fill('')
-  await p.keyboard.press(`${mac}+l`); await pause(700); assert.equal(await p.locator('.tab', { hasText: 'Zanzibar' }).count(), 0)
+  await p.keyboard.press('ControlOrMeta+l'); await pause(700); assert.equal(await p.locator('.tab', { hasText: 'Zanzibar' }).count(), 0)
   await go('Tijori'); await p.getByLabel('Password').fill('ink under luck'); await p.keyboard.press('Enter'); await p.locator('.bad:not(:empty)').waitFor(); assert.match((await p.locator('.bad').textContent())!, /isn’t the password/)
   await p.getByLabel('Password').fill('ink under lock'); await p.keyboard.press('Enter'); await p.locator('.card').waitFor(); assert.match((await p.locator('.card').textContent())!, /Zanzibar plan/)
 })
 test('the password can be changed, and the old one stops working', async () => {
   await go('Settings'); await p.getByRole('button', { name: 'Change password' }).click()
   await p.getByLabel('Current password').fill('ink under lock'); await p.getByLabel('New password', { exact: true }).fill('a better secret'); await p.getByLabel('New password again').fill('a better secret'); await p.locator('dialog').getByRole('button', { name: 'Change password' }).click(); await pause(1800)
-  await p.keyboard.press(`${mac}+l`); await pause(500); await go('Tijori')
+  await p.keyboard.press('ControlOrMeta+l'); await pause(500); await go('Tijori')
   await p.getByLabel('Password').fill('ink under lock'); await p.keyboard.press('Enter'); await p.locator('.bad:not(:empty)').waitFor()
   await p.getByLabel('Password').fill('a better secret'); await p.keyboard.press('Enter'); await p.locator('.card').waitFor()
 })
@@ -261,7 +260,7 @@ test('one file carries everything to another Mac, with Tijori still locked insid
   const copy = await got(() => p.getByRole('button', { name: 'Save a copy', exact: true }).click())
   assert.ok(!copy.includes('Zanzibar') && !copy.includes('Quokka'))
   const b = await app(), q = b.page
-  const [c] = await Promise.all([q.waitForEvent('filechooser'), q.keyboard.press('Control+o')]); await c.setFiles([{ name: 'Kalam.kalam', mimeType: 'application/zip', buffer: copy }]); await pause(2500)
+  const [c] = await Promise.all([q.waitForEvent('filechooser'), q.keyboard.press('ControlOrMeta+o')]); await c.setFiles([{ name: 'Kalam.kalam', mimeType: 'application/zip', buffer: copy }]); await pause(2500)
   assert.ok((await q.locator('.card').count()) >= 10)
   await q.locator('.card', { hasText: 'Lecture 4' }).locator('.open').click(); await pause(1800); assert.equal(await (await inner(q)).locator('#total').textContent(), '/ 8')
   await q.locator('#side').getByRole('button', { name: 'Tijori' }).click(); await pause(400); await q.getByLabel('Password').fill('a better secret'); await q.keyboard.press('Enter'); await q.locator('.card').waitFor(); assert.match((await q.locator('.card').textContent())!, /Zanzibar plan/)

@@ -16,7 +16,7 @@ const go = async (name: string | RegExp) => { await p.locator('#side').getByRole
 const PARA = 'A ripple counter passes the clock from one flip-flop to the next, so each stage waits for the one before it. The delays add up, and for a moment the count is wrong.'
 
 test('a long note is laid out as pages, and the PDF breaks where the screen does', async () => {
-  await p.keyboard.press('Control+n'); await pause(800)
+  await p.keyboard.press('ControlOrMeta+n'); await pause(800)
   const f = await inner(p); await f.locator('#title').fill('Counters')
   await f.evaluate(t => (window as any).note.e.commands.setContent(Array.from({ length: 12 }, (_, i) => `<h2>Part ${i + 1}</h2><p>${t}</p><p>${t}</p>`).join('')), PARA); await pause(500)
   const seams = await f.locator('.seam').count(); assert.ok(seams >= 1, 'more than one page')
@@ -57,7 +57,7 @@ test('the bar above a note stays within reach while the pen is out', async () =>
 })
 
 test('slides that turn, fold away and unroll are all left lying flat', async () => {
-  const [c] = await Promise.all([p.waitForEvent('filechooser'), p.keyboard.press('Control+o')])
+  const [c] = await Promise.all([p.waitForEvent('filechooser'), p.keyboard.press('ControlOrMeta+o')])
   await c.setFiles([{ name: 'Counters.pdf', mimeType: 'application/pdf', buffer: Buffer.from(await deck('Digital Logic', ['One', 'Two', 'Three', 'Four'])) }]); await pause(1500)
   const f = await inner(p), flat = async (what: string) => { await pause(700); assert.deepEqual(await f.evaluate(() => { const s = document.querySelector<HTMLElement>('.sheet.now')!, c = getComputedStyle(s); return { n: s.dataset.n, moving: s.getAnimations().filter(x => x.playState === 'running').length, clip: c.clipPath, scale: c.scale, opacity: c.opacity, left: document.querySelectorAll('#flourish > *').length } }), { n: what, moving: 0, clip: 'none', scale: 'none', opacity: '1', left: 0 }) }
   await f.locator('#next').click(); await flat('2')
@@ -113,7 +113,7 @@ test('the calendar can be printed with room to write, and lands in the library',
 })
 
 test('a day in the journal has its Telugu date, its festival, and the colour of its feeling', async () => {
-  await p.keyboard.press('Control+j'); await pause(1000)
+  await p.keyboard.press('ControlOrMeta+j'); await pause(1000)
   const f = await inner(p); assert.match((await f.locator('#when').textContent())!, /Wednesday7 April 2027.*చైత్ర శుక్ల పాడ్యమి.*ఉగాది/)
   assert.equal(await f.locator('#wash').isHidden(), true); await f.getByRole('radio', { name: 'Adbhuta' }).click(); await pause(300)
   assert.equal(await f.evaluate(() => getComputedStyle(document.querySelector('#wash')!).backgroundColor), 'rgb(242, 194, 48)')
@@ -229,12 +229,12 @@ test('small animations can be switched off', async () => {
 test('Tijori’s door opens on a password, and the room behind it is private', async () => {
   await go(/^Tijori/); await p.getByLabel('Choose a password').fill('ink under lock'); await p.getByLabel('Type it again').fill('ink under lock'); await p.getByRole('button', { name: 'Make my Tijori' }).click()
   await p.locator('.door.opening').waitFor(); await p.locator('.none').waitFor(); assert.match((await p.locator('.none').textContent())!, /encrypted/)
-  await p.keyboard.press('Control+l'); await pause(400); assert.equal(await p.locator('.door').count(), 1)
+  await p.keyboard.press('ControlOrMeta+l'); await pause(400); assert.equal(await p.locator('.door').count(), 1)
 })
 void stroke; void wave
 
 test('the block that is chosen is the one that prints, and it is remembered', async () => {
-  await p.keyboard.press('Control+n'); await pause(900); await p.keyboard.press('Control+e'); await pause(500)
+  await p.keyboard.press('ControlOrMeta+n'); await pause(900); await p.keyboard.press('ControlOrMeta+e'); await pause(500)
   const f = await inner(p), stamps = f.getByRole('button', { name: 'Block prints and borders' })
   await stamps.click(); await pause(150); if (!(await f.locator('.blocks').count())) { await stamps.click(); await pause(250) }
   assert.equal(await f.locator('.blocks button').count(), 18)
@@ -244,7 +244,7 @@ test('the block that is chosen is the one that prints, and it is remembered', as
   const items = () => f.evaluate(() => (window as any).note.w.doc.items.map((i: any) => i.motif ?? i.border))
   assert.deepEqual(await items(), ['bathukamma'])
   // Another note, and later on, it is still in hand. So is a border, with its colours.
-  await p.keyboard.press('Control+n'); await pause(900); await p.keyboard.press('Control+e'); await pause(500)
+  await p.keyboard.press('ControlOrMeta+n'); await pause(900); await p.keyboard.press('ControlOrMeta+e'); await pause(500)
   const g = await inner(p); assert.equal(await g.evaluate(() => (window as any).note.w.prefs.stamp.motif), 'bathukamma')
   await g.getByRole('button', { name: 'Block prints and borders' }).click(); await pause(150); if (!(await g.locator('.strips').count())) { await g.getByRole('button', { name: 'Block prints and borders' }).click(); await pause(250) }
   await g.getByRole('button', { name: 'Swans border' }).click(); await pause(500); await g.getByRole('button', { name: 'Peacock and rust' }).click(); await pause(500)

@@ -57,7 +57,7 @@ test('W turns writing on a website into words, in Kalam’s own lettering', asyn
   const [q] = await asked(); assert.deepEqual([q.quiet, q.lines, q.from], [false, [strokes('heap sort takes'), strokes('the same time')], `chrome-extension://${r.id}/`])
   assert.ok(await p.evaluate(() => [...document.fonts].some(f => f.family.includes('sw-kalam') && f.status === 'loaded')), 'the typeface came along')
   await p.screenshot({ path: `${OUT}/converted-on-a-website.png` })
-  await p.keyboard.press('Control+z'); assert.equal((await items(p)).length, drawn.length, 'one undo brings the ink back')
+  await p.keyboard.press('ControlOrMeta+z'); assert.equal((await items(p)).length, drawn.length, 'one undo brings the ink back')
   await p.close()
 })
 
@@ -100,7 +100,7 @@ test('when it can’t be read, the ink stays and it says why', async () => {
   const p = await open('article.html?n=4'); await pens(p); const b = (await p.locator('#p2').boundingBox())!
   await hand(p, 'best case', { x: b.x + 10, y: b.y + 60, tall: 16 }); const drawn = await items(p)
   await says('stop'); assert.match(await convert(p), /stopped before it had an answer/); assert.deepEqual(await items(p), drawn)
-  await says({ lines: ['best case'], refused: true }); assert.match(await convert(p), /The better of the two readers didn’t answer, so check the words/); await p.keyboard.press('Control+z'); await pause(200)
+  await says({ lines: ['best case'], refused: true }); assert.match(await convert(p), /The better of the two readers didn’t answer, so check the words/); await p.keyboard.press('ControlOrMeta+z'); await pause(200)
   await rename(join(hosts, HOST), join(desk, HOST)); await pause(3300)
   assert.match(await convert(p), /needs Kalam’s reader on this Mac/); assert.deepEqual((await items(p)).map(i => i.id), drawn.map(i => i.id)); await rename(join(desk, HOST), join(hosts, HOST)); await p.close()
 })

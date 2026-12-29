@@ -4,12 +4,11 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import type { Frame, Page } from 'playwright'
 import { app, inner, type App } from './apprig.ts'
 import { deck } from './deck.ts'
-import { OUT, pause, stroke } from './helpers.ts'
+import { LAST, OUT, pause, stroke } from './helpers.ts'
 
 let a: App, p: Page, f: Frame
 interface Card { id: string; x: number; y: number; w: number; h: number; mark?: string; min?: true; fold?: true; title: string }
 interface Line { id: string; a: string; b: string; text?: string; look?: string; spot?: { x: number; y: number; w?: number; h?: number } }
-const mac = 'Control'
 before(async () => {
   await mkdir(OUT, { recursive: true }); a = await app({ print: true }); p = a.page
   await p.context().addInitScript('window.__name = f => f')
@@ -17,7 +16,7 @@ before(async () => {
 after(async () => { await a.close(); assert.deepEqual(a.errors, [], 'nothing went wrong unseen') })
 
 const bring = async (name: string, titles: string[]) => {
-  const [c] = await Promise.all([p.waitForEvent('filechooser'), p.keyboard.press('Control+o')])
+  const [c] = await Promise.all([p.waitForEvent('filechooser'), p.keyboard.press('ControlOrMeta+o')])
   await c.setFiles([{ name: `${name}.pdf`, mimeType: 'application/pdf', buffer: Buffer.from(await deck('Digital Logic', titles)) }]); await pause(1500)
   f = await inner(p); await f.evaluate('window.__name = f => f'); await f.waitForSelector('#controls:not([hidden])')
 }
@@ -62,10 +61,10 @@ test('notes are typed one after another, with Tab for a branch and ⇧↵ for th
 
 test('undo and redo take notes and ink back in the order they were made', async () => {
   await typed('Fourth'); assert.equal((await board()).cards.length, 4)
-  await p.keyboard.press(`${mac}+z`); await pause(100); assert.equal((await board()).cards.length, 3)
-  await p.keyboard.press(`${mac}+Shift+z`); await pause(100); assert.equal((await board()).cards.length, 4)
-  await p.keyboard.press(`${mac}+z`); await p.keyboard.press(`${mac}+z`); await pause(100); assert.equal((await by('Two states')).mark, undefined, 'the mark was the thing before')
-  await p.keyboard.press(`${mac}+Shift+z`); await pause(100); assert.equal((await by('Two states')).mark, 'trap')
+  await p.keyboard.press('ControlOrMeta+z'); await pause(100); assert.equal((await board()).cards.length, 3)
+  await p.keyboard.press('ControlOrMeta+Shift+z'); await pause(100); assert.equal((await board()).cards.length, 4)
+  await p.keyboard.press('ControlOrMeta+z'); await p.keyboard.press('ControlOrMeta+z'); await pause(100); assert.equal((await by('Two states')).mark, undefined, 'the mark was the thing before')
+  await p.keyboard.press('ControlOrMeta+Shift+z'); await pause(100); assert.equal((await by('Two states')).mark, 'trap')
 })
 
 test('handwriting stays where it was put when the slide grows to the left and upwards', async () => {
@@ -82,7 +81,7 @@ test('handwriting stays where it was put when the slide grows to the left and up
   await el(await by('Needs')).click({ position: { x: 90, y: 14 } }); const c = await box(await by('Needs')); await drag({ x: c.x + 90, y: c.y + 14 }, { x: n.x + 20, y: n.y - 30 })
   const now = await board(); assert.ok(now.shift.x > before.shift.x && now.shift.y > before.shift.y, `it grew to the left and upwards ${JSON.stringify(now.shift)}`)
   const then = await ink(top.id); near(then.x, was.x, 1.5, 'sideways'); near(then.y, was.y, 1.5, 'up and down'); near(then.w, was.w, 1, 'size')
-  await p.keyboard.press(`${mac}+z`); await pause(200); assert.equal((await board()).shift.x, before.shift.x)
+  await p.keyboard.press('ControlOrMeta+z'); await pause(200); assert.equal((await board()).shift.x, before.shift.x)
 })
 
 test('writing near the foot of a white slide makes it grow ahead of the pen', async () => {
@@ -186,7 +185,7 @@ test('with a note picked the keys are for the notes, and the slide stays', async
   await p.keyboard.press('ArrowLeft'); await pause(100); assert.match(await at(), /^Mod-6/); assert.equal(await f.evaluate(() => (window as any).reader.desk.r.slide()), '1')
   // Space opens it large, to read or go on writing in.
   await p.keyboard.press('Space'); await pause(400); assert.equal(await f.locator('#large .tiptap h2').textContent(), 'Mod-6 counter'); assert.equal(await f.locator('#cardbar').isVisible(), false)
-  await p.keyboard.press('Control+End'); await p.keyboard.press('Enter'); await p.keyboard.type('Six states'); await p.keyboard.press('Escape'); await pause(300)
+  await p.keyboard.press(LAST); await p.keyboard.press('Enter'); await p.keyboard.type('Six states'); await p.keyboard.press('Escape'); await pause(300)
   assert.equal(await f.locator('#large').count(), 0); assert.match(await el(await by('Mod-6')).innerText(), /Six states/)
   // The bar over the note steps aside for the keys and comes back with the mouse.
   const seen = () => f.locator('#cardbar').evaluate(e => getComputedStyle(e).opacity); assert.equal(await seen(), '0'); await p.mouse.move(900, 500); await p.mouse.move(910, 506); await pause(80); assert.equal(await seen(), '1')
@@ -205,8 +204,8 @@ test('notes move to another slide, are copied to one, and come from a layout', a
   await el(await by('Two states')).click({ button: 'right', position: { x: 60, y: 12 } }); await f.getByRole('menuitem', { name: /Move to another slide/ }).click(); await pause(200); await f.getByRole('button', { name: 'Slide 4' }).click(); await pause(500)
   const left = (await board()).cards.length; assert.ok(left < n); await f.getByRole('button', { name: 'Go there' }).click(); await pause(600)
   const there = await board(); assert.equal(there.cards.length, n - left, 'with whatever hangs from it'); assert.deepEqual([there.cards[0].title, there.cards[0].mark], ['Two states are left over', 'trap']); assert.equal(there.links.filter(l => l.a === 'slide').length, 1)
-  await p.keyboard.press(`${mac}+z`); await pause(400); assert.equal((await board()).cards.length, 0, 'one undo puts it back'); await p.keyboard.press(`${mac}+Shift+z`); await pause(400)
-  await el(await by('Two states')).click({ position: { x: 60, y: 12 } }); await p.keyboard.press(`${mac}+c`); await pause(150); await p.keyboard.press('Escape'); await p.keyboard.press(`${mac}+v`); await pause(400); assert.equal((await board()).cards.length, (n - left) * 2, 'copied beside itself')
+  await p.keyboard.press('ControlOrMeta+z'); await pause(400); assert.equal((await board()).cards.length, 0, 'one undo puts it back'); await p.keyboard.press('ControlOrMeta+Shift+z'); await pause(400)
+  await el(await by('Two states')).click({ position: { x: 60, y: 12 } }); await p.keyboard.press('ControlOrMeta+c'); await pause(150); await p.keyboard.press('Escape'); await p.keyboard.press('ControlOrMeta+v'); await pause(400); assert.equal((await board()).cards.length, (n - left) * 2, 'copied beside itself')
   await bar('More').click(); await f.getByRole('menuitem', { name: /Start from a layout/ }).click(); await pause(150); await f.getByRole('menuitem', { name: /^Comparison/ }).click(); await pause(500); await p.keyboard.press('Escape'); await pause(150)
   const b = await board(); assert.ok(b.cards.length >= 5, 'the layout joins what is there')
   for (const [i, x] of b.cards.entries()) for (const z of b.cards.slice(i + 1)) assert.ok(x.x + x.w <= z.x || z.x + z.w <= x.x || x.y + x.h <= z.y || z.y + z.h <= x.y, `${x.title} and ${z.title} are apart`)
@@ -218,7 +217,7 @@ test('a note slide can be dragged to another slide among the pages', async () =>
   const n = (await f.locator(`#panel [data-key="${k}"]`).boundingBox())!, to = (await f.locator('#panel [data-key="3"]').boundingBox())!
   await p.mouse.move(n.x + n.width / 2, n.y + n.height / 2); await p.mouse.down(); await p.mouse.move(n.x + n.width / 2 + 6, n.y + 40, { steps: 4 }); await p.mouse.move(to.x + to.width / 2, to.y + to.height - 4, { steps: 8 }); await pause(150); await p.mouse.up(); await pause(400)
   const now = await order(), count = (l: string[], x: string) => l.filter(y => y === x).length; assert.equal(count(now, 'n3'), count(was, 'n3') + 1); assert.equal(count(now, 'n1'), count(was, 'n1') - 1); assert.equal(now[now.indexOf('3') + 1], 'n3', 'it follows its new slide')
-  await p.keyboard.press(`${mac}+z`); await pause(400); assert.deepEqual(await order(), was); await f.getByRole('button', { name: 'Pages', exact: true }).click(); await pause(300)
+  await p.keyboard.press('ControlOrMeta+z'); await pause(400); assert.deepEqual(await order(), was); await f.getByRole('button', { name: 'Pages', exact: true }).click(); await pause(300)
 })
 
 test('ink that would not show on the other slide changes over by itself', async () => {

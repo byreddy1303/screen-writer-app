@@ -79,8 +79,8 @@ test('a page is usable with the pen down', async () => {
 
 test('undo and redo', async () => {
   await stroke(page, wave(200, 300, 120)); assert.equal((await boxes()).length, 2)
-  await page.keyboard.press('Control+z'); assert.equal((await boxes()).length, 1)
-  await page.keyboard.press('Control+Shift+z'); assert.equal((await boxes()).length, 2)
+  await page.keyboard.press('ControlOrMeta+z'); assert.equal((await boxes()).length, 1)
+  await page.keyboard.press('ControlOrMeta+Shift+z'); assert.equal((await boxes()).length, 2)
 })
 
 test('pens and mode follow to another tab, and each page keeps its own ink', async () => {
@@ -125,7 +125,7 @@ test('eraser removes a stroke; precise eraser splits it', async () => {
   await stroke(page, [[350, 280], [350, 320]])
   const left = await boxes()
   assert.equal(left.length, 2)
-  await page.keyboard.press('Control+z')
+  await page.keyboard.press('ControlOrMeta+z')
   assert.equal((await boxes()).length, 1, 'one sweep is one undo')
   await tool(page, 'Eraser'); await page.getByRole('button', { name: 'Whole stroke' }).click(); await page.mouse.click(700, 60)
 })
@@ -152,7 +152,7 @@ test('select moves, recolours, copies and deletes', async () => {
   near(now[0].x, was[0].x + 30, 1, 'moved right'); near(now[1].y, was[1].y + 40, 1, 'moved down')
   await page.getByRole('button', { name: /Colour 3/ }).click()
   assert.ok((await probe<{ color: string }[]>(r, page, 'items')).every(i => i.color === '#d3233b'))
-  await page.keyboard.press('Control+d'); assert.equal((await boxes()).length, 4)
+  await page.keyboard.press('ControlOrMeta+d'); assert.equal((await boxes()).length, 4)
   await page.keyboard.press('Delete'); assert.equal((await boxes()).length, 2)
 })
 
@@ -225,7 +225,7 @@ test('a page full of ink stays quick to scroll', async () => {
   await page.evaluate(() => scrollTo(0, 0))
   for (let i = 0; i < 12; i++) await stroke(page, wave(200, 120 + i * 40, 600, 12), 3)
   await page.keyboard.press('s'); await stroke(page, [[150, 60], [900, 60], [900, 640], [150, 640], [150, 62]], 10)
-  for (let i = 0; i < 5; i++) await page.keyboard.press('Control+d')
+  for (let i = 0; i < 5; i++) await page.keyboard.press('ControlOrMeta+d')
   await page.keyboard.press('Escape')
   const n = (await boxes()).length
   const worst = await page.evaluate(async () => {

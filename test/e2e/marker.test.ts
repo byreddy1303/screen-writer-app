@@ -109,7 +109,7 @@ test('moved from the black slide to light paper it becomes an ordinary highlight
   const last = (await probe<It[]>(r, page, 'items')).at(-1)!
   assert.equal(!!last.glow, false)
   const at = await seen(); assert.ok(light(at(a.x + 750, a.y + 6)) > 190)
-  await page.keyboard.press('Control+z')
+  await page.keyboard.press('ControlOrMeta+z')
 })
 
 test('a picture of the whole page and an HTML copy look the same', async () => {

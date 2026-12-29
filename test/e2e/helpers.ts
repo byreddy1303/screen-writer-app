@@ -8,6 +8,10 @@ import { inflateSync } from 'node:zlib'
 
 export const OUT = resolve('test/output')
 
+const mac = process.platform === 'darwin'
+/** What takes the caret to the start or the end of a line, and to the end of the text. On a Mac the Home and End keys scroll, and leave the caret where it is. */
+export const HOME = mac ? 'Meta+ArrowLeft' : 'Home', END = mac ? 'Meta+ArrowRight' : 'End', LAST = mac ? 'Meta+ArrowDown' : 'Control+End'
+
 export interface Rig { ctx: BrowserContext; sw: Worker; id: string; base: string; server: Server; /** Where this Chrome keeps everything. */ dir: string; close(): Promise<void> }
 
 export async function rig(opts: { files?: Record<string, Uint8Array>; routes?: (path: string) => { file?: string; go?: string } | undefined; dpr?: number; /** Tell the page how sharp the screen is as well, as a Mac does. */ sharp?: boolean; width?: number; height?: number; /** Another build of the extension, or a copy of it. */ ext?: string } = {}): Promise<Rig> {

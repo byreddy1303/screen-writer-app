@@ -92,11 +92,11 @@ test('a handout turns the slide white and keeps the highlighter on it', async ()
 test('in a note at night, ink turns pale and highlighter stays bright, but not over a white picture', async () => {
   const p = a.page
   await p.locator('#side').getByRole('button', { name: /^Library/ }).click(); await pause(300)
-  await p.keyboard.press('Control+n'); await pause(900)
+  await p.keyboard.press('ControlOrMeta+n'); await pause(900)
   const n = await inner(p)
   await n.locator('.tiptap').click(); await p.keyboard.type('Highlighter in a note, by day and by night.\n')
   await n.evaluate(`(async () => { const c = document.createElement('canvas'); c.width = 900; c.height = 300; const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, 900, 300); const b = await new Promise(r => c.toBlob(r)), t = new DataTransfer(); t.items.add(new File([b], 'white.png', { type: 'image/png' })); document.querySelector('.tiptap').dispatchEvent(new ClipboardEvent('paste', { clipboardData: t, bubbles: true, cancelable: true })) })()`)
-  await pause(900); await p.keyboard.press('Control+e'); await pause(500)
+  await pause(900); await p.keyboard.press('ControlOrMeta+e'); await pause(500)
   const o = (await p.locator('iframe.on').boundingBox())!, b = (await n.locator('.tiptap p').first().boundingBox())!, pic = (await n.locator('figure.picture img').boundingBox())!
   const text = { x: Math.round(b.x), y: Math.round(b.y + b.height / 2) }, white = { x: Math.round(pic.x), y: Math.round(pic.y + pic.height / 2) }, below = Math.round(pic.y + pic.height + 70)
   assert.ok(o.width > 0)

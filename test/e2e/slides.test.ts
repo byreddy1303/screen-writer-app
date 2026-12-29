@@ -50,9 +50,9 @@ test('each slide keeps its own ink though the address never changes', async () =
 })
 
 test('undo on one slide leaves the others alone', async () => {
-  await page.keyboard.press('Control+z'); assert.equal((await boxes()).length, 0)
+  await page.keyboard.press('ControlOrMeta+z'); assert.equal((await boxes()).length, 0)
   assert.equal((await probe<It[]>(r, page, 'items')).length, 2)
-  await page.keyboard.press('Control+Shift+z'); assert.equal((await boxes()).length, 1)
+  await page.keyboard.press('ControlOrMeta+Shift+z'); assert.equal((await boxes()).length, 1)
 })
 
 test('ink grows with the slide when the site zooms', async () => {

@@ -25,7 +25,7 @@ async function opened(bytes: Uint8Array) {
 before(async () => {
   await mkdir(OUT, { recursive: true }); a = await app({ print: true }); p = a.page
   await p.context().addInitScript('window.__name = f => f')
-  const [c] = await Promise.all([p.waitForEvent('filechooser'), p.keyboard.press('Control+o')])
+  const [c] = await Promise.all([p.waitForEvent('filechooser'), p.keyboard.press('ControlOrMeta+o')])
   await c.setFiles([{ name: 'Counters.pdf', mimeType: 'application/pdf', buffer: Buffer.from(await deck('Digital Logic', ['Mod-6', 'Ring', 'Johnson', 'Unused states', 'Revision'])) }]); await pause(1500)
   f = await inner(p); await f.evaluate('window.__name = f => f'); await f.waitForSelector('#controls:not([hidden])')
   await f.getByRole('button', { name: 'Notes', exact: true }).click(); await pause(600)
@@ -123,12 +123,12 @@ test('kept in the library, all of it can still be changed', async () => {
 test('one file takes the notes to another Mac, and adds to what is there', async () => {
   await p.locator('#side').getByRole('button', { name: /^Settings/ }).click(); await pause(500)
   const copy = await got(() => p.getByRole('button', { name: 'Save a copy', exact: true }).click()), b = await app(), q = b.page
-  const bring = async () => { const [c] = await Promise.all([q.waitForEvent('filechooser'), q.keyboard.press('Control+o')]); await c.setFiles([{ name: 'Kalam.kalam', mimeType: 'application/zip', buffer: copy }]); await pause(2500) }
+  const bring = async () => { const [c] = await Promise.all([q.waitForEvent('filechooser'), q.keyboard.press('ControlOrMeta+o')]); await c.setFiles([{ name: 'Kalam.kalam', mimeType: 'application/zip', buffer: copy }]); await pause(2500) }
   await q.context().addInitScript('window.__name = f => f'); await bring()
   const open = async () => { await q.locator('.card').filter({ has: q.getByRole('button', { name: /^Open Counters(?!,)/ }) }).locator('.open').click(); await pause(1500); const g = await inner(q); await g.evaluate('window.__name = f => f'); await g.waitForSelector('.noted .card'); return g }
   const says = (g: Frame) => g.evaluate(() => { const d = window.reader.doc; return d.slides().map(s => d.notesOf(s).reduce((n, k) => n + d.boardOf(k).cards.length, 0)) })
   let g = await open(); assert.deepEqual(await says(g), [3, 1, 0, 2, 0])
   // A note slide taken away here comes back with the copy; what was added here stays.
   await g.evaluate(() => window.goto('3')); await pause(500); await q.keyboard.press('n'); await pause(80); await q.keyboard.type('Only on this Mac'); await q.keyboard.press('Escape'); await pause(1200)
-  await q.keyboard.press('Control+w'); await pause(600); await q.locator('#side').getByRole('button', { name: /^Library/ }).click(); await bring(); g = await open(); assert.deepEqual(await says(g), [3, 1, 1, 2, 0]); assert.deepEqual(b.errors, []); await b.close()
+  await q.keyboard.press('ControlOrMeta+w'); await pause(600); await q.locator('#side').getByRole('button', { name: /^Library/ }).click(); await bring(); g = await open(); assert.deepEqual(await says(g), [3, 1, 1, 2, 0]); assert.deepEqual(b.errors, []); await b.close()
 })

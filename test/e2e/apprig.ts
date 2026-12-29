@@ -24,6 +24,9 @@ export async function app(o: { width?: number; height?: number; dpr?: number; da
   await new Promise<void>(r => server.listen(0, '127.0.0.1', r))
   const base = `http://localhost:${(server.address() as AddressInfo).port}/`, browser = await chromium.launch({ channel: 'chromium', headless: true, ignoreDefaultArgs: ['--hide-scrollbars'] })
   const ctx = await browser.newContext({ viewport: { width: o.width ?? 1440, height: o.height ?? 860 }, deviceScaleFactor: o.dpr ?? 1, colorScheme: o.dark ? 'dark' : 'light', acceptDownloads: true, permissions: ['clipboard-read', 'clipboard-write'] })
+  // A real file panel holds on to the field that asked for it. An answer from a test doesn't, so a field made only for asking (choosePdf in app.ts)
+  // could be cleared from memory first, and the test waited in vain. Here the page holds on to it instead.
+  await ctx.addInitScript(`{ const asked = new Set(), click = HTMLInputElement.prototype.click; HTMLInputElement.prototype.click = function () { if (this.type === 'file') asked.add(this); click.call(this) } }`)
   if (o.print) await ctx.exposeFunction('printIt', async (html: string) => {
     const p = await browser.newPage()
     try { await p.route('**/__print', r => r.fulfill({ contentType: 'text/html; charset=utf-8', body: html.replaceAll('app://screen-writer/', base) })); await p.goto(`${base}__print`); await new Promise(r => setTimeout(r, 350)); return (await p.pdf({ printBackground: true, preferCSSPageSize: true })).toString('base64') } finally { await p.close() }

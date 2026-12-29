@@ -5,7 +5,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import type { Frame } from 'playwright'
 import { reset, write } from '../unit/scribe.ts'
 import { app, inner, type App } from './apprig.ts'
-import { colours, OUT, pause, stroke } from './helpers.ts'
+import { END, HOME, colours, OUT, pause, stroke } from './helpers.ts'
 
 type It = { id: string; type: string; text?: string; color: string; finish?: string; onDark?: true; size: number; font?: string; face?: string; at?: { x: number; y: number } }
 interface One { id: string; finish?: string; ink?: string; font?: string; size?: number; doc: unknown }
@@ -22,7 +22,7 @@ const panel = (n: Frame) => n.locator('.palette'), pick = async (n: Frame, name:
 const dye = async (n: Frame) => { await n.getByRole('toolbar', { name: 'Screen Writer tools' }).getByRole('button', { name: 'Colours and textures' }).click(); await pause(200) }
 /** A new notebook on some paper, and where its lines are. */
 async function book(paper = 'Ruled') {
-  const p = page(); await p.keyboard.press('Control+Shift+n'); await pause(600); if (await p.locator('dialog[open]').count()) await p.keyboard.press('Enter')
+  const p = page(); await p.keyboard.press('ControlOrMeta+Shift+n'); await pause(600); if (await p.locator('dialog[open]').count()) await p.keyboard.press('Enter')
   await pause(1300); const n = await inner(p); await n.waitForSelector('#controls:not([hidden])')
   if (paper !== 'Ruled') { await n.locator('select').first().selectOption({ label: paper }); await pause(700) }
   const b = (await n.locator('[data-sheet] canvas:visible').first().boundingBox())!, u = b.width / 794, x = b.x + 120, line = (k: number) => b.y + (112 + 32 * k) * u
@@ -49,7 +49,7 @@ test('converted words are given a finish from a panel that stands beside them an
   await p.screenshot({ path: `${OUT}/colours-panel.png` }); const gold = await hues(x - 6, line(0), 190, 46); assert.ok(gold > flat + 4, `gold is more than one colour: ${gold} against ${flat}`)
   // Ink takes the place of what has colours of its own, and only tints the rest.
   await pick(n, 'Rani'); [w] = await items(n); assert.deepEqual([w.finish, w.color], [undefined, '#b0135a']); await pick(n, 'Watercolour'); await pick(n, 'Leaf'); [w] = await items(n); assert.deepEqual([w.finish, w.color], ['wash', '#0f8a5f'])
-  for (let i = 0; i < 4; i++) await p.keyboard.press('Control+z'); assert.deepEqual(await items(n), plain, 'each choice can be undone'); await p.keyboard.press('Escape')
+  for (let i = 0; i < 4; i++) await p.keyboard.press('ControlOrMeta+z'); assert.deepEqual(await items(n), plain, 'each choice can be undone'); await p.keyboard.press('Escape')
 })
 
 test('the pen takes over the finish of the words, and Convert keeps it', async () => {
@@ -66,7 +66,7 @@ test('the pen takes over the finish of the words, and Convert keeps it', async (
 test('words can be typed over in their finish, and change it, their size and typeface without being let go of', async () => {
   const { n, x, line } = await book(), p = page(); await says(`async l => l.map(() => 'Binary search')`); await hand('binary search', x, line(1)); await p.keyboard.press('w'); await pause(500)
   await p.keyboard.press('s'); await p.mouse.dblclick(x + 40, line(1) - 8); await pause(300); const box = n.getByRole('textbox', { name: 'Text' }); assert.equal(await box.inputValue(), 'Binary search')
-  await p.keyboard.press('End'); await p.keyboard.type(' tree'); await dye(n); await pick(n, 'Peacock'); assert.equal(await box.evaluate(e => getComputedStyle(e).webkitTextFillColor), 'rgba(0, 0, 0, 0)', 'seen while it is being typed'); assert.equal(await n.evaluate(`document.activeElement !== document.body`), true)
+  await p.keyboard.press(END); await p.keyboard.type(' tree'); await dye(n); await pick(n, 'Peacock'); assert.equal(await box.evaluate(e => getComputedStyle(e).webkitTextFillColor), 'rgba(0, 0, 0, 0)', 'seen while it is being typed'); assert.equal(await n.evaluate(`document.activeElement !== document.body`), true)
   await p.keyboard.type('s'); assert.equal(await box.inputValue(), 'Binary search trees', 'the keys still go to the words'); await p.keyboard.press('Enter'); const [w] = await items(n); assert.deepEqual([w.text, w.finish], ['Binary search trees', 'peacock'])
   assert.equal(await n.evaluate('reader.w.prefs.pens.fountain.finish ?? null'), null, 'the pen is as it was')
   // The lettering chosen for some words can be made the one that handwriting turns into.
@@ -80,7 +80,7 @@ test('what is typed straight on a page takes on the text tool’s colours, typef
   await p.keyboard.type(' at work'); await n.getByRole('button', { name: 'Text', exact: true }).first().click(); await pause(200); await n.getByRole('group', { name: 'Lettering' }).getByRole('button', { name: 'Handwritten' }).click(); await pause(200); await p.keyboard.type('!')
   ;[c] = await cards(n); assert.match(c.font!, /Kalam/); assert.equal(await n.locator('.card.editing .tiptap').textContent(), 'Database systems at work!'); assert.ok((await hues(own.x + 14, own.y + 6, 280, 36)) > 6, 'and it can be seen')
   // Some of the words, from the bar at the top.
-  for (let i = 0; i < 'work!'.length; i++) await p.keyboard.press('Shift+ArrowLeft'); await n.locator('#notebar').getByRole('button', { name: 'Colours and textures' }).click(); await pause(300); await pick(n, 'Silver'); await p.keyboard.press('Escape'); await p.keyboard.press('End')
+  for (let i = 0; i < 'work!'.length; i++) await p.keyboard.press('Shift+ArrowLeft'); await n.locator('#notebar').getByRole('button', { name: 'Colours and textures' }).click(); await pause(300); await pick(n, 'Silver'); await p.keyboard.press('Escape'); await p.keyboard.press(END)
   await n.locator('#notebar').getByRole('button', { name: 'Done' }).click(); await pause(500); [c] = await cards(n); assert.match(JSON.stringify(c.doc), /"finish":"silver"/); assert.equal(c.finish, 'marbling'); assert.equal(await n.locator('.card span.cloth.c-silver').textContent(), 'work!')
   await p.screenshot({ path: `${OUT}/colours-typed.png` })
   // In a PDF they are still words, each with its picture inside the page, and nothing round its edge.
@@ -127,8 +127,8 @@ test('on a blackboard and at night the same finishes are paler', async () => {
 })
 
 test('a note keeps its colours, saves them with it, and shows them at night', async () => {
-  const p = page(); await p.keyboard.press('Control+n'); await pause(900); let n = await inner(p); await n.locator('.tiptap').click(); await p.keyboard.type('A state is a promise'); for (let i = 0; i < 'promise'.length; i++) await p.keyboard.press('Shift+ArrowLeft'); await pause(200)
-  await n.locator('#float').getByRole('button', { name: 'Colours and textures' }).click(); await pause(300); await pick(n, 'Kalamkari'); await p.keyboard.press('Escape'); assert.equal(await n.locator('.tiptap span.cloth.c-kalamkari').textContent(), 'promise'); await p.keyboard.press('Home'); await p.keyboard.press('Shift+ArrowRight'); await pause(200)
+  const p = page(); await p.keyboard.press('ControlOrMeta+n'); await pause(900); let n = await inner(p); await n.locator('.tiptap').click(); await p.keyboard.type('A state is a promise'); for (let i = 0; i < 'promise'.length; i++) await p.keyboard.press('Shift+ArrowLeft'); await pause(200)
+  await n.locator('#float').getByRole('button', { name: 'Colours and textures' }).click(); await pause(300); await pick(n, 'Kalamkari'); await p.keyboard.press('Escape'); assert.equal(await n.locator('.tiptap span.cloth.c-kalamkari').textContent(), 'promise'); await p.keyboard.press(HOME); await p.keyboard.press('Shift+ArrowRight'); await pause(200)
   await n.locator('#float').getByRole('button', { name: 'Colours and textures' }).click(); await pick(n, 'Neel'); await p.keyboard.press('Escape'); await pause(900); const word = n.locator('.tiptap span.cloth'), seen = () => word.evaluate(e => getComputedStyle(e).backgroundImage)
   const day = await seen(); assert.match(day, /blob:/); await p.emulateMedia({ colorScheme: 'dark' }); await pause(500); assert.notEqual(await seen(), day, 'a paler piece'); assert.notEqual(await n.locator('.tiptap span[style*="#1d2f8f"], .tiptap span[style*="29, 47, 143"]').first().evaluate(e => getComputedStyle(e).color), 'rgb(29, 47, 143)', 'and dark ink is not left dark'); await p.screenshot({ path: `${OUT}/colours-night.png` }); await p.emulateMedia({ colorScheme: 'light' })
   // Closed and opened again.

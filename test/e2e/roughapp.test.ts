@@ -6,7 +6,7 @@ import { PDFDocument } from 'pdf-lib'
 import type { Page } from 'playwright'
 import { app, inner, type App } from './apprig.ts'
 import { deck } from './deck.ts'
-import { colours, OUT, pause, stroke, wave } from './helpers.ts'
+import { END, colours, OUT, pause, stroke, wave } from './helpers.ts'
 
 let a: App, p: Page
 before(async () => { await mkdir(OUT, { recursive: true }); a = await app({ width: 1340, height: 820 }); p = a.page })
@@ -25,7 +25,7 @@ test('⌥R brings it out over everything, wherever the keyboard is, and puts it 
   await p.screenshot({ path: `${OUT}/rough-kalam.png` })
   await p.keyboard.press('Alt+r'); await pause(250); assert.equal(await out(), false)
   // A PDF fills the window with a page of its own, which has the keyboard.
-  const [c] = await Promise.all([p.waitForEvent('filechooser'), p.keyboard.press('Control+o')])
+  const [c] = await Promise.all([p.waitForEvent('filechooser'), p.keyboard.press('ControlOrMeta+o')])
   await c.setFiles([{ name: 'Lecture 5 Counters.pdf', mimeType: 'application/pdf', buffer: Buffer.from(await deck('Digital Logic', ['Ripple counter', 'Mod 6'])) }]); await pause(1600)
   const f = await inner(p); await f.locator('body').focus().catch(() => {}); assert.equal(await p.evaluate(() => document.activeElement?.localName), 'iframe'); await p.keyboard.press('Alt+r'); await pause(400)
   assert.equal(await out(), true); assert.equal(await sheet('l.length'), 1, 'with what was on it')
@@ -35,8 +35,8 @@ test('writing on it is not writing on the slide, and keys go to whichever the po
   const f = await inner(p), b = await board(), slide = () => f.evaluate(() => (window as any).reader.w.doc.items.length as number), had = await slide()
   await stroke(p, wave(b.x + 40, b.y + 110, 120, 9)); assert.equal(await sheet('l.length'), 2); assert.equal(await slide(), had)
   await p.keyboard.press('e'); assert.equal(await sheet('s.prefs.tool'), 'eraser')
-  await p.keyboard.press('Control+z'); await pause(80); assert.equal(await sheet('l.length'), 1)
-  await p.keyboard.press('Control+Shift+z'); await pause(80); assert.equal(await sheet('l.length'), 2); await p.keyboard.press('p')
+  await p.keyboard.press('ControlOrMeta+z'); await pause(80); assert.equal(await sheet('l.length'), 1)
+  await p.keyboard.press('ControlOrMeta+Shift+z'); await pause(80); assert.equal(await sheet('l.length'), 2); await p.keyboard.press('p')
   await p.screenshot({ path: `${OUT}/rough-kalam-pdf.png` })
   // Beside it, the slide has the pen and the keys again.
   const r = (await f.locator('.sheet').first().boundingBox())!
@@ -54,7 +54,7 @@ test('it looks as handwriting does on the slide', async () => {
 
 test('beside a note, letters go into the note until the sheet is pressed', async () => {
   await p.keyboard.press('Alt+r'); await pause(250)
-  await p.mouse.move(700, 400); await p.keyboard.press('Control+n'); await pause(900)
+  await p.mouse.move(700, 400); await p.keyboard.press('ControlOrMeta+n'); await pause(900)
   const f = await inner(p); await f.locator('#title').fill('Beside sums'); await p.keyboard.press('Enter'); await p.keyboard.type('Before')
   await p.keyboard.press('Alt+r'); await pause(400)
   await p.keyboard.type(' and after'); await pause(200)
@@ -66,7 +66,7 @@ test('beside a note, letters go into the note until the sheet is pressed', async
   await p.keyboard.press('ArrowLeft'); await pause(250); assert.equal(await sheet('l.length'), n)
   await tool('Type'); await p.mouse.click(b.x + 60, b.y + 230); await pause(120); await p.keyboard.type('x = 6'); await p.keyboard.press('Escape'); await pause(150)
   assert.equal(await sheet('l.at(-1).text'), 'x = 6'); await tool('Pen')
-  await f.locator('.tiptap > p').first().click(); await p.keyboard.press('End'); await p.keyboard.type('!'); assert.equal(await f.locator('.tiptap > p').first().textContent(), 'Before and after!')
+  await f.locator('.tiptap > p').first().click(); await p.keyboard.press(END); await p.keyboard.type('!'); assert.equal(await f.locator('.tiptap > p').first().textContent(), 'Before and after!')
 })
 
 test('sheets are there again after a reload, and save as one PDF', async () => {
@@ -99,7 +99,7 @@ test('its pen, its highlighter, words and what is chosen can be gold, chalk or c
   await tool('Type'); await p.mouse.click(b.x + 50, b.y + 200); await pause(120); await p.keyboard.type('n log n'); await p.keyboard.press('Escape'); await pause(150); assert.deepEqual(await last(), ['text', 'zari', '#9a6a12'])
   await tool('Select and move'); await stroke(p, [[b.x + 10, b.y + 80], [b.x + 300, b.y + 80], [b.x + 300, b.y + 250], [b.x + 10, b.y + 250], [b.x + 10, b.y + 84]], 6); await pause(150); assert.equal(await sheet('b.selection.size'), 3)
   await p.locator('.pad .acts').getByText('Colour').click(); await pause(200); await pick('Peacock'); assert.deepEqual((await ink()).slice(1).map(i => [i.pen ?? i.type, i.finish, i.color]), [['marker', 'peacock', '#98dbf0'], ['marker', 'peacock', '#98dbf0'], ['text', 'peacock', '#0a6c7f']], 'each in the version that suits it'); assert.equal((await ink())[0].finish, 'zari')
-  await p.keyboard.press('Control+z'); await pause(100); assert.deepEqual((await ink()).slice(1).map(i => i.finish), ['bandhani', undefined, 'zari'], 'in one step, with the pointer still on the panel'); await p.keyboard.press('Escape'); assert.equal(await panel.count(), 0)
+  await p.keyboard.press('ControlOrMeta+z'); await pause(100); assert.deepEqual((await ink()).slice(1).map(i => i.finish), ['bandhani', undefined, 'zari'], 'in one step, with the pointer still on the panel'); await p.keyboard.press('Escape'); assert.equal(await panel.count(), 0)
   // All of it is there again after a reload, on the sheet and in the pens.
   await pause(700); await p.reload(); await p.waitForSelector('body.ready'); await pause(700); await p.locator('#side').getByRole('button', { name: 'Rough sheet' }).click(); await p.locator('.pad').waitFor(); await pause(500); assert.deepEqual((await ink()).map(i => i.finish), ['zari', 'bandhani', undefined, 'zari']); assert.equal(await sheet('s.prefs.finish'), 'zari')
   await tool('Pen'); await p.locator('.pad .inks [aria-label="Colour 2"]').click(); assert.deepEqual(await sheet('[s.prefs.finish, s.prefs.color]'), ['', was], 'and the pen is an ordinary one again')

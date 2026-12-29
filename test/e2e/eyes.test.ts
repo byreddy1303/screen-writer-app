@@ -27,7 +27,7 @@ before(async () => {
   await p.context().addInitScript('window.__name = f => f')
   // What the Mac would have read, matched to a page by how it looks: the stand-in only knows the order it is asked in.
   await p.evaluate(`window.asked = 0; window.LINES = ${JSON.stringify(LINES)}; window.kalam.canRead = true; window.kalam.readWords = async l => { const at = window.asked; window.asked += l.length; await new Promise(r => setTimeout(r, 150)); return l.map((b, i) => (window.LINES[at + i] ?? []).map(([t, x, y, w, h]) => ({ t, x, y, w, h }))) }`)
-  const [c] = await Promise.all([p.waitForEvent('filechooser'), p.keyboard.press('Control+o')])
+  const [c] = await Promise.all([p.waitForEvent('filechooser'), p.keyboard.press('ControlOrMeta+o')])
   await c.setFiles([{ name: 'Pictures.pdf', mimeType: 'application/pdf', buffer: await pictures() }]); await pause(1500)
   f = await inner(p); await f.waitForSelector('#controls:not([hidden])'); await f.evaluate('window.__name = f => f')
 })
@@ -35,8 +35,8 @@ after(async () => { await a.close(); assert.deepEqual(a.errors, [], 'nothing wen
 
 test('words are read off slides that are pictures, and found', async () => {
   await f.locator('.textLayer .seen span').first().waitFor({ state: 'attached', timeout: 15000 }); assert.equal(await asked(), 3)
-  await p.keyboard.press('Control+f'); await p.keyboard.type('mod-6'); await pause(400); assert.equal(await f.locator('#panel output').textContent(), 'On 1 page.')
-  await p.keyboard.press('Control+a'); await p.keyboard.type('jk flip'); await pause(400); assert.equal(await f.locator('#panel [data-key]:visible').count(), 1); await p.keyboard.press('Control+a'); await p.keyboard.press('Backspace'); await f.getByRole('button', { name: 'Pages', exact: true }).click(); await pause(300)
+  await p.keyboard.press('ControlOrMeta+f'); await p.keyboard.type('mod-6'); await pause(400); assert.equal(await f.locator('#panel output').textContent(), 'On 1 page.')
+  await p.keyboard.press('ControlOrMeta+a'); await p.keyboard.type('jk flip'); await pause(400); assert.equal(await f.locator('#panel [data-key]:visible').count(), 1); await p.keyboard.press('ControlOrMeta+a'); await p.keyboard.press('Backspace'); await f.getByRole('button', { name: 'Pages', exact: true }).click(); await pause(300)
 })
 
 test('they lie over the words they were read from', async () => {
@@ -67,15 +67,15 @@ test('a turned slide takes its words round with it', async () => {
 
 test('the library’s search finds the slide, and nothing is read twice', async () => {
   await pause(800); await p.locator('.side, #side').first().getByRole('button', { name: /^Library/ }).click(); await pause(500)
-  await p.keyboard.press('Control+f'); await p.keyboard.type('excitation'); await pause(900); assert.match(await p.locator('main, #view').first().innerText(), /Excitation of a JK flip-flop/i)
+  await p.keyboard.press('ControlOrMeta+f'); await p.keyboard.type('excitation'); await pause(900); assert.match(await p.locator('main, #view').first().innerText(), /Excitation of a JK flip-flop/i)
   const was = await asked(); await p.keyboard.press('Escape')
-  await p.locator('.tab', { hasText: 'Pictures' }).first().click(); await p.keyboard.press('Control+w'); await pause(500)
+  await p.locator('.tab', { hasText: 'Pictures' }).first().click(); await p.keyboard.press('ControlOrMeta+w'); await pause(500)
   await p.locator('.card, .tile, article').filter({ hasText: 'Pictures' }).first().getByRole('button', { name: /^Open/ }).first().click(); await pause(3500)
   f = await inner(p); await f.locator('.textLayer .seen span').first().waitFor({ state: 'attached', timeout: 8000 }); await pause(2500); assert.equal(await asked(), was)
 })
 
 test('a PDF with words of its own is left as it is', async () => {
-  const was = await asked(), [c] = await Promise.all([p.waitForEvent('filechooser'), p.keyboard.press('Control+o')])
+  const was = await asked(), [c] = await Promise.all([p.waitForEvent('filechooser'), p.keyboard.press('ControlOrMeta+o')])
   await c.setFiles([{ name: 'Words.pdf', mimeType: 'application/pdf', buffer: Buffer.from(await deck('Digital Logic', ['Ring', 'Johnson'])) }]); await pause(4500)
   assert.equal(await asked(), was); f = await inner(p); assert.equal(await f.locator('.textLayer .seen').count(), 0); assert.ok(await f.locator('.textLayer span').count() > 0)
 })

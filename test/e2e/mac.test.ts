@@ -12,7 +12,7 @@ import { plan, toRead } from '../../src/core/convert.ts'
 import { write } from '../unit/scribe.ts'
 import { inner } from './apprig.ts'
 import { deck } from './deck.ts'
-import { OUT, pause, stroke, wave } from './helpers.ts'
+import { HOME, OUT, pause, stroke, wave } from './helpers.ts'
 
 let app: ElectronApplication, page: Page, over: Page, home: string
 /** Anything the pages complained about, such as a picture the app's own rules turned away. */
@@ -65,7 +65,7 @@ test('the Mac reads handwriting, and it becomes words', { timeout: 240000 }, asy
     t.diagnostic(`read from the ${got.by}: ${JSON.stringify(got.lines)}`); assert.match(got.lines[0].text ?? '', /hello world/i); assert.ok(Array.isArray(got.lines[0].others))
   // Elsewhere there is nothing to read with, so what is checked is that the question arrives and the answer comes back.
   } else await app.evaluate(({ ipcMain }, n) => { ipcMain.removeHandler('read'); ipcMain.handle('read', (_e, asked: number[][][]) => (asked.length === 1 && asked[0].length === n ? [{ text: 'hello world', others: [], picture: null }] : 'It was asked the wrong thing.')) }, lines.length)
-  await page.keyboard.press('Control+n'); await pause(900)
+  await page.keyboard.press('ControlOrMeta+n'); await pause(900)
   const f = await inner(page); await f.locator('#pen').click(); await pause(400)
   const b = (await f.locator('.tiptap > p').first().boundingBox())!, x = b.x + 20, y = b.y + 80
   for (const l of write('hello world', { x, y, tall: 20 })) await stroke(page, l, 1)
@@ -108,7 +108,7 @@ test('the Telugu calendar prints in its own letters, twelve pages of it', async 
 })
 test('typefaces that are on this computer can be used as well', async () => {
   await page.keyboard.press('ControlOrMeta+n'); await pause(900); const f = await inner(page)
-  await f.locator('#title').fill('Typefaces'); await page.keyboard.press('Enter'); await page.keyboard.type('In another hand'); await page.keyboard.press('Shift+Home')
+  await f.locator('#title').fill('Typefaces'); await page.keyboard.press('Enter'); await page.keyboard.type('In another hand'); await page.keyboard.press(`Shift+${HOME}`)
   await f.getByRole('button', { name: 'Typeface', exact: true }).first().click(); await pause(200); await f.getByRole('button', { name: /More, from this Mac/ }).click(); await pause(1200)
   const all = f.locator('.faces [role=menuitemradio]'); assert.ok(await all.count() > 36, `${await all.count()} typefaces`)
   const name = (await all.last().innerText()).trim(); await all.last().click(); await pause(300)

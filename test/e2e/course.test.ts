@@ -78,7 +78,7 @@ test('keys still work after clicking inside the frame', async () => {
   await viewer().locator('body').click({ position: { x: 300, y: 560 } })
   await button('Fountain pen').click()
   await stroke(page, wave(760, 460, 200, 10)); assert.equal((await boxes()).length, 2)
-  await page.keyboard.press('Control+z'); assert.equal((await boxes()).length, 1)
+  await page.keyboard.press('ControlOrMeta+z'); assert.equal((await boxes()).length, 1)
 })
 
 test('another lecture at the same address has its own ink', async () => {
@@ -113,7 +113,7 @@ test('pens stay in reach in the viewer’s own full screen', async () => {
   assert.equal((await boxes()).length, 2)
   await page.keyboard.press('ArrowRight'); await pause(500); assert.equal((await boxes()).length, 0, 'keys work here too')
   await page.keyboard.press('ArrowLeft'); await pause(500)
-  await page.keyboard.press('Control+z'); assert.equal((await boxes()).length, 1)
+  await page.keyboard.press('ControlOrMeta+z'); assert.equal((await boxes()).length, 1)
   await page.keyboard.press('Escape'); await page.evaluate(() => document.exitFullscreen()); await pause(700)
   now = await place(); near(now.x, was.x, 1, 'x after'); near(now.y, was.y, 1, 'y after')
   await button('Fountain pen').click()
@@ -124,7 +124,7 @@ test('dark ink on a dark slide offers white', async () => {
   await stroke(page, wave(760, 460, 200, 10))
   await page.locator('.toast button', { hasText: 'Use white' }).click()
   assert.equal((await probe<{ color: string }[]>(r, page, 'items')).at(-1)!.color, '#ffffff')
-  await page.keyboard.press('Control+z'); await page.keyboard.press('Control+z')
+  await page.keyboard.press('ControlOrMeta+z'); await page.keyboard.press('ControlOrMeta+z')
 })
 
 test('the small tray keeps the essentials', async () => {
@@ -143,7 +143,7 @@ test('the tray fades while writing beneath it, and shrinks where it would not fi
   await page.mouse.move(b.x + 300, b.y - 120); await page.mouse.down(); await page.mouse.move(b.x + 320, b.y + 20, { steps: 8 }); await pause(250)
   assert.ok(+(await bar.evaluate(e => getComputedStyle(e).opacity)) < 0.2, 'faded')
   await page.mouse.up(); await pause(250); assert.equal(await bar.evaluate(e => getComputedStyle(e).opacity), '1')
-  await page.keyboard.press('Control+z')
+  await page.keyboard.press('ControlOrMeta+z')
   const g = (await page.locator('.grip').boundingBox())!
   await page.mouse.move(g.x + 5, g.y + 6); await page.mouse.down(); await page.mouse.move(1436, 400, { steps: 5 }); await page.mouse.up()
   await page.setViewportSize({ width: 1440, height: 600 }); await pause(300)
@@ -191,7 +191,7 @@ test('one click opens the lecture as a PDF, named and with its ink', async () =>
 })
 
 test('find shows only the slides with those words', async () => {
-  await reader.keyboard.press('Control+f'); await reader.keyboard.type('jk flip'); await pause(700)
+  await reader.keyboard.press('ControlOrMeta+f'); await reader.keyboard.type('jk flip'); await pause(700)
   assert.equal(await reader.locator('#panel li:visible').count(), 1)
   await reader.keyboard.press('Enter'); await pause(500)
   assert.equal(await reader.inputValue('#page'), '5')

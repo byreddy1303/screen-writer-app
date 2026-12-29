@@ -6,7 +6,7 @@ import { PDFDocument, rgb, StandardFonts } from 'pdf-lib'
 import type { Frame } from 'playwright'
 import { oval, polygon, reset, type XY } from '../unit/shaky.ts'
 import { app, inner, type App } from './apprig.ts'
-import { colours, OUT, pause, stroke } from './helpers.ts'
+import { END, colours, OUT, pause, stroke } from './helpers.ts'
 
 type RGB = [number, number, number]
 type It = { id: string; kind?: string; pen?: string; area?: boolean; pts: number[]; from?: number[]; anchor?: { path: string } }
@@ -68,7 +68,7 @@ test('on a PDF, and the same in the PDF that is saved', async () => {
 
 test('in a notebook, and a page that is turned keeps its shapes', async () => {
   const p = a.page
-  await p.keyboard.press('Control+Shift+n'); await pause(600); const pick = p.locator('dialog[open]'); if (await pick.count()) await p.keyboard.press('Enter')
+  await p.keyboard.press('ControlOrMeta+Shift+n'); await pause(600); const pick = p.locator('dialog[open]'); if (await pick.count()) await p.keyboard.press('Enter')
   await pause(1500); const n = await inner(p), b = (await n.locator('[data-sheet] canvas:visible').first().boundingBox())!, at = (x: number, y: number): XY => [Math.round(b.x + x * b.width), Math.round(Math.max(b.y, 60) + y)]
   await choose(n, 'AND gate', 'Pencil'); await stroke(p, [at(0.2, 120), at(0.38, 190)], 5); await choose(n, 'Triangle', 'Brush'); await stroke(p, [at(0.5, 120), at(0.7, 220)], 5)
   await p.keyboard.press('u'); await stroke(p, [at(0.2, 280), at(0.7, 282)], 5); await p.keyboard.press('a'); reset(4); await hand(oval(at(0.45, 0)[0], at(0, 380)[1], 120, 34, 0.8), 480)
@@ -77,9 +77,9 @@ test('in a notebook, and a page that is turned keeps its shapes', async () => {
 
 test('over the words of a note, by day and night, they move with their paragraph', async () => {
   const p = a.page
-  await p.locator('#side').getByRole('button', { name: /^Library/ }).click(); await pause(300); await p.keyboard.press('Control+n'); await pause(900)
+  await p.locator('#side').getByRole('button', { name: /^Library/ }).click(); await pause(300); await p.keyboard.press('ControlOrMeta+n'); await pause(900)
   const n = await inner(p); await n.locator('.tiptap').click(); await p.keyboard.type('A state is a promise about the past.\n'); await p.keyboard.type('Two strings that lead to one state can never be told apart again.\n'); await p.keyboard.type('That is the whole of Myhill and Nerode.\n'); await pause(300)
-  await p.keyboard.press('Control+e'); await pause(500)
+  await p.keyboard.press('ControlOrMeta+e'); await pause(500)
   const line = async (i: number) => (await n.locator('.tiptap p').nth(i).boundingBox())!, two = await line(1), three = await line(2)
   await p.keyboard.press('a'); reset(9); await hand(polygon([[two.x - 6, two.y - 3], [two.x + 300, two.y - 3], [two.x + 300, two.y + two.height + 3], [two.x - 6, two.y + two.height + 3]], 0.3), 480)
   await p.keyboard.press('u'); await tool(n, /Colour 3/); await stroke(p, [[three.x, three.y + three.height + 2], [three.x + 250, three.y + three.height + 2]], 6); await pause(200)
@@ -88,7 +88,7 @@ test('over the words of a note, by day and night, they move with their paragraph
   const seen = async () => colours(await p.screenshot()), marked = async () => { const l = await line(2), m = await line(1), c = await seen(); return { region: span(c, Math.round(m.x), Math.round(m.x + 290), Math.round(m.y + m.height / 2)), wave: span(c, Math.round(l.x + 20), Math.round(l.x + 240), Math.round(l.y + l.height + 2)) } }
   let m = await marked(); like(m.region.hi, PALE, 'the region'); assert.ok(light(m.region.lo) < 90, 'with its words'); assert.ok(m.wave.lo[0] > 150 && m.wave.lo[1] < 110, `the wave is red: ${m.wave.lo}`)
   // Two new lines above push both down.
-  const was = (await line(1)).y; await n.locator('.tiptap p').first().click(); await p.keyboard.press('End'); await p.keyboard.type('\nAnother line.\nAnd another.'); await pause(700)
+  const was = (await line(1)).y; await n.locator('.tiptap p').first().click(); await p.keyboard.press(END); await p.keyboard.type('\nAnother line.\nAnd another.'); await pause(700)
   const moved = async (i: number) => (await n.locator('.tiptap p').nth(i).boundingBox())!, two2 = await moved(3), three2 = await moved(4); assert.ok(two2.y > was + 40)
   let c = await seen(); like(span(c, Math.round(two2.x), Math.round(two2.x + 290), Math.round(two2.y + two2.height / 2)).hi, PALE, 'the region went with its words'); assert.ok(span(c, Math.round(three2.x + 20), Math.round(three2.x + 240), Math.round(three2.y + three2.height + 2)).lo[1] < 120, 'and so did the wave')
   await writeFile(`${OUT}/tools-note.png`, await p.screenshot())

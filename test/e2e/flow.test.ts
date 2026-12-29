@@ -4,14 +4,14 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import type { Frame, Page } from 'playwright'
 import { app, inner, type App } from './apprig.ts'
 import { deck } from './deck.ts'
-import { OUT, pause, stroke } from './helpers.ts'
+import { END, HOME, LAST, OUT, pause, stroke } from './helpers.ts'
 
 // What is typed and pasted straight on a white note slide, as in any note.
 let a: App, p: Page, f: Frame, answer: string
 before(async () => {
   await mkdir(OUT, { recursive: true }); a = await app({ print: true, width: 1280, height: 803, dpr: 2 }); p = a.page; answer = await readFile('test/fixtures/answer.md', 'utf8')
   await p.context().addInitScript('window.__name = f => f')
-  const [c] = await Promise.all([p.waitForEvent('filechooser'), p.keyboard.press('Control+o')])
+  const [c] = await Promise.all([p.waitForEvent('filechooser'), p.keyboard.press('ControlOrMeta+o')])
   await c.setFiles([{ name: 'Rice.pdf', mimeType: 'application/pdf', buffer: Buffer.from(await deck('Theory of Computation', ['Rice', 'Post', 'Turing', 'Kleene'])) }]); await pause(1500)
   await open(); await f.getByRole('button', { name: 'Notes', exact: true }).click(); await pause(900)
 })
@@ -32,8 +32,8 @@ const press = async (x: number, y: number, clickCount = 1) => { const [l, t] = a
 const pen = async (...pts: [number, number][]) => { await f.evaluate(`reader.w.setMode('draw'); reader.w.setTool('fountain')`); await pause(200); const l: number[][] = []; for (const q of pts) l.push([...(await at(...q))]); await stroke(p, l as [number, number][]); await pause(250); await f.evaluate(`reader.w.setMode('browse')`); await pause(200) }
 const word = async (t: string) => { const q = await f.evaluate(t => { const d = (window as any).reader.desk, s = d.slides.get(d.target()), w = document.createTreeWalker(s.el.querySelector('.flow .tiptap'), 4); for (let q; (q = w.nextNode()); ) { const i = (q as Text).data.indexOf(t); if (i >= 0) { const r = document.createRange(); r.setStart(q, i); r.setEnd(q, i + t.length); const b = r.getBoundingClientRect(), a = s.at({ clientX: b.left, clientY: b.top }), z = s.at({ clientX: b.right, clientY: b.bottom }); return { x: a.x, y: a.y, w: z.x - a.x, h: z.y - a.y } } } return null }, t); assert.ok(q, `the word ${t}`); return q }
 const copy = (text: string, html?: string) => f.evaluate(async ([t, h]) => navigator.clipboard.write([new ClipboardItem({ 'text/plain': new Blob([t!], { type: 'text/plain' }), ...(h && { 'text/html': new Blob([h], { type: 'text/html' }) }) })]), [text, html])
-const paste = async (text: string, html?: string) => { await copy(text, html); await p.keyboard.press('Control+v'); await pause(700) }
-const undo = async (n = 1) => { for (let i = 0; i < n; i++) { await p.keyboard.press('Control+z'); await pause(250) } }, redo = async (n = 1) => { for (let i = 0; i < n; i++) { await p.keyboard.press('Control+Shift+z'); await pause(250) } }
+const paste = async (text: string, html?: string) => { await copy(text, html); await p.keyboard.press('ControlOrMeta+v'); await pause(700) }
+const undo = async (n = 1) => { for (let i = 0; i < n; i++) { await p.keyboard.press('ControlOrMeta+z'); await pause(250) } }, redo = async (n = 1) => { for (let i = 0; i < n; i++) { await p.keyboard.press('ControlOrMeta+Shift+z'); await pause(250) } }
 const near = (x: number, y: number, by: number, what: string) => assert.ok(Math.abs(x - y) <= by, `${what}: ${x} vs ${y}`)
 const goto = async (s: string) => { await p.keyboard.press('Escape'); await f.evaluate(s => (window as any).goto(s), s); await pause(900) }
 
@@ -67,12 +67,12 @@ test('a press puts the cursor in the text, and typing has everything a note has'
   await press(q.x + q.w / 2, q.y + q.h / 2, 2); assert.equal(await f.evaluate(() => getSelection()!.toString().trim()), 'trivial'); b = await now(); assert.equal(b.nodes.length, 0)
   // Pulled along, it selects words, and marks out no nodes.
   await press(q.x + 420, q.y + q.h / 2); const [x0, y0] = await at(q.x, q.y + q.h / 2), [x1] = await at(q.x + 200, 0); await p.mouse.move(x0, y0); await p.mouse.down(); await p.mouse.move(x1, y0, { steps: 6 }); await p.mouse.up(); await pause(200)
-  assert.ok((await f.evaluate(() => getSelection()!.toString())).length > 8); assert.equal(await f.locator('.marquee').count(), 0); await p.keyboard.press('Control+b'); await pause(200); assert.match((await flow.locator('strong').first().textContent())!, /^trivial property/, 'and what is selected can be made bold'); await undo()
+  assert.ok((await f.evaluate(() => getSelection()!.toString())).length > 8); assert.equal(await f.locator('.marquee').count(), 0); await p.keyboard.press('ControlOrMeta+b'); await pause(200); assert.match((await flow.locator('strong').first().textContent())!, /^trivial property/, 'and what is selected can be made bold'); await undo()
 })
 
 test('typing, pasting and handwriting are undone one at a time, in the order they were done', async () => {
-  await p.keyboard.press('Escape'); await press(400, 400); await p.keyboard.press('Control+End'); const t0 = (await now()).text
-  await p.keyboard.type(' first'); await pause(700); const t1 = (await now()).text; await pen([60, 420], [120, 430], [180, 420]); await press(400, 400); await p.keyboard.press('Control+End'); await p.keyboard.type(' second'); await pause(700); const t2 = (await now()).text
+  await p.keyboard.press('Escape'); await press(400, 400); await p.keyboard.press(LAST); const t0 = (await now()).text
+  await p.keyboard.type(' first'); await pause(700); const t1 = (await now()).text; await pen([60, 420], [120, 430], [180, 420]); await press(400, 400); await p.keyboard.press(LAST); await p.keyboard.type(' second'); await pause(700); const t2 = (await now()).text
   assert.ok(t1.endsWith(' first') && t2.includes(' second')); assert.equal((await now()).ink.length, 1)
   await undo(); assert.equal((await now()).text, t1); assert.equal((await now()).ink.length, 1); await undo(); assert.equal((await now()).ink.length, 0, 'then the ink'); assert.equal((await now()).text, t1); await undo(); assert.equal((await now()).text, t0, 'then what was typed before it')
   await redo(3); const b = await now(); assert.equal(b.text, t2); assert.equal(b.ink.length, 1)
@@ -82,9 +82,9 @@ test('typing, pasting and handwriting are undone one at a time, in the order the
 
 test('a line under a word goes where the word goes, to the point', async () => {
   let q = await word('undecidable'); await pen([q.x, q.y + q.h + 1], [q.x + q.w / 2, q.y + q.h + 2], [q.x + q.w, q.y + q.h + 1]); const was = (await now()).ink[0]
-  await press(60, 40); await p.keyboard.press('Home'); await p.keyboard.type('A heading that is now so long that it needs a second line for the rest of itself: '); await pause(500); let r = await word('undecidable'), b = await now(); assert.ok(r.y > q.y + 20); near(b.ink[0].y - was.y, r.y - q.y, 1, 'down with it')
+  await press(60, 40); await p.keyboard.press(HOME); await p.keyboard.type('A heading that is now so long that it needs a second line for the rest of itself: '); await pause(500); let r = await word('undecidable'), b = await now(); assert.ok(r.y > q.y + 20); near(b.ink[0].y - was.y, r.y - q.y, 1, 'down with it')
   await undo(); near((await now()).ink[0].y, was.y, 0.2, 'and back')
-  await press(q.x - 30, q.y + 8); await p.keyboard.press('Home'); await p.keyboard.type('So '); await pause(400); r = await word('undecidable'); b = await now(); near(b.ink[0].x - was.x, r.x - q.x, 1, 'along the line with it'); assert.ok(r.x > q.x + 10); await undo(); near((await now()).ink[0].x, was.x, 0.2, 'and back')
+  await press(q.x - 30, q.y + 8); await p.keyboard.press(HOME); await p.keyboard.type('So '); await pause(400); r = await word('undecidable'); b = await now(); near(b.ink[0].x - was.x, r.x - q.x, 1, 'along the line with it'); assert.ok(r.x > q.x + 10); await undo(); near((await now()).ink[0].x, was.x, 0.2, 'and back')
   // Taken out, the word takes it along; undone, both are there.
   await press(q.x + q.w / 2, q.y + q.h / 2, 2); await p.keyboard.press('Backspace'); await pause(300); assert.equal((await now()).ink.length, 0); await undo(); b = await now(); assert.equal(b.ink.length, 1); near(b.ink[0].x, was.x, 0.2, 'where it was'); await p.keyboard.press('Escape')
 })
@@ -92,12 +92,12 @@ test('a line under a word goes where the word goes, to the point', async () => {
 test('what lies under the text makes way for it, and typing under handwriting stays under it', async () => {
   await goto('2'); await paste('A first paragraph.'); await p.keyboard.press('Escape'); let b = await now(); const end = b.y + b.h
   await pen([60, end + 40], [120, end + 70], [180, end + 44], [260, end + 74]); const was = (await now()).ink[0]
-  await press(100, b.y + 10); await p.keyboard.press('Control+End'); await p.keyboard.press('Enter'); await paste(answer); await pause(500); b = await now(); assert.ok(b.ink[0].y > b.y + b.h, `${b.ink[0].y} is under ${b.y + b.h}`); const long = b.deep; assert.ok(long > 1500)
+  await press(100, b.y + 10); await p.keyboard.press(LAST); await p.keyboard.press('Enter'); await paste(answer); await pause(500); b = await now(); assert.ok(b.ink[0].y > b.y + b.h, `${b.ink[0].y} is under ${b.y + b.h}`); const long = b.deep; assert.ok(long > 1500)
   await undo(2); b = await now(); near(b.ink[0].y, was.y, 0.3, 'undone, it is back'); assert.ok(b.deep < long - 900, `and the slide is as short as it was: ${b.deep}`); await redo(2); b = await now(); assert.ok(b.ink[0].y > b.y + b.h); await undo(2)
   // Pressed under it and thought better of, nothing has changed.
   await p.keyboard.press('Escape'); const t = (await now()).text, h = (await now()).h; await press(400, was.y + 110); await p.keyboard.press('Escape'); b = await now(); assert.equal(b.text, t); near(b.h, h, 1.5, 'as tall as before')
   await press(400, was.y + 110); await p.keyboard.type('Below it'); await pause(500); let q = await word('Below'); b = await now(); assert.ok(q.y > was.y + 28); near(b.ink[0].y, was.y, 0.3, 'the ink has not moved')
-  await press(60, b.y + 8); await p.keyboard.press('Home'); await p.keyboard.type('More on top of it all, and long enough to go over the end of the line to the next one. '); await pause(500); const r = await word('Below'); b = await now(); near(b.ink[0].y - was.y, r.y - q.y, 1, 'now they move together'); assert.ok(r.y > q.y + 10)
+  await press(60, b.y + 8); await p.keyboard.press(HOME); await p.keyboard.type('More on top of it all, and long enough to go over the end of the line to the next one. '); await pause(500); const r = await word('Below'); b = await now(); near(b.ink[0].y - was.y, r.y - q.y, 1, 'now they move together'); assert.ok(r.y > q.y + 10)
   await p.keyboard.press('Escape')
 })
 
@@ -106,7 +106,7 @@ test('a node is there only when it is made, and can be put on the page or taken 
   await f.locator('#notebar').getByRole('button', { name: 'Note', exact: true }).click(); await pause(300); await p.keyboard.type('A node I made'); await p.keyboard.press('Enter'); await paste('and pasted into'); await p.keyboard.press('Escape'); let b = await now()
   assert.equal(b.nodes.length, 1); assert.equal(b.nodes[0].t, 'A node I made\nand pasted into'); assert.ok(b.nodes[0].y >= b.y + b.h, 'under the text')
   await paste('With it picked, this goes into it too'); b = await now(); assert.equal(b.nodes.length, 1); assert.match(b.nodes[0].t, /\nWith it picked/); await p.keyboard.press('Escape'); await pause(150)
-  const was = b.nodes[0].y; await press(720, b.y + 8); await p.keyboard.press('Control+End'); await p.keyboard.press('Enter'); await paste('One\n\nTwo\n\nThree\n\nFour'); await pause(300); b = await now(); assert.ok(b.nodes[0].y >= b.y + b.h && b.nodes[0].y > was, `a longer text pushes it down: ${JSON.stringify([was, b.nodes[0], b.y, b.h, b.text])}`); await undo(2); near((await now()).nodes[0].y, was, 1.5, 'and undo lets it back up'); await p.keyboard.press('Escape')
+  const was = b.nodes[0].y; await press(720, b.y + 8); await p.keyboard.press(LAST); await p.keyboard.press('Enter'); await paste('One\n\nTwo\n\nThree\n\nFour'); await pause(300); b = await now(); assert.ok(b.nodes[0].y >= b.y + b.h && b.nodes[0].y > was, `a longer text pushes it down: ${JSON.stringify([was, b.nodes[0], b.y, b.h, b.text])}`); await undo(2); near((await now()).nodes[0].y, was, 1.5, 'and undo lets it back up'); await p.keyboard.press('Escape')
   // To the page, handwriting and all.
   b = await now(); await pen([b.nodes[0].x + 20, b.nodes[0].y + 32], [b.nodes[0].x + 90, b.nodes[0].y + 33]); await press(b.nodes[0].x + 60, b.nodes[0].y + 12); await f.getByRole('button', { name: 'Put it on the page, as text' }).click(); await pause(600); b = await now()
   assert.equal(b.nodes.length, 0); assert.match(b.text, /Delta epsilon\.\nA node I made\nand pasted into\nWith it picked/); let q = await word('A node'); assert.ok(b.ink[0].y > q.y && b.ink[0].y < q.y + q.h + 14, `the line under its first words is still there: ${b.ink[0].y}, ${q.y}`)
@@ -121,7 +121,7 @@ test('a node is there only when it is made, and can be put on the page or taken 
 
 test('it is all there when the PDF is opened again, and in the PDF that is saved', async () => {
   await goto('1'); await pause(300); const b = await now(); await goto('2'); const c = await now(); await goto('3'); const d = await now(); await pause(400)
-  await p.keyboard.press('Control+w'); await pause(900); await p.locator('.card').filter({ has: p.getByRole('button', { name: /^Open Rice/ }) }).locator('.open').first().click(); await pause(2000); await open(); assert.ok(await f.locator('#beside .sheet').count(), 'the notes are open, as they were left')
+  await p.keyboard.press('ControlOrMeta+w'); await pause(900); await p.locator('.card').filter({ has: p.getByRole('button', { name: /^Open Rice/ }) }).locator('.open').first().click(); await pause(2000); await open(); assert.ok(await f.locator('#beside .sheet').count(), 'the notes are open, as they were left')
   const same = (x: Now, y: Now, what: string) => { assert.equal(x.text, y.text, what); assert.deepEqual(x.nodes, y.nodes, what); near(x.h, y.h, 1, `${what}, as tall`); y.ink.forEach((i, n) => { near(x.ink[n].x, i.x, 0.2, `${what}, ink`); near(x.ink[n].y, i.y, 0.2, `${what}, ink`) }) }
   await goto('1'); same(await now(), b, 'the first'); await goto('2'); same(await now(), c, 'the second'); await goto('3'); await pause(3000); same(await now(), d, 'the third, a while later')
   const [dl] = await Promise.all([p.waitForEvent('download', { timeout: 90000 }), f.evaluate(() => (window as any).reader.w.bar.saveAs('inked'))]), bytes = await readFile((await dl.path())!); await writeFile(`${OUT}/flow.pdf`, bytes)
@@ -144,13 +144,13 @@ test('search goes to the words themselves, one place after another, in a long no
   await goto('2'); await p.keyboard.press('Escape'); await paste(answer); await pause(500); await p.keyboard.press('Escape'); await goto('1')
   const look = () => f.evaluate(() => { const [r] = [...((CSS as any).highlights.get('found-now') ?? [])] as Range[], q = r?.getBoundingClientRect(); return { page: (document.querySelector('#page') as HTMLInputElement).value, on: (e => e?.dataset.own ?? e?.dataset.sheet ?? null)(r?.startContainer.parentElement!.closest<HTMLElement>('[data-own], [data-sheet]')), says: r?.toString().toLowerCase() ?? '', y: q?.y ?? 0, seen: !!q && q.top > 80 && q.bottom < innerHeight - 90, others: (CSS as any).highlights.get('found')?.size ?? 0, nth: r ? r.startContainer.textContent!.slice(0, 30) + r.startOffset : '' } })
   const say = () => f.locator('#panel output').textContent()
-  await p.keyboard.press('Control+f'); await pause(300); await p.keyboard.type('the rows'); await f.waitForFunction(() => /^On \d+ page/.test(document.querySelector('#panel output')!.textContent!)); assert.equal((await look()).on, null, 'nothing moves while it is typed')
+  await p.keyboard.press('ControlOrMeta+f'); await pause(300); await p.keyboard.type('the rows'); await f.waitForFunction(() => /^On \d+ page/.test(document.querySelector('#panel output')!.textContent!)); assert.equal((await look()).on, null, 'nothing moves while it is typed')
   const stops: Awaited<ReturnType<typeof look>>[] = []
   for (let i = 0; i < 4; i++) { await p.keyboard.press('Enter'); await pause(900); stops.push(await look()) }
   assert.ok(stops.every(x => x.says === 'the rows' && x.page === '2' && x.on?.startsWith('+notes') && x.seen), `each of them is brought into view: ${JSON.stringify(stops)}`)
   assert.equal(stops[0].others, 2); assert.equal(new Set(stops.slice(0, 3).map(x => x.nth)).size, 3, 'one after another'); assert.equal(stops[3].nth, stops[0].nth, 'and after the last comes the first')
   // Printed words are found on the slide itself.
-  await p.keyboard.press('Control+f'); await p.keyboard.type('Kleene'); await pause(700); await p.keyboard.press('Enter'); await pause(900); const last = await look(); assert.equal(last.page, '4'); assert.equal(last.says, 'kleene'); assert.equal(last.on, '4', 'on the slide'); assert.match((await say())!, /^On 1 page/)
+  await p.keyboard.press('ControlOrMeta+f'); await p.keyboard.type('Kleene'); await pause(700); await p.keyboard.press('Enter'); await pause(900); const last = await look(); assert.equal(last.page, '4'); assert.equal(last.says, 'kleene'); assert.equal(last.on, '4', 'on the slide'); assert.match((await say())!, /^On 1 page/)
   await p.keyboard.press('Escape'); await pause(200); assert.equal(await f.evaluate(() => (CSS as any).highlights.size), 0, 'and no mark is left behind')
   await f.getByRole('button', { name: 'Pages', exact: true }).click(); await pause(400); await goto('2'); await undo(); assert.doesNotMatch((await now()).text, /truth/i)
 })
@@ -205,12 +205,12 @@ test('words that are cut or copied take the ink on them along, on the same slide
   const line = async (t: string) => { const q = await word(t); await pen([q.x, q.y + q.h + 1], [q.x + q.w, q.y + q.h + 1]) }, off = async (t: string) => { const q = await word(t), all = (await now()).ink.map(i => ({ x: i.x - q.x, y: i.y - q.y - q.h })); return all.filter(o => Math.abs(o.x) < 4 && o.y > -4 && o.y < 8).length }
   await line('Moving words'); assert.equal(await off('Moving words'), 1); const n = (await now()).ink.length
   // Cut, and pasted at the end.
-  const q = await word('Moving words'); await press(q.x + 4, q.y + q.h / 2, 3); await p.keyboard.press('Control+x'); await pause(1000); assert.equal((await now()).ink.length, n - 1, 'it goes with its words'); assert.ok(!(await now()).text.includes('Moving words'))
-  await p.keyboard.press('Control+End'); await p.keyboard.press('Enter'); await p.keyboard.press('Control+v'); await pause(500); assert.equal(await off('Moving words'), 1, 'and comes with them'); assert.equal((await now()).ink.length, n)
+  const q = await word('Moving words'); await press(q.x + 4, q.y + q.h / 2, 3); await p.keyboard.press('ControlOrMeta+x'); await pause(1000); assert.equal((await now()).ink.length, n - 1, 'it goes with its words'); assert.ok(!(await now()).text.includes('Moving words'))
+  await p.keyboard.press(LAST); await p.keyboard.press('Enter'); await p.keyboard.press('ControlOrMeta+v'); await pause(500); assert.equal(await off('Moving words'), 1, 'and comes with them'); assert.equal((await now()).ink.length, n)
   await undo(3); assert.equal(await off('Moving words'), 1, 'undone, it is where it was'); assert.equal((await now()).ink.length, n); assert.match((await now()).text, /Moving words about\nThis line stays/)
   // Copied to another slide: both have it.
-  const r = await word('Moving words'); await press(r.x + 4, r.y + r.h / 2, 3); await p.keyboard.press('Control+c'); await pause(200); await p.keyboard.press('Escape'); await p.keyboard.press('Escape'); assert.equal(await off('Moving words'), 1)
-  await goto('4'); const m = (await now()).ink.length; await p.keyboard.press('Escape'); await p.keyboard.press('Control+v'); await pause(700); assert.equal((await now()).ink.length, m + 1); assert.equal(await off('Moving words'), 1, 'on the other slide too')
+  const r = await word('Moving words'); await press(r.x + 4, r.y + r.h / 2, 3); await p.keyboard.press('ControlOrMeta+c'); await pause(200); await p.keyboard.press('Escape'); await p.keyboard.press('Escape'); assert.equal(await off('Moving words'), 1)
+  await goto('4'); const m = (await now()).ink.length; await p.keyboard.press('Escape'); await p.keyboard.press('ControlOrMeta+v'); await pause(700); assert.equal((await now()).ink.length, m + 1); assert.equal(await off('Moving words'), 1, 'on the other slide too')
   await p.keyboard.press('Escape'); await undo(); assert.equal((await now()).ink.length, m); await goto('3'); await undo(3); void had
 })
 
@@ -235,13 +235,13 @@ test('a line drawn low is still under the words above it: under a heading, and b
   const a = await word('remembers'), rows = await f.evaluate(() => { const e = [...document.querySelectorAll('.flow p')].find(q => /^Each state/.test(q.textContent!))!, r = document.createRange(); r.selectNodeContents(e); return new Set([...r.getClientRects()].map(q => Math.round(q.top))).size }), deep = (await word('Each state')).h; assert.ok(rows > 1, `it takes two lines: ${rows}`)
   const u = await lone(a.x, a.y + a.h + deep * 0.12, a.w)
   // Words before them on the same line push them along to the right.
-  const to = async (t: string) => { const q = await word(t); await press(q.x + 2, q.y + q.h / 2); await p.keyboard.press('Home') }
+  const to = async (t: string) => { const q = await word(t); await press(q.x + 2, q.y + q.h / 2); await p.keyboard.press(HOME) }
   let was = (await at(h))!, w0 = await word('machine'); await to('What a'); await p.keyboard.type('So, '); await pause(300); let w1 = await word('machine'), is = (await at(h))!
   assert.ok(w1.x - w0.x > 8); near(is.x - was.x, w1.x - w0.x, 0.8, 'under the heading'); near(is.y, was.y, 0.8, 'no higher or lower')
   was = (await at(u))!; w0 = await word('remembers'); await to('Each state'); await p.keyboard.type('Now '); await pause(300); w1 = await word('remembers'); is = (await at(u))!
   assert.ok(w1.x - w0.x > 8); near(is.x - was.x, w1.x - w0.x, 0.8, 'between the lines'); near(is.y, was.y, 0.8, 'no higher or lower')
   // The first line of the heading, by now two, is cut: what is under it goes with it.
-  await to('What a'); await p.keyboard.press('End'); await p.keyboard.type(' in mind while it reads, and what it had better leave alone'); await pause(300); await to('What a'); await p.keyboard.press('Shift+End'); await p.keyboard.press('Control+x'); await pause(900); assert.equal(await at(h), undefined, 'it goes with its words, not with those that come to lie there'); assert.ok(await at(u), 'and the other stays')
+  await to('What a'); await p.keyboard.press(END); await p.keyboard.type(' in mind while it reads, and what it had better leave alone'); await pause(300); await to('What a'); await p.keyboard.press(`Shift+${END}`); await p.keyboard.press('ControlOrMeta+x'); await pause(900); assert.equal(await at(h), undefined, 'it goes with its words, not with those that come to lie there'); assert.ok(await at(u), 'and the other stays')
   await p.keyboard.press('Escape'); for (let i = 0; i < 14 && (await now()).text !== had.text; i++) await undo(); assert.equal((await now()).text, had.text); assert.equal((await now()).ink.length, had.ink.length)
 })
 
@@ -253,7 +253,7 @@ test('a line just above a node in the text goes as far as its own words, and no 
   // What is typed below it goes on in the same text, so the node lies on that now.
   await press(200, b.nodes[0].y + b.nodes[0].h + 60); await p.keyboard.type('And on below it'); await p.keyboard.press('Escape'); await p.keyboard.press('Escape'); await pause(300)
   const q = await word('above'); await pen([q.x, q.y + q.h + 1], [q.x + q.w, q.y + q.h + 1]); b = await now(); const line = b.ink.at(-1)!, node = b.nodes[0], first = await word('first'); assert.ok(b.y + b.h > node.y + node.h, 'the node is on the text')
-  await press(first.x + 4, first.y + first.h / 2); await p.keyboard.press('End'); await p.keyboard.type(', by so many words that it takes two lines, and a little more than that, to say all of it'); await p.keyboard.press('Escape'); await pause(400)
+  await press(first.x + 4, first.y + first.h / 2); await p.keyboard.press(END); await p.keyboard.type(', by so many words that it takes two lines, and a little more than that, to say all of it'); await p.keyboard.press('Escape'); await pause(400)
   const by = (await word('above')).y - q.y, c = await now(); assert.ok(by > 15, `the line above is longer by a line: ${by}`); near(c.ink.find(i => i.id === line.id)!.y - line.y, by, 0.8, 'the line goes with its word'); near(c.nodes[0].y - node.y, by, 1, 'and the node as far')
   await p.keyboard.press('Escape'); for (let i = 0; i < 12 && (await count()) > had; i++) await undo(); assert.equal(await count(), had)
 })
@@ -268,7 +268,7 @@ test('words made a node and put back on the page keep their ink, though the line
   await pen([n.x, n.y + n.h + 1], [n.x + n.w, n.y + n.h + 1]); await f.evaluate(id => { const d = (window as any).reader.desk; return d.flow.take(d.target(), new Set([id])) }, b.nodes[0].id); await pause(700); await p.keyboard.press('Escape'); await p.keyboard.press('Escape'); await pause(200)
   b = await now(); assert.equal(b.nodes.length, 0); assert.match(b.text, /The movable one/); const names = await f.evaluate(() => { const d = (window as any).reader.desk; return [...d.slides.get(d.target()).el.querySelectorAll('.flow [data-id]')].map(e => (e as HTMLElement).dataset.id) }); assert.equal(new Set(names).size, names.length, 'no two lines have one name')
   const was = await word('movable'), line = b.ink.at(-1)!; near(line.y - was.y, was.h + 1, 3, 'under its word'); const first = await word('first')
-  await press(first.x + 4, first.y + first.h / 2); await p.keyboard.press('End'); await p.keyboard.press('Enter'); await p.keyboard.type('One more in between'); await p.keyboard.press('Escape'); await pause(300)
+  await press(first.x + 4, first.y + first.h / 2); await p.keyboard.press(END); await p.keyboard.press('Enter'); await p.keyboard.type('One more in between'); await p.keyboard.press('Escape'); await pause(300)
   const is = await word('movable'), by = is.y - was.y; assert.ok(by > 15, `it went down by a line: ${by}`); near((await now()).ink.find(i => i.id === line.id)!.y - line.y, by, 0.8, 'and its ink with it')
   await p.keyboard.press('Escape'); for (let i = 0; i < 12 && (await count()) > had; i++) await undo(); assert.equal(await count(), had)
 })
