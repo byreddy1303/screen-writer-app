@@ -42,8 +42,8 @@ await swap()
 // 2. Its scroll view.
 await f.evaluate(() => (document.querySelector('#view') as HTMLElement).click()); await wait(1500); await f.evaluate(() => scrollTo(0, 3000)); await wait(900)
 for (const r of [40, 60, 85]) {
-  const n = await ink(), job = reach(`${grab(0, 0)}; down; glide ${knob[0]} ${knob[1] + r} 80; hold 2600 0.6; up`); await wait(1100); const p = await top(); if (r === 60) shot('pull'); await wait(1200); const q = await top(); await job
-  const v = (q[1] - p[1]) / ((q[0] - p[0]) / 1000); check(Math.abs(v / pace(r) - 1) < (process.arch === 'x64' ? 0.25 : 0.1), `a pull of ${r} goes at ${pace(r).toFixed(0)} px/s`, `measured ${v.toFixed(1)}`); await wait(60); const s = (await top())[1]; await wait(400); check((await top())[1] === s, '  and stops dead'); check(await ink() === n, '  and leaves no ink')
+  const n = await ink(), from = (await top())[1], job = reach(`${grab(0, 0)}; down; glide ${knob[0]} ${knob[1] + r} 80; hold 2600 0.6; up`); await wait(1100); if (r === 60) shot('pull'); await job; await wait(60); const s = (await top())[1]; await wait(500); const e = (await top())[1], ms = Number(/after (\d+) ms/.exec(readFileSync('/tmp/joy.log', 'utf8').trim().split('\n').at(-1)!)?.[1]), v = (e - from) / ((ms - 130) / 1000)
+  check(Math.abs(v / pace(r) - 1) < 0.12, `a pull of ${r} goes at ${pace(r).toFixed(0)} px/s`, `measured ${v.toFixed(1)}, ${e - from} px in ${ms} ms`); check(e === s, '  and stops dead', `${e - s} more`); check(await ink() === n, '  and leaves no ink')
 }
 
 // 3. Writing, and pulling right after.

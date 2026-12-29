@@ -118,7 +118,13 @@ final class App: NSObject, NSApplicationDelegate, KnobOwner {
         guard !Post.allowed else { return }
         Log.say("starting again")
         let s = Process(); s.executableURL = URL(fileURLWithPath: "/bin/sh")
-        s.arguments = ["-c", "p=$1; a=$2; shift 2; while kill -0 $p 2>/dev/null; do sleep 0.1; done; exec open \"$a\" --args \"$@\"", "sh", String(ProcessInfo.processInfo.processIdentifier), Bundle.main.bundlePath] + CommandLine.arguments.dropFirst()
+        // For a moment macOS can think that the one that just ended still runs, and then it opens nothing. So see that it is there, and try again if not.
+        let wait = """
+        p=$1; a=$2; shift 2
+        while kill -0 $p 2>/dev/null; do sleep 0.1; done
+        for i in 1 2 3 4 5 6 7 8; do sleep 0.4; open "$a" --args "$@"; sleep 0.8; pgrep -qx Joystick && exit 0; done
+        """
+        s.arguments = ["-c", wait, "sh", String(ProcessInfo.processInfo.processIdentifier), Bundle.main.bundlePath] + CommandLine.arguments.dropFirst()
         do { try s.run(); NSApp.terminate(nil) } catch {}
       }
     }

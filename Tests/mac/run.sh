@@ -29,6 +29,12 @@ ps -axo pid,%cpu,rss,comm | grep -i "MacOS/Joystick" | grep -v grep
 # 2. Every day.
 node Tests/mac/suite.mjs || BAD=1
 
+# 2b. The switch turned on while it runs, again and again. If macOS makes it start afresh, it must come back every time.
+pkill -x Joystick; sleep 1; BACK=0; for i in 1 2 3 4 5; do
+  sudo sqlite3 "$DB" "UPDATE access SET auth_value=0 WHERE service='kTCCServiceAccessibility' AND client='com.kalyan.joystick'"; rm -f /tmp/joy4.log; open $APP --args --log /tmp/joy4.log; hears /tmp/joy4.log "allowed false" 20
+  sudo sqlite3 "$DB" "UPDATE access SET auth_value=2 WHERE service='kTCCServiceAccessibility' AND client='com.kalyan.joystick'"; hears /tmp/joy4.log " allowed$\| allowed true" 36 && sleep 1 && pgrep -qx Joystick && BACK=$((BACK + 1)); tr '\n' '|' < /tmp/joy4.log; echo; pkill -x Joystick; sleep 1
+done; [ $BACK = 5 ] && ok "after the switch it is there, 5 times out of 5" || no "after the switch it is there, $BACK times out of 5"
+
 # 3. An update: another build in the same place must still have the permission. Another app under its name must not.
 CD() { codesign -dvvv "$1" 2>&1 | sed -n 's/^CDHash=//p'; }
 again() { pkill -x Joystick; sleep 1; rm -rf $APP; cp -R /tmp/new.app $APP; rm -f /tmp/joy2.log; open $APP --args --log /tmp/joy2.log; hears /tmp/joy2.log " ready " 20; grep " ready " /tmp/joy2.log; }
