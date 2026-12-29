@@ -1126,10 +1126,11 @@ export class Desk implements Hand {
   /** Ink that nears an edge of a note slide makes it grow, ahead of the pen. */
   inked() {
     for (const s of this.slides.values()) {
-      if (s.on) continue
-      const { doc } = this.r, p = doc.page(s.key), ink = doc.inkFor(this.r.items(), s.key), u = p.own.w / ACROSS
-      if (!ink.length) continue
+      const { doc } = this.r
+      if (s.on || !doc.inkFor(this.r.items(), s.key).length) continue
+      // This may look at the ink itself, and make the slide grow, so nothing is measured before it.
       this.adopt(s.key)
+      const p = doc.page(s.key), ink = doc.inkFor(this.r.items(), s.key), u = p.own.w / ACROSS
       const r = sheetFor(this.boardOf(s.key), s.size, this.base(s.key)), base = this.base(s.key), more: More = {}, room = 150
       for (const { item, tf } of ink) {
         const b = bounds(item), x = (b.x * tf.s + tf.dx - p.shift!.x) / u, y = (b.y * tf.s + tf.dy - p.shift!.y) / u, w = (b.w * tf.s) / u, h2 = (b.h * tf.s) / u

@@ -123,13 +123,12 @@ const reader: Reader = {
     // A page of paper only grows longer, and its paper with it.
     if (!isNotes(k)) { repaint(k); w?.relayout(); return }
     // It may have grown to the left or upwards. Whatever is on it should stay where it is in the window.
-    const at = elOf(k).querySelector('.origin')?.getBoundingClientRect(), box = elOf(k).parentElement === stage ? window : beside
+    const mark = elOf(k).querySelector('.origin'), at = mark?.getBoundingClientRect(), was = elOf(k).style.width
     size(doc.page(k))
-    // Notes that spread sideways stay in sight as a whole, as long as they can be read. Never in the middle of a stroke.
+    // Notes that spread sideways stay in sight as a whole, as long as they can be read. Not while the pen is out, nor for what was written with it before.
     const p = doc.page(k), to = Math.max(0.6, p.own.w / p.w)
-    if (auto && paired() && w?.mode === 'browse' && !desk?.hauling && (to < mag - 0.01 || (to > mag + 0.01 && whole !== k))) { const was = zoomOf(k); mag = Math.min(1, to); zoomPane(was) }
-    const n = elOf(k).querySelector('.origin')?.getBoundingClientRect()
-    if (at && n) box.scrollBy({ left: n.left - at.left, top: n.top - at.top, behavior: 'instant' })
+    if (auto && paired() && w?.mode === 'browse' && !desk?.hauling && elOf(k).style.width !== was && (to < mag - 0.01 || (to > mag + 0.01 && whole !== k))) { mag = Math.min(1, to); zoomPane() }
+    if (mark && at) stay(mark, at)
     w?.relayout()
   },
   laid() { now = Math.max(0, doc.order.indexOf(here)); layPages(); sync(); panel.render(); w.refresh() },
@@ -142,12 +141,12 @@ const notes = () => (opening ??= Promise.all([import('../notes/desk'), import('.
     alone: on => { alone = on; if (!paired()) void pair(true); else fitPair() }, isAlone: () => alone, close: () => void pair(false), pager: () => doc.nameOf(doc.order[now]),
     zoomed: () => `${Math.round(zoomOf(sized()) * (doc.page(sized()).own.w / 800) * 100)}%`,
     zoom(k) {
-      const key = sized(), p = doc.page(key), was = zoomOf(key)
+      const key = sized(), p = doc.page(key)
       if (!paired()) { if (k === 'fit' || k === 'all') { custom = false; refit() } else { custom = true; setZoom(zoom * k) } return }
       auto = k === 'fit' || k === 'all'; whole = k === 'all' ? key : ''
       if (k === 'fit') mag = p.own.w / p.w
       else if (k === 'all') { const z = Math.min((wide() - EDGES) / p.w, (innerHeight - beside.getBoundingClientRect().top - 78) / p.h); mag = z / ((wide() - EDGES) / p.own.w) } else mag = Math.max(0.15, Math.min(6, mag * k))
-      zoomPane(was)
+      zoomPane()
       if (k === 'all' || k === 'fit') elOf(key).scrollIntoView({ block: 'start', inline: 'center', behavior: 'instant' })
     },
   })
@@ -156,10 +155,49 @@ const notes = () => (opening ??= Promise.all([import('../notes/desk'), import('.
 /** What the buttons for size are about: with notes open beside a page, always the notes. */
 const sized = () => { const k = desk!.target(); return paired() && !isNotes(k) ? desk!.notesOf(doc.slideOf(k))[0] : k }
 /** The notes are shown at another size: keep hold of the point given, or the middle. */
-function zoomPane(was: number, at?: { x: number; y: number }) {
-  const r = beside.getBoundingClientRect(), x = at ? at.x - r.left : r.width / 2, y = at ? at.y - r.top : r.height / 2, k = zoomOf(sized()) / was, to = { left: (beside.scrollLeft + x) * k - x, top: (beside.scrollTop + y) * k - y }
-  for (const el of stack.querySelectorAll<HTMLElement>('.noted')) size(doc.page(el.dataset.own!))
-  beside.scrollTo({ ...to, behavior: 'instant' }); w.relayout(); bar?.look()
+function zoomPane(at?: { x: number; y: number }) {
+  const r = beside.getBoundingClientRect(), { x, y } = at ?? { x: r.left + r.width / 2, y: r.top + r.height / 2 }, all = [...stack.querySelectorAll<HTMLElement>('.noted')]
+  // The slide that point is on, or else the one nearest to it.
+  const far = (e: Element) => { const q = e.getBoundingClientRect(); return q.height ? Math.max(q.top - y, y - q.bottom, 0) : Infinity }, el = all.reduce((a, b) => (far(b) < far(a) ? b : a), elOf(sized())), was = el.getBoundingClientRect()
+  relax(stack)
+  for (const e of all) size(doc.page(e.dataset.own!))
+  const now = el.getBoundingClientRect()
+  if (was.width && was.height) beside.scrollBy({ left: now.left + (now.width * (x - was.left)) / was.width - x, top: now.top + (now.height * (y - was.top)) / was.height - y, behavior: 'instant' })
+  w.relayout(); bar?.look()
+}
+
+/* ---------- staying put ---------- */
+
+/** Empty space round the pages, there only so that they can be scrolled far enough for something to stay where it is. */
+interface Slack { l: number; t: number; r: number; b: number }
+const slack = new Map<HTMLElement, Slack>()
+const relax = (box: HTMLElement, s: Slack = { l: 0, t: 0, r: 0, b: 0 }) => { slack.set(box, s); box.style.borderWidth = `${s.t}px ${s.r}px ${s.b}px ${s.l}px` }
+/** A page has grown to the left or upwards, or is held in the middle and has grown at all. This, which was there in the window, is to be there again. */
+function stay(mark: Element, at: DOMRect) {
+  const pane = beside.contains(mark), box = pane ? stack : stage, on = pane ? beside : document.scrollingElement!, off = () => { const n = mark.getBoundingClientRect(); return [n.left - at.left, n.top - at.top] }, there = ([x, y]: number[]) => Math.abs(x) < 0.4 && Math.abs(y) < 0.4
+  for (let i = 0; i < 12; i++) {
+    let by = off()
+    if (there(by)) return
+    on.scrollBy({ left: by[0], top: by[1], behavior: 'instant' })
+    if (there((by = off()))) return
+    // It can't be scrolled that far yet. What stands in the middle goes only half as far as it is given room, so it takes a few turns.
+    const s = slack.get(box) ?? { l: 0, t: 0, r: 0, b: 0 }
+    relax(box, { l: s.l + Math.max(0, -by[0]), r: s.r + Math.max(0, by[0]), t: s.t + Math.max(0, -by[1]), b: s.b + Math.max(0, by[1]) })
+  }
+}
+/** That space goes again as soon as it can without anything moving. */
+let trimming = 0
+function trim(box: HTMLElement, on: Element) {
+  clearTimeout(trimming)
+  const s = slack.get(box)
+  if (!s || (!s.b && !s.r)) return
+  trimming = window.setTimeout(() => {
+    const s = slack.get(box)!, b = Math.min(s.b, Math.max(0, on.scrollTop - (on.scrollHeight - s.b - on.clientHeight))), r = on.scrollWidth - s.r > on.clientWidth ? Math.min(s.r, Math.max(0, on.scrollLeft - (on.scrollWidth - s.r - on.clientWidth))) : s.r
+    if (w?.penDown || (b >= s.b && r >= s.r)) return
+    // While the bars come and go it may be scrolled back a little by itself, so it is set right again, or else left as it was.
+    const at = { left: on.scrollLeft, top: on.scrollTop, behavior: 'instant' as const }, there = () => { on.scrollTo(at); return Math.abs(on.scrollLeft - at.left) < 0.6 && Math.abs(on.scrollTop - at.top) < 0.6 }
+    relax(box, { ...s, b, r }); if (!there()) { relax(box, s); there() }
+  }, 250)
 }
 
 /** What is typed on a page of paper lies between the paper and the ink. */
@@ -177,7 +215,7 @@ async function typeHere() {
   await show(doc.page(k)); layTyping(k); d.add('free', k, null)
 }
 /** The bar over the notes is there for a white slide, and on a page of paper while the pen is down. */
-const barShown = () => { const k = doc.order[now]; $('notebar')?.toggleAttribute('hidden', !paired() && !isNotes(k) && !(doc.typable(k) && !strip(k) && w.mode === 'browse')); $('type').hidden = !doc.typable(k) }
+const barShown = () => { const k = doc.order[now]; document.body.classList.toggle('onnotes', !paired() && isNotes(k)); $('notebar')?.toggleAttribute('hidden', !paired() && !isNotes(k) && !(doc.typable(k) && !strip(k) && w.mode === 'browse')); $('type').hidden = !doc.typable(k) }
 
 /** Open the notes beside the page, or put them away. */
 async function pair(on: boolean, quiet = false) {
@@ -185,14 +223,16 @@ async function pair(on: boolean, quiet = false) {
   const d = await notes()
   d.done(); if (!slides()) now = scrolledTo()
   now = doc.order.indexOf(doc.slideOf(doc.order[now]))
+  const was = slides() ? undefined : elOf(doc.order[now]).getBoundingClientRect()
   document.body.classList.toggle('pair', on); beside.hidden = $('split').hidden = !on
   if (!on) { alone = false; for (const el of stack.querySelectorAll<HTMLElement>('.noted')) { hide(doc.page(el.dataset.own!)); el.remove() } stack.replaceChildren(); d.prune(doc.order[now]) }
   $('notes').setAttribute('aria-pressed', String(on))
   meta.beside = on || undefined
-  layPages(); fitPair()
-  if (!slides()) elOf(doc.order[now]).scrollIntoView({ block: 'start', behavior: 'instant' })
+  layPages(); fitPair(was)
+  // Beside its notes a slide is shown from the top, unless it was made larger to look at a part of it. Put away, they leave it where it is.
+  if (!slides()) { if (on && !custom) elOf(doc.order[now]).scrollIntoView({ block: 'start', behavior: 'instant' }); else held = { key: doc.order[now], y: scrollY } }
   if (!on || quiet) return
-  // Typing and pasting should work at once, so the pen is put down.
+  // Typing should work at once, so the pen is put down.
   if (w.mode === 'draw') w.setMode('browse')
   // What comes next goes on the white slide, even if the page itself was being typed on.
   d.pick(null); d.pick(d.target())
@@ -211,10 +251,10 @@ function makeWay() {
   if (!custom && els.get(doc.order[now])?.parentElement === stage) refit()
 }
 /** Share the window out again. */
-function fitPair() {
+function fitPair(was?: DOMRect) {
   clearings()
   document.body.style.setProperty('--pane', paired() ? `${wide()}px` : '0px'); document.body.classList.toggle('alone', paired() && alone)
-  if (!custom) refit(); else setZoom(zoom)
+  if (!custom) refit(was); else setZoom(zoom, resting(was), was)
   sync(); w?.relayout(); barShown(); bar?.look()
 }
 /** Put the white slides of the page being read in the pane beside it. */
@@ -237,6 +277,7 @@ function sync() {
     b.title = shut ? 'Open this note slide' : 'Shrink this note slide to a strip'; b.setAttribute('aria-label', b.title); b.innerHTML = I[shut ? 'big' : 'small']
     size(doc.page(k)); if (shut) hide(doc.page(k)); else void show(doc.page(k))
   })
+  if (fresh.length) relax(stack)
   // Come to another slide, notes that have spread sideways are all shown at once, as far as they can still be read.
   if (auto && fresh.length) { whole = ''; mag = Math.max(0.6, Math.min(1, ...want.filter(k => !strip(k)).map(k => { const p = doc.page(k); return p.own.w / p.w }))); for (const k of want) size(doc.page(k)) }
   let end = stack.querySelector<HTMLElement>(':scope > .another')
@@ -371,23 +412,25 @@ function hide(p: Page) { desk?.unmount(p.key); if (p.about) { w?.tend(); return 
 const side = () => (panel?.open && !full() ? SIDE : 0)
 /** The zoom at which a page fills the room there is. In slide view that includes its height. */
 function fitted(p: Page) {
-  const room = Math.max(120, document.documentElement.clientWidth - side() - way.left - way.right - (paired() ? wide() + (full() ? 20 : 84) : full() ? 24 : 108)), tall = innerHeight - (full() ? 0 : HEAD) - (full() ? 90 : paired() ? 186 : way.top + way.bottom + 32)
+  const room = Math.max(120, document.documentElement.clientWidth - side() - way.left - way.right - (paired() ? wide() + (full() ? 20 : 84) : full() ? 24 : 108)), tall = innerHeight - (full() ? 0 : HEAD) - (full() ? 90 : paired() ? 186 : way.top + way.bottom + 32 + (p.about ? 50 : 0))
   // A note slide that has grown is shown whole as long as it can still be read; past that it scrolls. So does a page made longer by its typing.
   const { w: pw, h: ph } = p.about ? { w: Math.min(p.w, p.own.w * 1.7), h: Math.min(p.h, p.own.h * 1.7) } : { w: p.w, h: Math.min(p.h, p.own.h + (meta.room?.[p.key]?.below ?? 0)) }
   if (!slides()) return Math.min(room, 980) / pw
   return Math.min(room / pw, tall / ph)
 }
 const percent = () => { $('zoom').textContent = `${Math.round(zoom * 100)}%` }
-function setZoom(z: number, at = { x: innerWidth / 2, y: innerHeight / 2 }) {
+function setZoom(z: number, at = { x: innerWidth / 2, y: innerHeight / 2 }, was?: DOMRect) {
   if (doc.order[now] && els.get(doc.order[now])?.parentElement !== stage) { zoom = Math.max(0.1, Math.min(6, z)); percent(); return }
-  const el = elOf(doc.order[now]), r = el.getBoundingClientRect(), into = r.height ? (at.y - r.top) / r.height : 0, over = r.width ? (at.x - r.left) / r.width : 0
-  zoom = Math.max(0.1, Math.min(6, z))
+  const el = elOf(doc.order[now]), r = was ?? el.getBoundingClientRect(), into = r.height ? (at.y - r.top) / r.height : 0, over = r.width ? (at.x - r.left) / r.width : 0
+  zoom = Math.max(0.1, Math.min(6, z)); relax(stage)
   for (const k of doc.order) size(doc.page(k))
   { const n = el.getBoundingClientRect(); scrollBy({ left: n.left + n.width * over - at.x, top: slides() && z <= fitted(doc.page(doc.order[now])) ? 0 : n.top + n.height * into - at.y, behavior: 'instant' }) }
   for (const k of laid()) if (near.has(k) || k === doc.order[now]) void show(doc.page(k))
   w?.refresh(); percent()
 }
-const refit = () => setZoom(fitted(slides() ? doc.page(doc.order[now]) : doc.slides().map(k => doc.page(k)).reduce((a, b) => (b.w > a.w ? b : a))))
+/** What stays where it is while the room for the pages changes: the top edge of the one being read, if that can be seen, or else whatever is in the middle of the window. */
+const resting = (was = elOf(doc.order[now]).getBoundingClientRect()) => { const t = was.top; return { x: innerWidth / 2, y: t > (full() ? 0 : HEAD) - 8 && t < innerHeight * 0.7 ? t : innerHeight / 2 } }
+const refit = (was?: DOMRect) => setZoom(fitted(slides() ? doc.page(doc.order[now]) : doc.slides().map(k => doc.page(k)).reduce((a, b) => (b.w > a.w ? b : a))), resting(was), was)
 
 /** A page pressed on is the one being read, until the pages are scrolled on from it. */
 let held: { key: string; y: number } | null = null
@@ -452,7 +495,7 @@ async function go(i: number) {
   const ready = show(p)
   await (easel.hinted(key) ? Promise.race([ready, new Promise(ok => setTimeout(ok, 60))]) : ready)
   if (doc.order[now] !== key) return
-  mark(); scrollTo(0, 0); w?.refresh()
+  mark(); relax(stage); scrollTo(0, 0); w?.refresh()
   if (from !== i) drawAcross(elOf(key), i > from ? 1 : -1)
   for (const near of [along(1), along(-1)]) { const k = doc.order[near]; if (k && near !== now) { size(doc.page(k)); void show(doc.page(k)) } }
 }
@@ -974,6 +1017,7 @@ async function main() {
   }
 
   stage.addEventListener('pointerdown', e => { const k = (e.target as Element).closest<HTMLElement>('.sheet[data-sheet]')?.dataset.sheet; if (!slides() && paired() && k && doc.order[now] !== k) { held = { key: k, y: scrollY }; now = doc.order.indexOf(k); mark() } })
+  beside.addEventListener('scroll', () => trim(stack, beside), { passive: true }); addEventListener('scroll', () => trim(stage, document.scrollingElement!), { passive: true })
   addEventListener('scroll', () => { if (!slides()) { landed(); const i = scrolledTo(); if (i !== now) { now = i; mark() } } }, { passive: true })
   const zoomBy = (k: number) => { custom = true; setZoom(zoom * k) }
   $('in').onclick = () => zoomBy(1.2); $('out').onclick = () => zoomBy(1 / 1.2)
@@ -997,7 +1041,7 @@ async function main() {
     if (!e.ctrlKey) return
     e.preventDefault()
     const k = Math.exp(-Math.max(-60, Math.min(60, e.deltaY)) * 0.01), t = document.elementsFromPoint(e.clientX, e.clientY)
-    if (paired() && t.some(x => x === beside)) { const was = zoomOf(sized()); auto = false; mag = Math.max(0.15, Math.min(6, mag * k)); zoomPane(was, { x: e.clientX, y: e.clientY }) } else if (t.some(x => x === stage || x.classList.contains('sheet'))) { custom = true; setZoom(zoom * k, { x: e.clientX, y: e.clientY }) }
+    if (paired() && t.some(x => x === beside)) { auto = false; mag = Math.max(0.15, Math.min(6, mag * k)); zoomPane({ x: e.clientX, y: e.clientY }) } else if (t.some(x => x === stage || x.classList.contains('sheet'))) { custom = true; setZoom(zoom * k, { x: e.clientX, y: e.clientY }) }
   }, { passive: false })
   // The edge between the page and its notes can be dragged, and a double press puts it back in the middle.
   const split = $('split')
@@ -1013,7 +1057,7 @@ async function main() {
   split.addEventListener('dblclick', () => share(0.5))
   $('tuck-page').onclick = () => share(part > 0.7 ? 0.5 : 0.8); $('tuck-notes').onclick = () => { if (part < 0.35) void pair(false); else share(part > 0.7 ? 0.5 : 0.26) }
   let sizing = 0
-  const settle = () => { clearTimeout(sizing); room(); if (paired()) fitPair(); else if (slides() && !custom) refit() }
+  const settle = () => { clearTimeout(sizing); room(); if (paired()) fitPair(); else if (!custom) refit() }
   Object.assign(window, { settle })
   addEventListener('resize', () => { clearTimeout(sizing); sizing = window.setTimeout(settle, 120) })
 

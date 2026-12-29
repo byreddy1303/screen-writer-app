@@ -220,3 +220,80 @@ test('ink at the left edge of a slide, and past it, is seen whole wherever the t
     await pause(700); assert.ok(await out() > 12, `${what}: and still there once it is saved`)
   }
 })
+
+test('a stroke over any edge of a note slide stays where the pen was, and the slide grows once for it', async () => {
+  const has = await f.evaluate(() => window.reader.doc.slides().filter((k: string) => !window.reader.doc.notesOf(k).some((n: string) => window.reader.doc.boardOf(n).cards.length || (window.reader.doc as any).inkFor(window.reader.w.doc.items, n).length))) as string[]; assert.ok(has.length >= 4, `slides with nothing beside them yet: ${has}`)
+  for (const [i, edge] of (['top', 'left', 'right', 'bottom'] as const).entries()) for (const view of i ? ['Slide view'] : ['Slide view']) {
+    const other = f.getByRole('button', { name: view, exact: true }); if (await other.count()) { await other.click(); await pause(500) }
+    await go(has[i]); await pen(true); const key = await f.evaluate(() => (window.reader as any).desk.target() as string), size = () => f.evaluate(k => { const p = window.reader.doc.page(k); return [p.w, p.h] }, key), b = await box('#beside .sheet.noted'), [w, h] = await size(), side = edge === 'left' || edge === 'right', sign = edge === 'top' || edge === 'left' ? -1 : 1
+    const at = edge === 'top' ? b.y : edge === 'bottom' ? b.y + b.height : edge === 'left' ? b.x : b.x + b.width, mid = side ? b.y + b.height * 0.55 : b.x + b.width * 0.62
+    const pts = Array.from({ length: 9 }, (_, n) => (side ? [at + sign * (n * 2 - 8), mid + n * 7] : [mid + n * 7, at + sign * (n * 2 - 8)])) as [number, number][]
+    await stroke(p, pts)
+    const seen = () => f.evaluate(() => { const w = window.reader.w as any, i = [...w.doc.items].at(-1), o = document.querySelector('#beside')!; void o; for (const l of w.layers.values()) if (l.items.includes(i)) { l.measure(); const q = l.origin(), b = l.box(i); return { x: b.x + q.x + b.w / 2, y: b.y + q.y + b.h / 2 } } return null })
+    const off = (await p.locator('iframe.on').boundingBox())!, want = { x: (pts[0][0] + pts[8][0]) / 2 - off.x, y: (pts[0][1] + pts[8][1]) / 2 - off.y }
+    for (const wait of [60, 900]) { await pause(wait); const s = (await seen())!; assert.ok(s, `${edge}: there is ink`); assert.ok(Math.abs(s.x - want.x) < 1.5 && Math.abs(s.y - want.y) < 1.5, `${edge}: it is where the pen was: ${JSON.stringify([s, want])}`) }
+    const [w2, h2] = await size(); assert.ok(side ? w2 > w + 100 && w2 < w + 260 && h2 === h : h2 > h + 100 && h2 < h + 260 && w2 === w, `${edge}: it has grown there, and once: ${[w, h, w2, h2]}`)
+    await p.keyboard.press('Control+z'); await pause(200)
+  }
+})
+
+test('ink all over a PDF slide is painted where the pen was, whatever is opened or shut beside it', async () => {
+  // Every stroke is kept as parts of its slide, and looked for in the picture of the window. Those under something else are left out.
+  const all: { k: string; u: [number, number][] }[] = [], at = async () => (await p.locator('iframe.on').boundingBox())!
+  const slides = () => f.evaluate(() => Object.fromEntries([...document.querySelectorAll<HTMLElement>('#stage .sheet[data-sheet]')].filter(s => s.offsetWidth).map(s => [s.dataset.sheet!, s.getBoundingClientRect()] as const).filter(([, r]) => r.bottom > 0 && r.top < innerHeight).map(([k, r]) => [k, [r.x, r.y, r.width, r.height]]))) as Promise<Record<string, number[]>>
+  const clear = (sets: [number, number][][]) => f.evaluate(sets => sets.map(pts => pts.every(([x, y]) => {
+    if (x < 3 || y < 58 || x > document.documentElement.clientWidth - 3 || y > innerHeight - 3) return false
+    const top = document.elementsFromPoint(x, y).find(q => q.closest('body > :not(div:not([id]))') || /^(BODY|HTML)$/.test(q.tagName)), t = (window.reader.w as any).bar.el.getBoundingClientRect()
+    return !!top && (/^(BODY|HTML)$/.test(top.tagName) || !!top.closest('#stage')) && !(x > t.x - 8 && x < t.right + 8 && y > t.y - 8 && y < t.bottom + 8)
+  })), sets)
+  const whole = async (when: string): Promise<number> => {
+    for (let tries = 0; ; tries++) {
+      const o = await at(), now = await slides(), sets = all.map(d => { const q = now[d.k]; return q ? d.u.map(([x, y]) => [q[0] + x * q[2], q[1] + y * q[3]] as [number, number]) : [] }), ok = await clear(sets), use = sets.flatMap((s, i) => (s.length && ok[i] ? [{ i, s: s.map(([x, y]) => [x + o.x, y + o.y]) }] : []))
+      const share = await f.evaluate(async ([shot, use, ink]) => {
+        const i = new Image(); i.src = shot; await i.decode(); const c = new OffscreenCanvas(i.width, i.height).getContext('2d')!; c.drawImage(i, 0, 0); const d = c.getImageData(0, 0, i.width, i.height).data, [r, g, b] = [1, 3, 5].map(n => parseInt(ink.slice(n, n + 2), 16))
+        const hit = (x: number, y: number) => { for (let a = -2; a <= 2; a++) for (let e = -2; e <= 2; e++) { const k = ((y + e) * i.width + x + a) * 4; if (Math.abs(d[k] - r) + Math.abs(d[k + 1] - g) + Math.abs(d[k + 2] - b) < 150) return true } return false }
+        return use.map(u => u.s.filter(([x, y]) => hit(Math.round(x), Math.round(y))).length / u.s.length)
+      }, [`data:image/png;base64,${(await p.screenshot({ scale: 'css' })).toString('base64')}`, use, INK] as const)
+      // While something is still sliding open, the picture and the places were not taken at one time.
+      if (tries < 12 && JSON.stringify([await at(), await slides()]) !== JSON.stringify([o, now])) { await pause(80); continue }
+      const lost = use.flatMap((u, n) => (share[n] < 0.85 ? [`${Math.round(all[u.i].u[0][0] * 100)} % across slide ${all[u.i].k}: ${Math.round(share[n] * 100)} % seen`] : []))
+      if (lost.length) await p.screenshot({ path: 'test/output/ink-lost.png' })
+      assert.deepEqual(lost, [], when); return use.length
+    }
+  }
+  const write = async (when: string) => {
+    await pen(true); const o = await at(), now = await slides()
+    for (const [k, r] of Object.entries(now)) for (const [n, a] of [-0.012, 0.004, 0.1, 0.6].entries()) {
+      if (Math.min(r[1] + r[3], o.height) - Math.max(r[1], 62) < 120) continue
+      const y = Math.max(r[1], 62) + 16 + ((all.length * 37 + n * 23) % Math.max(20, Math.min(r[1] + r[3], o.height) - Math.max(r[1], 62) - 30)), pts = Array.from({ length: 8 }, (_, t) => [r[0] + a * r[2] + t * 3, y + Math.sin(t) * 6] as [number, number])
+      if (!(await clear([pts]))[0]) continue
+      await stroke(p, pts.map(([x, y]) => [x + o.x, y + o.y])); all.push({ k, u: pts.map(([x, y]) => [(x - r[0]) / r[2], (y - r[1]) / r[3]]) })
+    }
+    await whole(`${when}, just written`)
+  }
+  const press = (name: string) => f.getByRole('button', { name, exact: true }).click(), zoom = (id: string, n: number) => f.evaluate(([id, n]) => { for (let i = 0; i < n; i++) document.querySelector<HTMLElement>(`#${id}`)!.click() }, [id, n] as const), side = async () => { await p.locator('#fold').click(); await pause(700) } // Drawn like a curtain, over a page that has its new width already.
+  let looked = 0
+  for (const view of ['Scroll view', 'Slide view']) {
+    const other = f.getByRole('button', { name: view, exact: true }); if (await other.count()) { await other.click(); await pause(500) }
+    await go('9', false); await write(view)
+    for (const [what, act] of [['Notes open', () => press('Notes')], ['the side folded', side], ['larger', () => zoom('in', 3)], ['sideways', async () => { const o = await at(); await p.mouse.move(o.x + 300, o.y + 300); await p.mouse.wheel(150, 0) }], ['Pages open', () => press('Pages')], ['Pages shut', () => press('Pages')], ['Notes shut', () => press('Notes')], ['the side open', side], ['smaller', () => zoom('out', 3)]] as [string, () => Promise<unknown>][]) {
+      await act(); await pause(60); await whole(`${view}: ${what}, at once`); await pause(700); await write(`${view}: ${what}`); await pause(500); looked += await whole(`${view}: ${what}, later`)
+    }
+  }
+  await pen(false); assert.ok(looked > 150, `there was something to look at: ${looked}`)
+})
+
+test('the slide being read keeps its place while things beside it open and shut', async () => {
+  const other = f.getByRole('button', { name: 'Scroll view', exact: true }); if (await other.count()) { await other.click(); await pause(500) }
+  await go('7', false)
+  const top = () => f.evaluate(() => Math.round(document.querySelector('#stage .sheet[data-sheet="7"]')!.getBoundingClientRect().top)), press = (name: string) => f.getByRole('button', { name, exact: true }).click()
+  const at = await top(); assert.ok(at > 50 && at < 90, `it begins under the bar: ${at}`)
+  for (const [what, act] of [['Notes open', () => press('Notes')], ['the side folded', () => p.locator('#fold').click()], ['the side open', () => p.locator('#fold').click()], ['Pages open', () => press('Pages')], ['Pages shut', () => press('Pages')], ['Notes shut', () => press('Notes')], ['the side folded again', () => p.locator('#fold').click()], ['and open', () => p.locator('#fold').click()]] as const) {
+    await act(); await pause(800); assert.ok(Math.abs((await top()) - at) <= 1, `${what}: ${await top()}, not ${at}`)
+  }
+  // Made larger, and scrolled to the middle of it: what is there stays there.
+  await f.evaluate(() => { for (let i = 0; i < 2; i++) document.querySelector<HTMLElement>('#in')!.click(); scrollBy({ top: 140, behavior: 'instant' }) }); await pause(500)
+  const in7 = await top(); assert.ok(in7 < 0)
+  for (const [what, act] of [['Notes open', () => press('Notes')], ['Notes shut', () => press('Notes')], ['the side folded', () => p.locator('#fold').click()], ['and open', () => p.locator('#fold').click()]] as const) { await act(); await pause(800); assert.ok(Math.abs((await top()) - in7) <= 1, `larger, ${what}: ${await top()}, not ${in7}`) }
+  await f.evaluate(() => document.querySelector<HTMLElement>('#zoom')!.click()); await f.getByRole('button', { name: 'Slide view', exact: true }).click(); await pause(500)
+})
