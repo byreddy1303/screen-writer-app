@@ -36,6 +36,8 @@ const ink = <T>(p: Page, how: string): Promise<T> => r.sw.evaluate(`(async () =>
   const [out] = await chrome.scripting.executeScript({ target: { tabId: t.id }, args: [${JSON.stringify(how)}], func: ${LOOK} })
   return out.result
 })()`)
+/** Set something in the page's own copy that a hand would need many steps for. */
+const put = (p: Page, body: string) => r.sw.evaluate(`(async () => { const [t] = (await chrome.tabs.query({ active: true })).filter(t => t.url === ${JSON.stringify(p.url())}); await chrome.scripting.executeScript({ target: { tabId: t.id }, func: () => { const pad = window.__rough; ${body} } }) })()`)
 const log = (p: Page) => p.evaluate(() => (window as unknown as { log: { blur: number; hidden: number; focusout: number; down: number; wheel: number; key: string[]; click: number } }).log)
 /** Fresh sheets, with the pen in hand. */
 const fresh = async (p: Page, wait = 500) => { await tool(p, 'More'); await p.locator('.pop').getByText('Start fresh sheets').click(); await pause(wait); await tool(p, 'Pen') }
@@ -122,10 +124,10 @@ test('gold, chalk and cloth, for its pen and its highlighter, kept over a reload
 test('rubbing out, shapes, scribbling, and drawings that an eraser leaves alone', async () => {
   const p = await open('article.html'); await press(p); await fresh(p, 500)
   const b = await board(p), X = b.x, Y = b.y
-  // Hold still at the end: a rough box becomes an exact one, with dots to size it by.
+  // Hold still at the end: a rough box becomes an exact one. The select tool has dots to size it by.
   await line(p, [[X + 60, Y + 60], [X + 160, Y + 63], [X + 158, Y + 130], [X + 62, Y + 127], [X + 61, Y + 63]], 700, 9)
   assert.deepEqual(await ink(p, 'kinds'), ['rect'])
-  await line(p, [[X + 160, Y + 130], [X + 220, Y + 170]], 0, 5); const [rect] = await ink<{ pts: number[] }[]>(p, 'all'), far = (k: number) => Math.max(...rect.pts.filter((_, i) => i % 3 === k)); assert.ok(far(0) > 200 && far(1) > 150, `pulled bigger by its corner: ${far(0)}, ${far(1)}`)
+  await tool(p, 'Select and move'); await line(p, [[X + 160, Y + 130], [X + 220, Y + 170]], 0, 5); await tool(p, 'Pen'); const [rect] = await ink<{ pts: number[] }[]>(p, 'all'), far = (k: number) => Math.max(...rect.pts.filter((_, i) => i % 3 === k)); assert.ok(far(0) > 200 && far(1) > 150, `pulled bigger by its corner: ${far(0)}, ${far(1)}`)
   await line(p, squiggle(X + 60, Y + 220)); assert.equal(await ink(p, 'n'), 2)
   // Scribble over it and hold still.
   const zig: P[] = Array.from({ length: 13 }, (_, i) => [X + 52 + (i % 2 ? 105 : 0), Y + 205 + i * 2.5]); await line(p, zig, 750, 6)
@@ -181,17 +183,78 @@ test('a test in another site’s frame keeps the keyboard while the sheet beside
 test('paper without end: scrolling, zooming, more room, and the way back', async () => {
   const p = await open('article.html'); await press(p); await fresh(p, 500)
   const b = await board(p), X = b.x, Y = b.y, page = await p.evaluate(() => scrollY)
-  await line(p, squiggle(X + 60, Y + b.height - 40)); assert.equal(await p.locator('.chip.more').isVisible(), true)
-  await p.locator('.chip.more').click(); await pause(350); assert.ok((await ink<number[]>(p, 'view'))[1] > 200)
-  await p.mouse.move(X + 200, Y + 200); await p.mouse.wheel(0, 1500); await pause(150); assert.equal(await p.locator('.chip.back').isVisible(), true)
-  await p.locator('.chip.back').click(); await pause(350); assert.equal(await p.locator('.chip.back').isVisible(), false)
+  const more = p.locator('.side .more'), back = p.locator('.side .back'), lit = () => more.evaluate(e => e.classList.contains('on'))
+  await line(p, squiggle(X + 60, Y + 60)); assert.equal(await lit(), false); await line(p, squiggle(X + 60, Y + b.height - 40)); assert.equal(await lit(), true, 'near the foot the button for more lights up')
+  await more.click(); await pause(350); assert.ok((await ink<number[]>(p, 'view'))[1] > 200); assert.equal(await lit(), false)
+  await p.mouse.move(X + 200, Y + 200); await p.mouse.wheel(0, 1500); await pause(150); assert.equal(await back.isVisible(), true)
+  await back.click(); await pause(350); assert.equal(await back.isVisible(), false)
+  // The bar goes by how far it is pulled. A press beside its handle moves nothing.
+  const bar = (await p.locator('.side').boundingBox())!, thumb = (await p.locator('.side .thumb').boundingBox())!, y0 = (await ink<number[]>(p, 'view'))[1]
+  await p.mouse.click(bar.x + 9, thumb.y > bar.y + 60 ? bar.y + 40 : thumb.y + thumb.height + 20); assert.equal((await ink<number[]>(p, 'view'))[1], y0)
+  await line(p, [[bar.x + 9, thumb.y + 20], [bar.x + 9, thumb.y - 40]], 0, 5); assert.ok((await ink<number[]>(p, 'view'))[1] < y0 - 30, 'pulled up'); await p.mouse.move(X + 200, Y + 200); await p.mouse.wheel(0, 400); await pause(250)
   await p.keyboard.down('Control'); await p.mouse.wheel(0, -60); await p.keyboard.up('Control'); await pause(120)
   const [, , k] = await ink<number[]>(p, 'view'); assert.ok(k > 1.4, `zoomed in: ${k}`)
   // Ink written while enlarged lands where the pen is, and is as thick as the rest.
   await line(p, [[X + 100, Y + 100], [X + 180, Y + 100]], 0, 6); const v = await ink<number[]>(p, 'view'), last = (await ink<{ pts: number[] }[]>(p, 'all')).at(-1)!
   assert.ok(Math.abs(last.pts[0] - (v[0] + 100 / v[2])) < 1.5 && Math.abs(last.pts[1] - (v[1] + 100 / v[2])) < 1.5)
-  await p.locator('.chip.zoom').click(); assert.equal((await ink<number[]>(p, 'view'))[2], 1)
+  await p.locator('.head .zoom').click(); assert.equal((await ink<number[]>(p, 'view'))[2], 1)
   assert.equal(await p.evaluate(() => scrollY), page, 'the page under it never moved')
+  await shut(p)
+})
+
+/** Put a stroke down, and see that it is there, that nothing else has changed, and that the paper lies where it lay. */
+async function writes(p: Page, pts: P[], what: string, hold = 0) {
+  const [was, at] = [await ink<{ id: string }[]>(p, 'all'), await ink<number[]>(p, 'view')]
+  await line(p, pts, hold); const now = await ink<{ id: string }[]>(p, 'all')
+  assert.equal(now.length, was.length + 1, `${what}: it writes`); assert.deepEqual(now.slice(0, was.length), was, `${what}: what was there stays as it was`); assert.deepEqual(await ink<number[]>(p, 'view'), at, `${what}: the paper stays`)
+}
+const straight = (a: P, b: P, n = 12): P[] => Array.from({ length: n }, (_, i) => [a[0] + ((b[0] - a[0]) * i) / (n - 1), a[1] + ((b[1] - a[1]) * i) / (n - 1)])
+const ring = (x: number, y: number, r: number): P[] => Array.from({ length: 34 }, (_, i) => [x + r * Math.cos(-1.5 + (i / 33) * 6.28), y + r * Math.sin(-1.5 + (i / 33) * 6.28)])
+
+test('on the paper the pen always writes: at its edges, in its corners, and where the last line ended', async () => {
+  const p = await open('article.html'); await press(p); await fresh(p, 500); const b = await board(p), X = b.x, Y = b.y, R = X + b.width, F = Y + b.height
+  await writes(p, squiggle(X + 60, Y + 200), 'in the middle')
+  for (const y of [40, 130, 260, 390]) await writes(p, squiggle(R - 4, Y + y, -50), `begun at the right edge, ${y} down`)
+  await writes(p, squiggle(X + 60, F - 20), 'at the foot'); for (const x of [30, 70, 120]) await writes(p, squiggle(R - x, F - 22, 24, 4), `at the foot, ${x} from the right`); await writes(p, squiggle(X + 3, F - 60, 30), 'at the left edge')
+  await fresh(p, 500)
+  // A tree, two states with an arrow between them, a table. Each line begins just where another ended.
+  await writes(p, straight([X + 200, Y + 40], [X + 120, Y + 120]), 'a branch', 650); await writes(p, straight([X + 122, Y + 122], [X + 70, Y + 200]), 'the next one from its end', 650); await writes(p, straight([X + 122, Y + 122], [X + 170, Y + 200]), 'and another')
+  await writes(p, ring(X + 290, Y + 90, 34), 'a state', 650); await writes(p, straight([X + 325, Y + 90], [X + 420, Y + 92]), 'an arrow from its side')
+  await writes(p, [...straight([X + 60, Y + 260], [X + 200, Y + 260]), ...straight([X + 200, Y + 260], [X + 200, Y + 340]), ...straight([X + 200, Y + 340], [X + 60, Y + 340]), ...straight([X + 60, Y + 340], [X + 60, Y + 262])], 'a box', 650); await writes(p, straight([X + 130, Y + 261], [X + 130, Y + 339]), 'a line across it')
+  // A flick of the trackpad goes on for a while after the fingers have left it. The first letter ends that.
+  await p.mouse.move(X + 300, Y + 300); for (let i = 0; i < 4; i++) await p.mouse.wheel(0, 14); await p.mouse.down(); await p.mouse.wheel(0, 14); await p.mouse.move(X + 316, Y + 306, { steps: 3 }); await p.mouse.up()
+  const [, y] = await ink<number[]>(p, 'view'); for (let i = 0; i < 5; i++) await p.mouse.wheel(0, 14); assert.equal((await ink<number[]>(p, 'view'))[1], y); await pause(300); await p.mouse.wheel(0, 14); await pause(60); assert.ok((await ink<number[]>(p, 'view'))[1] > y, 'and then it rolls again')
+  await shut(p)
+})
+
+test('ink is painted under the pen when the page was zoomed, on a page that enlarges itself, and while a sheet slides in', async () => {
+  const p = await open('article.html'); await press(p); await fresh(p, 500); let row = 60
+  // Plain dark ink, whatever the pen was dipped in last.
+  await put(p, `Object.assign(pad.board.style, { pen: 'ball', color: '#14181f', finish: '', size: 4 })`)
+  const size = async (z: number) => { await r.sw.evaluate(async ([url, z]) => { const t = (await chrome.tabs.query({})).find(t => t.url === url)!; await chrome.tabs.setZoom(t.id!, z) }, [p.url(), z] as const); await pause(350) }
+  /** A level stroke: dark all along where the pen went, and nowhere else in its row. */
+  const under = async (what: string) => {
+    const b = await board(p), y = b.y + (row += 24), a = b.x + b.width * 0.55, w = 80; await p.mouse.move(a, y); await p.mouse.down(); await p.mouse.move(a + w, y, { steps: 9 }); await pause(60)
+    for (const when of ['while writing', 'once written']) {
+      const shot = await p.screenshot(), k = shot.readUInt32BE(16) / (await p.evaluate(() => innerWidth)), c = colours(shot, k), dark = (x: number) => { const [r, g, u] = c(x, y); return r + g + u < 420 }
+      assert.ok([10, 30, 50, 70].every(d => dark(a + d)), `${what}, ${when}: it is where the pen went`); assert.ok([-60, -30, w + 30, w + 60].every(d => !dark(a + d)), `${what}, ${when}: and nowhere else`)
+      if (when === 'while writing') { await p.mouse.up(); await pause(120) }
+    }
+  }
+  await under('as it opens'); await size(1.25); await under('zoomed in'); await size(0.8); await under('zoomed out'); await size(1.5); await under('zoomed in more'); await size(1); await under('as it was')
+  for (const css of ['html{zoom:1.2}', 'html{zoom:.85}', 'html{transform:scale(1.1);transform-origin:0 0}']) { const s = await p.addStyleTag({ content: css }); await p.evaluate(() => dispatchEvent(new Event('resize'))); await pause(150); await under(css); await s.evaluate(e => (e as HTMLElement).remove()); await p.evaluate(() => dispatchEvent(new Event('resize'))); await pause(150) }
+  // A new sheet slides in from the side. A letter begun meanwhile is where the pen was once it has arrived.
+  const b = await board(p); await tool(p, 'Another sheet'); await line(p, straight([b.x + 100, b.y + 100], [b.x + 160, b.y + 100])); await pause(350)
+  const [one] = await ink<{ pts: number[] }[]>(p, 'all'), [x] = await ink<number[]>(p, 'view'); assert.ok(Math.abs(one.pts[0] - x - 100) < 1.5, `it began at ${one.pts[0] - x}`)
+  await shut(p)
+})
+
+test('where there is no test, the sheet being written on stays in front whatever the page says', async () => {
+  const p = await open('article.html'); await press(p); await fresh(p, 500); const b = await board(p), was = await name(p)
+  await line(p, squiggle(b.x + 60, b.y + 60)); await p.evaluate(() => { const q = document.createElement('p'); q.textContent = 'Question 3: Consider the following grammar over a and b, and say which of these strings are in its language.'; document.body.prepend(q) })
+  await pause(1800); assert.equal(await name(p), was); assert.equal(await ink(p, 'n'), 1)
+  // The same words where a clock is running are another matter.
+  await p.evaluate(() => { const q = document.createElement('p'); q.textContent = 'Time left: 59:12'; document.body.prepend(q) }); await pause(5600); assert.equal(await name(p), 'Q 3')
   await shut(p)
 })
 
@@ -217,7 +280,9 @@ for (const [what, path, far] of [['the page', 'exam.html', false], ['part of the
   test(`full screen: ${what}`, async () => {
     const p = await open(path); await pause(500); await press(p); await pause(600)
     const f = path.startsWith('player') ? p.frames().find(f => f.url().includes('exam.html'))! : p.mainFrame()
-    assert.equal(await name(p), 'Q 1', 'it finds the question'); await tool(p, 'Pen')
+    assert.equal(await name(p), 'Q 1', 'it finds the question')
+    // With the pen, and clear of the buttons of the test, wherever the last one left it.
+    await put(p, `pad.setTool('pen'); Object.assign(pad.prefs, { place: 'free', box: { x: 1, y: 1, w: 394, h: 400 } }); pad.layout()`); await pause(150)
     const b = await board(p); await line(p, squiggle(b.x + 40, b.y + 60)); await pause(500)
     const n = await ink<number>(p, 'n'), was = await f.evaluate(() => (window as unknown as { log: { blur: number } }).log.blur)
     await f.locator('#full').click(); await pause(1500)

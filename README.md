@@ -214,6 +214,7 @@ The save button then offers the PDF with your ink, only the slides you wrote on,
 
 Press ⌥R in Kalam or on any page in Chrome, or ⌃⌥R over any other app, and a sheet for sums floats over whatever is there. It keeps out of the page's way, so it can stay open through a whole test.
 
+- **On the paper the pen always writes**, right up to the edge. What moves the paper stands beside it: a bar to pull, an arrow for more of it, and the way back to your work. To size a shape you made by holding still, take **Select** (S).
 - **In a test in Chrome** it has a sheet for each question, turns to the right one by itself, and notes the time you spent on each. The page never loses the keyboard, because some tests count that as leaving.
 - **The calculator** works like GATE's: the number first, then the function.
 - **Its pen, highlighter and typed words** have all the [colours and textures](#colours-and-textures) of the tray. Press D, or the last colour in the row.

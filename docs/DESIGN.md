@@ -126,6 +126,18 @@ Every shape is a list of points (`src/core/shapes.ts`), stored as an ordinary st
 
 The format is the one the extension used in 1.3 and 1.4, so ink from there opens unchanged. `test/fixtures/ink-1.4.0.json` was made by that version.
 
+## The rough sheet
+
+**On the paper the pen always writes.** Nothing that answers to a press lies on the paper, and the pen can't take hold of anything already on it. The bar, the button for more paper and the way back once floated over its right side. A stroke begun there moved the paper instead of writing, and the button came up in the corner just when the pen had got there. They have a column of their own now, and the bar goes by how far it is pulled, so a press on it moves nothing. The dots of a shape made by holding still are out only for the select tool, because the next line often begins just where the last one ended: a branch of a tree, an arrow from a state, a line across a table. On pages a pen may still pull them, so there they stand a little beyond the ends and the corners.
+
+**As sharp as the screen.** The canvases have as many dots as the screen shows. Zooming the page, or taking the window to another screen, changes that number but not always the size of the sheet, so nothing announces it. Every way of painting checks first (`sharp` in `src/rough/board.ts`). Otherwise ink would land beside the pen, and jump to its place the next time everything was painted.
+
+**Pages that enlarge themselves.** Some sites set a zoom on the whole page, and the sheet would grow with it. It takes the opposite zoom (`even` in `src/rough/pad.ts`).
+
+**Rolling on.** After a flick, a trackpad goes on scrolling by itself for a second or two. The first letter written ends that, or each one would land a little further along.
+
+**Turning to the question.** "Question 3" can turn up in any answer or article. Where nothing else says that there is a test, the sheet being written on stays in front, until something on the page is pressed.
+
 ## Saving
 
 Chrome only photographs what is visible, at most twice a second. For a whole page the extension scrolls, photographs without ink, hides fixed bars after the first strip, and joins the strips in a hidden page. A chat that loads its messages as they come near is looked over once first, so that each has its real height. Ink is then drawn on top at full quality. PDFs are different: ink is added to the original file as curves, using the page's own transform, so rotated pages come out right. When pages have been removed or moved, the kept ones are copied into a new file, so nothing of the removed ones is left inside it.

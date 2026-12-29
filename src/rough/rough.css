@@ -26,10 +26,10 @@
 .time { color: var(--dim); font-variant-numeric: tabular-nums; font-size: 12.5px; padding: 0 5px; white-space: nowrap }
 .pad { container-type: inline-size }
 @container (max-width: 385px) { .time { display: none } }
-@container (max-width: 335px) { .head :is([aria-label="Sheet before"], [aria-label="Next sheet"]) { display: none } }
+@container (max-width: 335px) { .head :is([aria-label="Sheet before"], [aria-label="Next sheet"]) { display: none } .head:has(.zoom:not([hidden])) [aria-label="Another sheet"] { display: none } }
 
 .mid { position: relative; flex: 1 1 0; min-height: 0; overflow: hidden }
-.board { position: absolute; inset: 0; touch-action: none; cursor: crosshair; overflow: hidden }
+.board { position: absolute; inset: 0 19px 0 0; touch-action: none; cursor: crosshair; overflow: hidden }
 .board canvas { position: absolute; left: 0; top: 0; pointer-events: none }
 .paper { position: absolute; inset: 0; --sheet: #fdfdfb; --lines: #dbe5f1; background-color: var(--sheet) }
 .night .paper { --sheet: #1b2142; --lines: #2c376b }
@@ -50,19 +50,28 @@
 .turned .board { animation: turn .22s cubic-bezier(.2, .7, .2, 1) }
 @keyframes turn { from { transform: translateX(16px); opacity: .25 } }
 
-.strip { position: absolute; right: 0; top: 0; bottom: 0; width: 16px; cursor: default }
-.thumb { position: absolute; right: 3px; top: 0; width: 6px; border-radius: 3px; background: var(--dim); opacity: .38 }
-.strip:hover .thumb, .strip.on .thumb { opacity: .8; width: 9px; border-radius: 5px }
-.chip { position: absolute; padding: 6px 12px; border-radius: 15px; background: var(--tray); color: var(--text); font-weight: 600; font-size: 12.5px; box-shadow: 0 0 0 1px rgb(23 33 58 / .16), 0 4px 14px -4px rgb(23 33 58 / .45); white-space: nowrap }
-.chip:hover { color: var(--key) }
-.chip.more { right: 20px; bottom: 10px }
-.chip.back { left: 50%; top: 12px; translate: -50% 0 }
-.chip.zoom { left: 10px; bottom: 10px; font-variant-numeric: tabular-nums; padding: 4px 10px }
+/* What moves the paper stands beside it, never on it, so that the pen can write right up to the edge. */
+.side { position: absolute; right: 0; top: 0; bottom: 0; width: 19px; background: var(--tray); box-shadow: inset 1px 0 0 var(--rule); cursor: default; touch-action: none }
+.side button { position: absolute; left: 1px; right: 0; height: 26px; display: grid; place-items: center; color: var(--dim) }
+.side button[hidden] { display: none }
+.side .i { width: 17px; height: 17px }
+.side .back { top: 0; color: var(--key) }
+.side .more { bottom: 0; height: 30px }
+.side button:hover { background: var(--well); color: var(--key) }
+/* The pen has come near the foot of the paper. */
+.side .more.on { background: var(--key); color: #fff }
+.dark .side .more.on { color: #2a0a1c }
+.thumb { position: absolute; left: 7px; top: 0; width: 6px; border-radius: 3px; background: var(--dim); opacity: .42 }
+.side:hover .thumb, .side.on .thumb { opacity: .85; left: 6px; width: 8px; border-radius: 4px }
+.zoom { height: 24px; padding: 0 9px; margin-right: 3px; border-radius: 12px; background: var(--well); font-weight: 650; font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; flex: none }
+.zoom:hover { color: var(--key) }
+.zoom[hidden] { display: none }
 .hint { position: absolute; left: 0; right: 0; top: 34%; margin: 0 auto; max-width: 300px; padding: 0 20px; text-align: center; color: #59617d; font-size: 13.500px; line-height: 1.5; pointer-events: none }
 .hint b { display: block; font-size: 16px; color: #1b2142 }
 .night .hint, .night .hint b { color: #ccd3ee }
-.mid .toast { position: absolute; left: 50%; bottom: 12px; max-width: calc(100% - 28px); width: max-content; padding: 8px 14px; gap: 12px }
-/* It never gets in the way of the pen. Only its button can be pressed. */
+.mid .toast { position: absolute; left: calc(50% - 9px); bottom: 12px; max-width: calc(100% - 28px); width: max-content; padding: 8px 14px; gap: 12px }
+/* It never gets in the way of the pen. It stands at the other end of the paper, and only its button can be pressed. */
+.mid .toast.high { bottom: auto; top: 12px }
 .mid .toast.on { pointer-events: none }
 .mid .toast.on button { pointer-events: auto }
 .mid .acts { position: absolute }
@@ -77,7 +86,7 @@
 
 .pull { position: absolute; z-index: 2; touch-action: none }
 .pull.n { top: -4px; left: 12px; right: 12px; height: 8px; cursor: ns-resize } .pull.s { bottom: -5px; left: 14px; right: 14px; height: 9px; cursor: ns-resize }
-.pull.w { left: -5px; top: 12px; bottom: 14px; width: 8px; cursor: ew-resize } .pull.e { right: -6px; top: 12px; bottom: 14px; width: 9px; cursor: ew-resize }
+.pull.w { left: -8px; top: 12px; bottom: 14px; width: 9px; cursor: ew-resize } .pull.e { right: -6px; top: 12px; bottom: 14px; width: 9px; cursor: ew-resize }
 .pull.ne { top: -5px; right: -6px; width: 16px; height: 16px; cursor: nesw-resize } .pull.nw { top: -5px; left: -6px; width: 16px; height: 16px; cursor: nwse-resize }
 .pull.se { bottom: -6px; right: -6px; width: 20px; height: 20px; cursor: nwse-resize } .pull.sw { bottom: -6px; left: -6px; width: 20px; height: 20px; cursor: nesw-resize }
 [data-place=full] .pull, [data-place=left] .pull:not(.e), [data-place=right] .pull:not(.w), [data-place=bottom] .pull:not(.n) { display: none }

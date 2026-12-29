@@ -1344,12 +1344,17 @@ export class Writer {
     return i && this.mode === 'draw' && !this.hidden && isFormed(i) && this.visible(i) ? i : null
   }
   /** Where its dots are in the window, and the frame or line that joins them. */
-  private handles(i: Stroke | Shape): { dots: [Dot, number, number][]; frame?: Rect; line?: XY[] } | null {
+  private handles(i: Stroke | Shape): { dots: [Dot, number, number][]; frame?: Rect; line?: XY[]; stems?: [XY, XY][] } | null {
     const l = this.on(i)
     if (!l?.items.includes(i)) return null
     const t = l.tf(i), o = l.origin(), to = (x: number, y: number): XY => [x * t.s + t.dx + o.x, y * t.s + t.dy + o.y], dots = dotsOf(i), ends = endsOf(i)
+    if (ends && this.penning) {
+      // The next line may well begin just where this one ended, as in a tree. So for a pen the dots stand a little way beyond the ends.
+      const a = to(...ends[0]), b = to(...ends[1]), far = (17 + (i.size * t.s) / 2) / (gap(a, b) || 1), u = (b[0] - a[0]) * far, v = (b[1] - a[1]) * far, p: XY = [a[0] - u, a[1] - v], q: XY = [b[0] + u, b[1] + v]
+      return { dots: [['a', ...p], ['b', ...q]], stems: [[a, p], [b, q]] }
+    }
     if (ends) return { dots: dots.map(([k, x, y]) => [k, ...to(x, y)]), line: (i.kind === 'curve' ? bow(ends[0], ends[1], (i as Stroke).bend ?? 0) : ends).map(q => to(q[0], q[1])) }
-    const pad = (i.type === 'stroke' && i.area ? 0 : (i.size * t.s) / 2) + 5, b = boxOf(i), [x, y] = to(b.x, b.y), frame = { x: x - pad, y: y - pad, w: b.w * t.s + 2 * pad, h: b.h * t.s + 2 * pad }
+    const pad = (i.type === 'stroke' && i.area ? 0 : (i.size * t.s) / 2) + (this.penning ? 12 : 5), b = boxOf(i), [x, y] = to(b.x, b.y), frame = { x: x - pad, y: y - pad, w: b.w * t.s + 2 * pad, h: b.h * t.s + 2 * pad }
     // On something small the dots in the middle of its sides would crowd the corners.
     // With a pen in hand the middles are left out too: that is just where an arrow would start from a circle.
     const roomy = (k: Dot) => k.length > 1 || (!this.penning && (/n|s/.test(k) ? frame.w : frame.h) > 46)
@@ -1403,6 +1408,7 @@ export class Writer {
     const h = this.handles(i)
     if (!h) return
     for (const [w, col] of [[4, 'rgba(255,255,255,.8)'], [1.5, '#b0135a']] as const) if (h.frame) { c.lineWidth = w; c.strokeStyle = col; c.strokeRect(h.frame.x, h.frame.y, h.frame.w, h.frame.h) }
+    for (const [a, b] of h.stems ?? []) for (const [w, col] of [[4, 'rgba(255,255,255,.8)'], [1.5, '#b0135a']] as const) { c.lineWidth = w; c.strokeStyle = col; c.beginPath(); c.moveTo(...a); c.lineTo(...b); c.stroke() }
     c.fillStyle = '#fff'; c.strokeStyle = '#b0135a'; c.lineWidth = 2
     for (const [k, x, y] of h.dots) { c.beginPath(); c.arc(x, y, k === 'm' ? 4.5 : 5.5, 0, 7); c.fillStyle = k === 'm' ? '#ffe3a3' : '#fff'; c.fill(); c.stroke() }
   }

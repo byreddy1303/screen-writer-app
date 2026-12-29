@@ -126,7 +126,10 @@ test('holding still with any pen makes circles, boxes and arrows, in that pen', 
   reset(77); await tool(page, 'Pencil'); await hand(page, at(oval(0, 0, 70, 66, 0.8), 1000, 260), { rest: 620 }); let i = await last(); assert.equal(i.kind, 'ellipse'); assert.equal(i.pen, 'pencil')
   await hand(page, at(polygon([[0, 0], [170, 0], [170, 70], [0, 70]], 0.8), 860, 400), { rest: 620 }); assert.equal((await last()).kind, 'rect')
   await hand(page, line([[860, 560], [1060, 610], [1030, 588], [1060, 610], [1024, 616]], 0.6), { rest: 620 }); i = await last(); assert.equal(i.kind, 'arrow'); near(i.from![2], 1060, 8, 'its tip'); assert.equal(i.pen, 'pencil')
-  await drag([1060, 610], [1160, 560]); i = await last(); near(i.from![2], 1160, 8, 'and its end can be pulled')
+  // The dots stand a little beyond its ends, so that the next line can begin where this one stopped.
+  const [ax, ay, bx, by] = i.from!, beyond = (17 + i.size / 2) / Math.hypot(bx - ax, by - ay), dot: XY = [bx + (bx - ax) * beyond, by + (by - ay) * beyond]
+  await drag(dot, [dot[0] + 100, dot[1] - 50]); i = await last(); near(i.from![2], bx + 100, 3, 'and its end can be pulled')
+  const tip: XY = [i.from![2], i.from![3]], had = (await items()).length; await hand(page, line([tip, [tip[0] - 90, tip[1] + 120]], 0.3), { rest: 620 }); const both = await items(); assert.equal(both.length, had + 1, 'a line from its very tip is a new one'); assert.deepEqual(both.find(q => q.id === i.id)!.from, i.from, 'and the arrow is as it was')
   // Straight on with writing.
   const n = (await items()).length; await stroke(page, wave(1200, 700, 120, 8)); assert.equal((await items()).length, n + 1); assert.equal((await last()).kind, undefined)
 })

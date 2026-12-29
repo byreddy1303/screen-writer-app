@@ -19,7 +19,7 @@ import { Board, inky, uid, type Paper, type Style, type Tool } from './board'
 import { CalcView, type CalcPlace } from './calcview'
 import { drag, h, ICONS } from './dom'
 import { FRAMES, GROUPS, type Frame } from './frames'
-import { alike, lookForQuestion, type Found } from './question'
+import { alike, inTest, lookForQuestion, type Found } from './question'
 import look from './rough.css'
 import { allSets, clock, dropSet, inOrder, loadSet, loadSheet, nameOf, picture, pictureKey, saveSet, saveSheet, sheetKey, type SetRec, type SheetRec } from './store'
 
@@ -88,7 +88,7 @@ export class Pad {
   private name = h('button', { class: 'name', type: 'button', 'aria-label': 'All sheets' })
   private time = h('output', { class: 'time', title: 'Time on this question' })
   private inks = h('div', { class: 'inks', role: 'group', 'aria-label': 'Colours' })
-  private zoom = h('button', { class: 'chip zoom', type: 'button', 'aria-label': 'Back to full size', hidden: true })
+  private zoom = h('button', { class: 'zoom', type: 'button', title: 'Back to full size', 'aria-label': 'Back to full size', hidden: true })
   private acts = h('div', { class: 'acts', role: 'toolbar', 'aria-label': 'Selection', hidden: true })
   private toast = h('div', { class: 'toast', role: 'status' })
   private hint = h('p', { class: 'hint', hidden: true })
@@ -167,7 +167,8 @@ export class Pad {
     this.take(set ?? { id: id ?? uid(), site, title, made: now, updated: now, sheets: [] })
     this.born = performance.now()
     const found = this.prefs.follow ? await Promise.race([this.find(), new Promise<null>(r => setTimeout(() => r(null), 400))]) : null
-    if (found) { this.last = found; await this.openFor(found) } else await this.open(this.set.sheets.find(s => s.id === this.set.last) ?? inOrder(this.set.sheets).at(-1) ?? this.fresh())
+    const front = this.set.sheets.find(s => s.id === this.set.last)
+    if (found && (!front?.n || front.q || this.tested())) { this.last = found; await this.openFor(found) } else await this.open(front ?? inOrder(this.set.sheets).at(-1) ?? this.fresh())
   }
   private take(set: SetRec) {
     for (const s of this.sheets.values()) { void this.save(s); s.stop() }
@@ -267,11 +268,22 @@ export class Pad {
   private last: Found | null = null
   private passing: Found | null = null
   private looking = false
+  /** The question was found in a frame, where the page itself can't tell whether that is a test. */
+  private elsewhere = false
+  private asked = { at: -1e9, yes: false }
+  /** Whether a test seems to be going on. Reading a whole page takes a moment, so it isn't asked every time. */
+  private tested() {
+    if (this.elsewhere) return true
+    const t = performance.now()
+    if (t - this.asked.at > 4000) this.asked = { at: t, yes: inTest() }
+    return this.asked.yes
+  }
   private skip = 0
   private async find(): Promise<Found | null> {
     if (!this.around.test) return null
     const t = performance.now(), here = lookForQuestion()
     if (performance.now() - t > 14) this.skip = 3 // a very long page: look less often
+    this.elsewhere = !here
     if (here || window !== top) return here
     let far = false
     for (const f of document.querySelectorAll('iframe')) if (big(f)) { const d = innerDoc(f); if (!d) far = true; else { const q = lookForQuestion(d); if (q) return q } }
@@ -294,6 +306,8 @@ export class Pad {
     }
     // Seen twice, so that a page still changing over doesn't open a sheet of its own.
     if (!this.passing || this.passing.n !== f.n || !alike(this.passing.words, f.words)) { this.passing = f; return }
+    // "Question 3" can turn up in any answer or article. Where there is no test, the sheet being written on stays in front, at least until something on the page is pressed.
+    if (this.now?.doc.size && (!this.now.rec.q || this.mine) && !this.tested()) return
     this.last = f; this.passing = null
     void this.openFor(f)
   }
@@ -354,7 +368,7 @@ export class Pad {
     this.head.append(
       h('div', { class: 'grip', title: 'Drag to move. Pull it to a side of the window to stand it there' }),
       this.button('prev', 'Sheet before', '←', ICON.back, () => this.step(-1)), this.name, this.button('next', 'Next sheet', '→', ICON.forth, () => this.step(1)),
-      this.button('add', 'Another sheet', 'N', ICONS.plus, () => this.another()), this.time, h('span', { class: 'gap' }),
+      this.button('add', 'Another sheet', 'N', ICONS.plus, () => this.another()), this.time, h('span', { class: 'gap' }), this.zoom,
       eye, this.button('small', 'Make it a small button', undefined, ICONS.small, () => this.shrink()),
       this.button('full', 'Fill the window', undefined, ICONS.full, () => this.stand(this.prefs.place === 'full' ? 'free' : 'full')),
       this.button('close', 'Put it away', 'R', ICON.close, () => this.hide()))
@@ -369,7 +383,9 @@ export class Pad {
     const act = (label: string, run: () => void) => h('button', { type: 'button', onclick: run }, label)
     this.acts.append(this.colour = act('Colour', () => this.toggle('color', this.acts)), act('Copy', () => { this.clip = this.board.chosen; this.say('Copied. Open any sheet and press Paste.', { label: 'Paste here', run: () => this.board.paste(this.clip, true) }) }), act('Delete', () => this.board.removeChosen()))
     this.hint.innerHTML = '<b>Work your sums here.</b> Hold still at the end of a line or a shape to make it exact. Scribble over ink and hold still to rub it out.'
-    this.mid.append(this.board.el, this.hint, this.zoom, this.acts, this.toast)
+    // Whatever moves the paper stands beside it or above it. A button on the paper gets pressed by whoever is writing there.
+    this.mid.append(this.board.el, this.board.side, this.hint, this.acts, this.toast)
+    this.mid.addEventListener('animationend', () => this.mid.classList.remove('turned'))
     this.pad.append(this.head, this.mid, this.tools)
     for (const e of ['n', 'e', 's', 'w', 'ne', 'nw', 'se', 'sw']) this.pad.append(this.puller(e))
     this.pill.innerHTML = `${ICON.rough}<span></span>`
@@ -410,7 +426,9 @@ export class Pad {
       // Something on the page was pressed. If it was "Next question", be quick about it.
       for (const ms of [90, 220, 380]) setTimeout(() => void this.watch(), ms)
     }, true)
-    on(window, 'resize', () => this.layout())
+    on(window, 'resize', () => { this.layout(); this.board.paintSoon() })
+    // The key may be let go in another window, and then nobody says so here.
+    on(window, 'blur', () => { if (this.board.space) { this.board.space = false; this.board.cursor() } })
     on(window, 'pagehide', () => void this.flush(true))
     on(document, 'visibilitychange', () => { this.ticked = performance.now(); if (document.hidden) void this.flush(true) })
     on(document, 'fullscreenchange', () => { this.attach(); setTimeout(() => this.attach(), 250) })
@@ -481,7 +499,13 @@ export class Pad {
       default: return { x: m + clamp(p.box.x, 0, 1) * (W - w - 2 * m), y: m + clamp(p.box.y, 0, 1) * (H - t - 2 * m), w, h: t }
     }
   }
+  /** Some pages enlarge or shrink everything in them. The sheet doesn't go along. */
+  private even() {
+    const { host } = this.ui, by = (host.parentElement as { currentCSSZoom?: number } | null)?.currentCSSZoom ?? 1, z = Math.abs(by - 1) < 0.001 ? '' : String(1 / by)
+    if (host.style.zoom !== z) host.style.zoom = z
+  }
   private layout() {
+    this.even()
     const r = this.rect(), s = this.pad.style, open = this.state === 'open' && !this.away
     this.pad.hidden = !open; this.pill.hidden = this.state !== 'small' || this.away
     this.calc.el.hidden = !this.prefs.calc.open || this.state === 'shut' || this.away
@@ -578,7 +602,7 @@ export class Pad {
     clearTimeout(this.prefTimer); this.prefTimer = 0
     try { void kv.set({ 'rough:prefs': structuredClone(this.prefs) }).catch(() => {}) } catch { /* cut off by an update */ }
   }
-  private setTool(tool: Tool) { this.board.settle(); this.keep({ tool }); if (tool !== 'select') this.board.pick([]); this.render() }
+  private setTool(tool: Tool) { this.board.settle(); this.keep({ tool }); if (tool !== 'select') this.board.pick([]); this.board.restyle(); this.render() }
   private setColour(c: string) {
     // With the select tool in hand a colour is for what is chosen. Otherwise it is for the pen.
     if (this.prefs.tool === 'select' && this.board.selection.size) return this.board.recolour(c)
@@ -650,7 +674,7 @@ export class Pad {
   say(msg: string, undo?: Undo, stay = undo ? 6000 : 3200) {
     clearTimeout(this.toastTimer)
     this.toast.replaceChildren(h('span', {}, msg), ...(undo ? [h('button', { type: 'button', onclick: () => { this.toast.classList.remove('on'); undo.run() } }, undo.label)] : []))
-    this.toast.classList.add('on')
+    this.toast.classList.toggle('high', this.board.low); this.toast.classList.add('on')
     this.toastTimer = window.setTimeout(() => this.toast.classList.remove('on'), stay)
   }
   private showTip(b: HTMLElement, key?: string) {

@@ -7,6 +7,7 @@ import { atNight, brightInk, isMarker, loadPictures, luminance, paint, paintStro
 import { arrow, isScribble, meant, perfect, wavy, type Mark } from '../core/recognise'
 import { dense, drawn, edges, flat3, gap, pairs, type XY } from '../core/shapes'
 import type { Item, Picture, Pt, Rect, Shape, Stroke, TextItem } from '../core/types'
+import { drag, ICONS } from './dom'
 import type { Bare } from './frames'
 
 export type Tool = 'pen' | 'marker' | 'eraser' | 'text' | 'select' | 'hand'
@@ -74,10 +75,11 @@ export class Board {
   private mc = this.marks.getContext('2d')!
   private ic = this.ink.getContext('2d')!
   private lc = this.live.getContext('2d')!
-  private strip = make('div', 'strip')
+  /** The column beside the paper, with everything that moves it. On the paper itself the pen only ever writes. */
+  readonly side = make('div', 'side')
   private thumb = make('i', 'thumb')
-  private more = make('button', 'chip more')
-  private back = make('button', 'chip back')
+  private more = make('button', 'more')
+  private back = make('button', 'back')
   doc = new InkDoc()
   /** The top left corner of what is in view, on the sheet, and how much it is enlarged. */
   x = 0; y = 0; k = 1
@@ -87,7 +89,7 @@ export class Board {
   /** Which pointer that is. */
   private pressed = -1
   private pointer: Pt | null = null
-  /** The shape just made. Its dots are out until something else is pressed. */
+  /** The shape just made. With the select tool in hand its dots are out, until something else is pressed. */
   private formed: string | null = null
   /** What is being moved is drawn with the pointer rather than on the sheet. */
   private lifted: Set<string> | null = null
@@ -99,25 +101,27 @@ export class Board {
   private latest: Rect | null = null
   /** The space bar is down, so dragging moves the paper. */
   space = false
+  /** When the paper was last rolled, whether ⌘ was down as that began, and whether the rest of it is to be let go by. */
+  private rolled = -1e9
+  private meta = false
+  private deaf = false
   private stops: (() => void)[] = []
   private waiting: (() => void)[] = []
   private editor: { el: HTMLTextAreaElement; done(): void } | null = null
 
   constructor(readonly style: Style, readonly feel: Feel, private heard: Heard) {
-    this.more.textContent = 'More paper ↓'; this.back.textContent = 'Back to my work'
-    this.more.type = this.back.type = 'button'
-    this.more.hidden = this.back.hidden = true
-    this.strip.append(this.thumb)
-    this.el.append(this.paper, this.marks, this.ink, this.live, this.strip, this.more, this.back)
+    for (const [b, label, icon] of [[this.back, 'Back to my work', ICONS.up], [this.more, 'More paper', ICONS.down]] as const) { b.type = 'button'; b.title = label; b.setAttribute('aria-label', label); b.innerHTML = icon }
+    this.back.hidden = true
+    this.side.append(this.back, this.thumb, this.more)
+    this.el.append(this.paper, this.marks, this.ink, this.live)
     this.el.addEventListener('pointerdown', this.down); this.el.addEventListener('pointermove', this.move)
     this.el.addEventListener('pointerup', this.up); this.el.addEventListener('pointercancel', this.up)
     this.el.addEventListener('pointerleave', () => { this.pointer = null; this.drawSoon() })
     this.el.addEventListener('wheel', this.wheel, { passive: false })
     this.el.addEventListener('contextmenu', e => e.preventDefault())
-    for (const c of [this.more, this.back]) c.addEventListener('pointerdown', e => e.stopPropagation())
-    this.more.addEventListener('click', () => { this.more.hidden = true; this.glide(this.x, this.y + (this.h * 0.6) / this.k) })
+    this.more.addEventListener('click', () => this.glide(this.x, this.y + (this.h * 0.6) / this.k))
     this.back.addEventListener('click', () => this.home())
-    this.strip.addEventListener('pointerdown', this.scroll)
+    drag(this.side, this.pull)
     const ro = new ResizeObserver(() => this.fit())
     ro.observe(this.el)
     this.stops.push(() => ro.disconnect())
@@ -127,6 +131,8 @@ export class Board {
 
   private get win() { return this.el.ownerDocument.defaultView ?? window }
   private get dpr() { return Math.min(3, this.win.devicePixelRatio || 1) }
+  /** False once the page was zoomed or the window went to another screen. Anything painted then would land beside the pen, so the canvases are made anew first. */
+  private get sharp() { return !this.w || this.ink.width === Math.round(this.w * this.dpr) }
   get busy() { return !!this.g }
   /** Resolves when no stroke is under way. */
   idle(): Promise<void> { return this.g ? new Promise(r => this.waiting.push(r)) : Promise.resolve() }
@@ -140,7 +146,7 @@ export class Board {
     this.doc = doc; this.selection.clear(); this.formed = null; this.lifted = null; this.latest = null
     doc.onchange = s => this.changed(s)
     ;[this.x, this.y, this.k] = view ?? [0, 0, 1]
-    this.more.hidden = true
+    this.foot(false)
     this.work = undefined
     this.pictures()
     this.paintNow(); this.drawLive(); this.heard.change()
@@ -152,7 +158,7 @@ export class Board {
     this.work = undefined
     for (const d of del) if (!this.doc.has(d.id)) this.selection.delete(d.id)
     // One more stroke on top needs nothing else painted again.
-    if (!del.length && add.length === 1 && !isMarker(add[0]) && add[0].type !== 'image' && add[0].z >= this.doc.topZ && !this.queued) { this.to(this.ic); paint(this.ic, this.shown(add[0])); this.bars() } else { if (add.some(a => a.type === 'image')) this.pictures(); this.paintSoon() }
+    if (!del.length && add.length === 1 && !isMarker(add[0]) && add[0].type !== 'image' && add[0].z >= this.doc.topZ && !this.queued && this.sharp) { this.to(this.ic); paint(this.ic, this.shown(add[0])); this.bars() } else { if (add.some(a => a.type === 'image')) this.pictures(); this.paintSoon() }
     this.drawSoon(); this.heard.change()
   }
 
@@ -180,8 +186,7 @@ export class Board {
   paintSoon() { this.queued ||= requestAnimationFrame(() => this.paintNow()) }
   private paintNow() {
     cancelAnimationFrame(this.queued); this.queued = 0
-    // Moved to a sharper screen, or the page was zoomed.
-    if (this.w && this.ink.width !== Math.round(this.w * this.dpr)) return this.fit()
+    if (!this.sharp) return this.fit()
     const c = this.ic, see = this.seen
     c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, this.ink.width, this.ink.height)
     this.to(c)
@@ -214,6 +219,7 @@ export class Board {
   /** Everything that comes and goes: the stroke being made, what is being moved, boxes and dots. */
   private drawLive() {
     cancelAnimationFrame(this.liveQueued); this.liveQueued = 0
+    if (!this.sharp) return this.fit()
     const c = this.lc, d = this.dpr, g = this.g
     c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, this.live.width, this.live.height)
     const glass = () => c.setTransform(d, 0, 0, d, 0, 0)
@@ -233,8 +239,8 @@ export class Board {
       c.setLineDash([6, 5]); c.lineWidth = 1.5; c.strokeStyle = this.key; c.stroke(); c.setLineDash([])
     }
     glass()
-    const f = g?.kind === 'fit' ? g.now : !g && this.formed ? this.doc.get(this.formed) : null
-    if (f && isFormed(f)) this.drawDots(c, f)
+    const f = g?.kind === 'fit' ? g.now : g ? null : this.dotted
+    if (f) this.drawDots(c, f)
     const box = this.selectionBox
     if (box && (!g || g.kind === 'move' || g.kind === 'scale')) {
       const s = g?.kind === 'scale' ? g.s : 1, [mx, my] = g?.kind === 'move' ? [g.dx, g.dy] : [0, 0]
@@ -254,6 +260,8 @@ export class Board {
     }
   }
   private get key() { return this.style.dark ? '#ff7db4' : KEY }
+  /** The shape whose dots are out. A pen gets none: the next stroke often begins just where the last one ended, as in a tree or a table, and it has to write there. */
+  private get dotted(): Stroke | Shape | null { const f = this.formed && this.style.tool === 'select' ? this.doc.get(this.formed) : null; return isFormed(f) ? f : null }
   private drawDots(c: CanvasRenderingContext2D, i: Stroke | Shape) {
     const on = (x: number, y: number): XY => [(x - this.x) * this.k, (y - this.y) * this.k]
     c.lineWidth = 1.5; c.strokeStyle = this.key; c.fillStyle = '#fff'
@@ -265,7 +273,7 @@ export class Board {
 
   /** Look at another part of the sheet. It has a top and a left side, and no other end. */
   private look(x: number, y: number) {
-    this.editor?.done()
+    this.editor?.done(); this.foot(false)
     const u = this.used
     this.x = Math.max(Math.min(0, u ? u.x - 24 : 0), x); this.y = Math.max(Math.min(0, u ? u.y - 24 : 0), y)
     this.paintSoon(); this.drawSoon()
@@ -294,45 +302,56 @@ export class Board {
   }
   private wheel = (e: WheelEvent) => {
     e.preventDefault()
-    if (this.g && this.g.kind !== 'pan') return
-    const u = e.deltaMode === 1 ? 16 : 1, r = this.el.getBoundingClientRect()
-    if (e.ctrlKey || e.metaKey) return this.zoom(this.k * Math.exp(clamp(-e.deltaY * u, -60, 60) * 0.009), e.clientX - r.left, e.clientY - r.top)
+    // After a flick the paper glides on by itself for a second or two. Once the pen is down that is over, or every letter would land a little further along.
+    if (e.timeStamp - this.rolled > 160) { this.deaf = false; this.meta = e.metaKey }
+    this.rolled = e.timeStamp
+    if (this.g && this.g.kind !== 'pan') this.deaf = true
+    if (this.deaf) return
+    const u = e.deltaMode === 1 ? 16 : 1
+    if (e.ctrlKey || (e.metaKey && this.meta)) { this.area = this.el.getBoundingClientRect(); const p = this.at(e); return this.zoom(this.k * Math.exp(clamp(-e.deltaY * u, -60, 60) * 0.009), p.x, p.y) }
     let dx = e.shiftKey && !e.deltaX ? e.deltaY : e.deltaX, dy = e.shiftKey && !e.deltaX ? 0 : e.deltaY
     // Fingers wander sideways as they go down. The paper shouldn't.
     if (Math.abs(dy) > Math.abs(dx) * 1.6) dx = 0; else if (Math.abs(dx) > Math.abs(dy) * 1.6) dy = 0
     this.look(this.x + (dx * u) / this.k, this.y + (dy * u) / this.k)
     this.heard.change()
   }
-  /** The bar down the side, for moving with the pen alone. Its length is what is written, with room after it. */
+  /** The bar beside the paper, for moving with the pen alone. Its length is what is written, with room after it. */
   private span(): [number, number] {
     const u = this.used, s = this.seen, a = Math.min(0, s.y, u ? u.y - 24 : 0), b = Math.max(s.y + s.h, u ? u.y + u.h + s.h * 0.7 : 0)
     return [a, b]
   }
-  private bars() {
-    const [a, b] = this.span(), s = this.seen, all = b - a, tall = this.h - 12
-    const long = Math.max(34, (s.h / all) * tall)
-    this.strip.hidden = s.h >= all - 1
-    this.thumb.style.height = `${long}px`; this.thumb.style.transform = `translateY(${6 + ((s.y - a) / Math.max(1, all - s.h)) * (tall - long)}px)`
-    const lost = !!this.doc.size && !this.doc.items.some(i => overlaps(bounds(i), s))
-    this.back.hidden = !lost
-    if (lost) this.more.hidden = true
+  /** Where the bar runs, between the two buttons, and how long its handle is. */
+  private track() {
+    const [a, b] = this.span(), s = this.seen, all = b - a, from = 28, tall = Math.max(40, this.h - from - 32), long = Math.max(30, (s.h / all) * tall)
+    return { a, b, s, from, all, long, by: Math.max(1, tall - long) / Math.max(1, all - s.h), whole: s.h >= all - 1 }
   }
-  private scroll = (e: PointerEvent) => {
-    e.stopPropagation(); e.preventDefault(); this.heard.press()
-    if (this.g) return
-    const [a, b] = this.span(), s = this.seen, y0 = this.y, from = e.clientY, tall = this.h - 12, long = Math.max(34, (s.h / (b - a)) * tall), k = (b - a - s.h) / Math.max(1, tall - long)
-    // A press beside the handle brings it there first.
-    const r = this.thumb.getBoundingClientRect(), miss = e.clientY < r.top || e.clientY > r.bottom ? e.clientY - (r.top + r.bottom) / 2 : 0
-    const to = (y: number) => this.look(this.x, clamp(y0 + (y - from + miss) * k, a, b))
-    to(from)
-    const strip = this.strip, go = (m: PointerEvent) => to(m.clientY), end = () => { strip.removeEventListener('pointermove', go); strip.removeEventListener('pointerup', end); strip.removeEventListener('pointercancel', end); strip.classList.remove('on'); this.heard.change() }
-    strip.setPointerCapture(e.pointerId); strip.classList.add('on')
-    strip.addEventListener('pointermove', go); strip.addEventListener('pointerup', end); strip.addEventListener('pointercancel', end)
+  private bars() {
+    const t = this.track()
+    this.thumb.hidden = t.whole
+    this.thumb.style.height = `${t.long}px`; this.thumb.style.transform = `translateY(${t.from + (t.s.y - t.a) * t.by}px)`
+    this.back.hidden = !this.doc.size || this.doc.items.some(i => overlaps(bounds(i), t.s))
+  }
+  /** The last stroke was near the foot of the paper, so the button for more of it lights up. It stands beside the paper: a button on it would come up just where the pen is. */
+  private foot(near: boolean) { this.more.classList.toggle('on', near) }
+  /** It goes by how far it is pulled, and a mere press moves nothing. */
+  private pull = (e: PointerEvent) => {
+    if ((e.target as Element).closest('button') || this.g) return
+    this.heard.press()
+    const t = this.track(), y0 = this.y
+    let from = e.clientY, on = false
+    if (t.whole) return
+    return (m: PointerEvent, done: boolean) => {
+      if (!on && Math.abs(m.clientY - from) > 4) { on = true; from = m.clientY }
+      if (on) this.look(this.x, clamp(y0 + (m.clientY - from) / t.by, t.a, t.b))
+      this.side.classList.toggle('on', on && !done)
+      if (done) this.heard.change()
+    }
   }
 
   /* ---------- the pen ---------- */
 
-  private at(e: { clientX: number; clientY: number }): Pt { return { x: e.clientX - this.area.left, y: e.clientY - this.area.top } }
+  /** Where the pointer is, from the corner of the board. Some pages draw everything a little larger or smaller, the sheet as well. */
+  private at(e: { clientX: number; clientY: number }): Pt { const r = this.area, f = r.width && this.w ? this.w / r.width : 1, s = Math.abs(f - 1) < 0.004 ? 1 : f; return { x: (e.clientX - r.left) * s, y: (e.clientY - r.top) * s } }
   private on(p: Pt): Pt { return { x: this.x + p.x / this.k, y: this.y + p.y / this.k } }
   private press(e: PointerEvent) {
     if (!this.feel.pressure || e.pointerType === 'mouse') return 0.5
@@ -349,6 +368,9 @@ export class Board {
     // The pen's second button, and right-click with a mouse, rub out for as long as they are held.
     const rubbing = e.button === 2 || e.button === 5, panning = e.button === 1 || (this.space && e.button === 0)
     if (e.button !== 0 && !rubbing && !panning) return
+    // A new sheet slides in. It has arrived when the pen comes down, or its first stroke would slide along.
+    for (const a of this.el.getAnimations?.() ?? []) a.finish()
+    if (e.timeStamp - this.rolled < 160) this.deaf = true
     this.area = this.el.getBoundingClientRect()
     this.pressed = e.pointerId
     try { this.el.setPointerCapture(e.pointerId) } catch { /* pointer already gone */ }
@@ -503,8 +525,7 @@ export class Board {
     this.formed = l.formed && isFormed(made) && !l.marker ? made.id : null
     this.doc.change([], [made])
     const b = (this.latest = bounds(made))
-    // Near the foot of the sheet, offer more of it where the pen already is.
-    this.more.hidden = (b.y + b.h - this.y) * this.k < this.h - 64
+    this.foot((b.y + b.h - this.y) * this.k > this.h - 64)
   }
 
   /* ---------- rubbing out ---------- */
@@ -530,6 +551,8 @@ export class Board {
 
   /* ---------- choosing, moving, sizing ---------- */
 
+  /** Whether the pen was last in the lower part of what is in view, so that a message can stand clear of it. */
+  get low() { const l = this.latest; return !!l && (l.y + l.h - this.y) * this.k > this.h * 0.55 }
   get chosen(): Item[] { return this.doc.items.filter(i => this.selection.has(i.id)) }
   private get selectionBox(): Rect | null { return this.selection.size ? this.chosen.reduce<Rect | null>((r, i) => union(r, bounds(i)), null) : null }
   /** Where the box round the selection is on the glass. */
@@ -545,15 +568,15 @@ export class Board {
   private lift(items: readonly Item[]) { this.lifted = new Set(items.map(i => i.id)); this.paintNow() }
   /** A press on a dot or a corner of what is chosen, with any tool in hand. */
   private grab(p: Pt): boolean {
-    const f = this.formed ? this.doc.get(this.formed) : null, box = this.selectionBox
-    if (f && isFormed(f)) {
+    const f = this.dotted, box = this.selectionBox, near = this.style.tool === 'select' ? 16 : 12
+    if (f) {
       const dots = dotsOf(f).map(([k, x, y]) => ({ k, x, y, far: dist((x - this.x) * this.k, (y - this.y) * this.k, p.x, p.y) })).sort((a, b) => a.far - b.far)
       if (dots[0]?.far < 12) { const q = this.on(p), { k, x, y } = dots[0]; this.g = { kind: 'fit', dot: k, item: f, now: f, off: { x: x - q.x, y: y - q.y } }; this.lift([f]); return true }
     }
     if (!box) return false
     const r = this.frame(box), start = this.chosen
-    if (dist(p.x, p.y, r.x + r.w, r.y + r.h) < 15) { this.g = { kind: 'scale', box, s: 1, start }; this.lift(start); return true }
-    if (dist(p.x, p.y, r.x, r.y) < 17 || (this.style.tool === 'select' && p.x > r.x && p.y > r.y && p.x < r.x + r.w && p.y < r.y + r.h)) { this.g = { kind: 'move', from: this.on(p), dx: 0, dy: 0, start }; this.lift(start); return true }
+    if (dist(p.x, p.y, r.x + r.w, r.y + r.h) < near) { this.g = { kind: 'scale', box, s: 1, start }; this.lift(start); return true }
+    if (dist(p.x, p.y, r.x, r.y) < near || (this.style.tool === 'select' && p.x > r.x && p.y > r.y && p.x < r.x + r.w && p.y < r.y + r.h)) { this.g = { kind: 'move', from: this.on(p), dx: 0, dy: 0, start }; this.lift(start); return true }
     return false
   }
   private hit(p: Pt): Item | null {
@@ -571,8 +594,8 @@ export class Board {
   }
   /** Show what a press here would do. */
   private hint(p: Pt) {
-    const r = this.handleBox, f = this.formed ? this.doc.get(this.formed) : null
-    const on = r && dist(p.x, p.y, r.x + r.w, r.y + r.h) < 15 ? 'size' : r && dist(p.x, p.y, r.x, r.y) < 17 ? 'move' : f && isFormed(f) && dotsOf(f).some(([, x, y]) => dist((x - this.x) * this.k, (y - this.y) * this.k, p.x, p.y) < 12) ? 'dot' : ''
+    const r = this.handleBox, f = this.dotted, near = this.style.tool === 'select' ? 16 : 12
+    const on = r && dist(p.x, p.y, r.x + r.w, r.y + r.h) < near ? 'size' : r && dist(p.x, p.y, r.x, r.y) < near ? 'move' : f && dotsOf(f).some(([, x, y]) => dist((x - this.x) * this.k, (y - this.y) * this.k, p.x, p.y) < 12) ? 'dot' : ''
     if (this.el.dataset.over !== on) this.el.dataset.over = on
   }
   removeChosen() { const all = this.chosen; if (all.length) { this.selection.clear(); this.doc.change(all, []) } }
