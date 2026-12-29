@@ -30,13 +30,13 @@ final class Driver: NSObject, Ground {
 
   // MARK: pressing and letting go
 
-  /// `t` is when the pen came down, which can be a while before this is reached if the Mac is busy.
-  func press(_ h: Hold, _ t: Double? = nil) {
+  /// `t` is when the pen came down, and `at` is where. If the Mac is busy, both can be a while before this is reached, and the pen has moved on.
+  func press(_ h: Hold, _ t: Double? = nil, _ at: Vec? = nil) {
     // A press on the knob while it is still held: the pen was lifted, and that was missed.
     if hold == .knob, h == .knob { letGo() }
     guard hold == nil else { return }
     guard Post.allowed else { refused?(); return }
-    let p = Spot.pen, s = Prefs.shared, f = (Spot.nearest(NSEvent.mouseLocation) ?? NSScreen.screens[0]).frame, top = Spot.fromTop(NSPoint(x: f.minX, y: f.maxY))
+    let p = at ?? Spot.pen, s = Prefs.shared, f = (Spot.nearest(Spot.fromBottom(p)) ?? NSScreen.screens[0]).frame, top = Spot.fromTop(NSPoint(x: f.minX, y: f.maxY))
     target = h == .knob ? aim.find(knob: knob.centre, clear: knob.radius + 6) : (p, Aim.top(p, aim.windows()))
     stick.feel = Feel(boost: s.boost, reach: s.reach, grab: s.grab, rails: s.rails); stick.kept = s.kept
     begun = Self.when(t); hold = h; pulled = false; word = nil; Touch.begin()

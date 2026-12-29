@@ -44,7 +44,7 @@ final class App: NSObject, NSApplicationDelegate, KnobOwner {
     if let a = p.place { knob.put(a) } else { knob.home() }
     knob.window.orderFrontRegardless()
     driver.refused = { [weak self] in self?.askForLeave() }
-    summon.opened = { [weak self] in self?.driver.press(.key) }; summon.closed = { [weak self] in self?.driver.letGo() }; summon.pulled = { [weak self] in self?.driver.pulled ?? false }
+    summon.opened = { [weak self] at in self?.driver.press(.key, nil, at) }; summon.closed = { [weak self] in self?.driver.letGo() }; summon.pulled = { [weak self] in self?.driver.pulled ?? false }
     p.changed = { [weak self] in self?.settled() }
     p.app = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? ""
     listen(); statusItem(); settled()
@@ -81,7 +81,7 @@ final class App: NSObject, NSApplicationDelegate, KnobOwner {
 
   // MARK: the knob
 
-  func pressed(_ e: NSEvent) { if e.subtype == .tabletPoint { pen = "a pen, with pressure (\(String(format: "%.2f", e.pressure)))" }; driver.press(.knob, e.timestamp * 1000) }
+  func pressed(_ e: NSEvent) { if e.subtype == .tabletPoint { pen = "a pen, with pressure (\(String(format: "%.2f", e.pressure)))" }; driver.press(.knob, e.timestamp * 1000, e.window.map { Spot.fromTop($0.convertPoint(toScreen: e.locationInWindow)) }) }
   func released() { driver.letGo(.knob) }
   func moved(to q: NSPoint, done: Bool) { if driver.going { driver.halt() }; knob.put(q); if done { p.place = knob.middle; driver.aim.dropped = (knob.centre, Driver.now); Log.say("moved to \(knob.centre.x),\(knob.centre.y)") } }
   func close() { Log.say("closed"); NSApp.terminate(nil) }

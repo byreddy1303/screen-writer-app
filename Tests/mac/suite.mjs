@@ -97,6 +97,9 @@ await reach(`${grab(0, 0)}; wait 200; move ${knob[0]} ${knob[1] + 49}; wait 200;
   for (let i = 0; i < 25; i++) { const x = any(60, W - 60), y = any(60, H - 60); if (!await carry(x, y)) lost.push(`${x},${y} but at ${knob}`) }
   check(!lost.length, 'carried to 25 places, it is at each of them', lost.join(' | ')); check(await carry(W - 100, 420), 'and back beside the page') }
 
+// 7a'''. A press counts from where the pen touched, even if the pen has moved on before the app hears of it.
+{ let far = 0; for (let i = 0; i < 12; i++) { await reach(`${grab(0, 0)}; down; glide ${knob[0] + (i % 2 ? 70 : -70)} ${knob[1] + 50} 20; hold 60; up; wait 120`); const m = log().filter(x => / press knob at /.test(x)).at(-1).match(/at ([\d.-]+),([\d.-]+)/); far = Math.max(far, Math.hypot(m[1] - knob[0], m[2] - knob[1])) } check(far < 1.5, 'every press counts from where the pen touched', `at most ${far.toFixed(1)} px off`) }
+
 // 7b. Many hurried presses, one after another. It must still be there, and still.
 { let r = 7; const any = (a, b) => { r = (r * 16807) % 2147483647; return a + (r / 2147483647) * (b - a) }; await home()
   for (let i = 0; i < 60; i++) { const a = any(0, 6.283), l = any(3, 150); await reach(`move ${knob[0] + any(-20, 20)} ${knob[1] + any(-20, 20)}; down; glide ${knob[0] + Math.cos(a) * l} ${Math.max(30, knob[1] + Math.sin(a) * l)} ${any(10, 240)}; hold ${any(0, 200)}; up; wait ${any(0, 160)}`) }

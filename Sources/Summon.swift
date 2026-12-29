@@ -3,7 +3,8 @@ import Carbon.HIToolbox
 
 /// Opens the joystick right under the pen while a key or the pen's middle button is held, wherever the knob is.
 final class Summon {
-  var opened: (() -> Void)?, closed: (() -> Void)?
+  /// The place is where the button went down. A key has none.
+  var opened: ((Vec?) -> Void)?, closed: (() -> Void)?
   /// Called when the button came up again without a pull: it was an ordinary click, and is passed on.
   var pulled: () -> Bool = { false }
   private var key: EventHotKeyRef?, handler: EventHandlerRef?, tap: CFMachPort?, source: CFRunLoopSource?, holding = false
@@ -15,7 +16,7 @@ final class Summon {
       var kinds = [EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed)), EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyReleased))]
       InstallEventHandler(GetApplicationEventTarget(), { _, e, me in
         let s = Unmanaged<Summon>.fromOpaque(me!).takeUnretainedValue()
-        GetEventKind(e) == UInt32(kEventHotKeyPressed) ? s.opened?() : s.closed?(); return noErr
+        GetEventKind(e) == UInt32(kEventHotKeyPressed) ? s.opened?(nil) : s.closed?(); return noErr
       }, 2, &kinds, Unmanaged.passUnretained(self).toOpaque(), &handler)
     }
     if on, key == nil { RegisterEventHotKey(UInt32(kVK_ANSI_J), UInt32(controlKey | optionKey), EventHotKeyID(signature: 0x4a4f5953, id: 1), GetApplicationEventTarget(), 0, &key) }
@@ -39,7 +40,7 @@ final class Summon {
     if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput { if let t = tap { CGEvent.tapEnable(tap: t, enable: true) }; return false }
     guard e.getIntegerValueField(.mouseEventButtonNumber) == 2, e.getIntegerValueField(.eventSourceUserData) != Self.ours else { return false }
     switch type {
-    case .otherMouseDown: holding = true; opened?(); return true
+    case .otherMouseDown: holding = true; opened?(Vec(x: e.location.x, y: e.location.y)); return true
     case .otherMouseUp:
       guard holding else { return false }
       holding = false

@@ -138,7 +138,7 @@ final class KnobView: NSView {
     let p = convert(e.locationInWindow, from: nil); down = part(at: p); over = down; hint()
     if e.modifierFlags.contains(.control) { return showMenu(e) }
     if down == .stick { owner?.pressed(e) }
-    if let w = window, down != nil, down != .stick { from = NSEvent.mouseLocation; grip = NSPoint(x: w.frame.midX - from.x, y: w.frame.midY - from.y); carry() }
+    if let w = window, down != nil, down != .stick { from = w.convertPoint(toScreen: e.locationInWindow); grip = NSPoint(x: w.frame.midX - from.x, y: w.frame.midY - from.y); carry() }
   }
   /// The knob goes where the pen goes for as long as it is down. A window that moves under the pen can miss what the pen does, so it is looked at instead.
   private func carry() {
