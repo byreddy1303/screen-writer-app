@@ -223,8 +223,8 @@ test('ink at the left edge of a slide, and past it, is seen whole wherever the t
 
 test('a stroke over any edge of a note slide stays where the pen was, and the slide grows once for it', async () => {
   const has = await f.evaluate(() => window.reader.doc.slides().filter((k: string) => !window.reader.doc.notesOf(k).some((n: string) => window.reader.doc.boardOf(n).cards.length || (window.reader.doc as any).inkFor(window.reader.w.doc.items, n).length))) as string[]; assert.ok(has.length >= 4, `slides with nothing beside them yet: ${has}`)
-  for (const [i, edge] of (['top', 'left', 'right', 'bottom'] as const).entries()) for (const view of i ? ['Slide view'] : ['Slide view']) {
-    const other = f.getByRole('button', { name: view, exact: true }); if (await other.count()) { await other.click(); await pause(500) }
+  const other = f.getByRole('button', { name: 'Slide view', exact: true }); if (await other.count()) { await other.click(); await pause(500) }
+  for (const [i, edge] of (['top', 'left', 'right', 'bottom'] as const).entries()) {
     await go(has[i]); await pen(true); const key = await f.evaluate(() => (window.reader as any).desk.target() as string), size = () => f.evaluate(k => { const p = window.reader.doc.page(k); return [p.w, p.h] }, key), b = await box('#beside .sheet.noted'), [w, h] = await size(), side = edge === 'left' || edge === 'right', sign = edge === 'top' || edge === 'left' ? -1 : 1
     const at = edge === 'top' ? b.y : edge === 'bottom' ? b.y + b.height : edge === 'left' ? b.x : b.x + b.width, mid = side ? b.y + b.height * 0.55 : b.x + b.width * 0.62
     const pts = Array.from({ length: 9 }, (_, n) => (side ? [at + sign * (n * 2 - 8), mid + n * 7] : [mid + n * 7, at + sign * (n * 2 - 8)])) as [number, number][]
@@ -234,6 +234,13 @@ test('a stroke over any edge of a note slide stays where the pen was, and the sl
     for (const wait of [60, 900]) { await pause(wait); const s = (await seen())!; assert.ok(s, `${edge}: there is ink`); assert.ok(Math.abs(s.x - want.x) < 1.5 && Math.abs(s.y - want.y) < 1.5, `${edge}: it is where the pen was: ${JSON.stringify([s, want])}`) }
     const [w2, h2] = await size(); assert.ok(side ? w2 > w + 100 && w2 < w + 260 && h2 === h : h2 > h + 100 && h2 < h + 260 && w2 === w, `${edge}: it has grown there, and once: ${[w, h, w2, h2]}`)
     await p.keyboard.press('Control+z'); await pause(200)
+    // A small mark right on the edge, inside it or just outside, is this slide's too, and not that of the PDF slide next to it.
+    for (const by of edge === 'bottom' ? [4, -2] : [4, 1, -2]) {
+      await f.evaluate(right => document.querySelector('#beside')!.scrollTo({ left: right ? 9e3 : 0, top: 0, behavior: 'instant' }), edge === 'right'); await pause(80)
+      const c = await box('#beside .sheet.noted'), e = edge === 'top' ? c.y + by : edge === 'bottom' ? c.y + c.height - by : edge === 'left' ? c.x + by : c.x + c.width - by, m = side ? c.y + c.height * 0.4 : c.x + c.width * 0.5
+      await stroke(p, Array.from({ length: 6 }, (_, n) => (side ? [e, m + n * 8] : [m + n * 8, e])) as [number, number][]); await pause(200)
+      assert.equal(await f.evaluate(() => [...window.reader.w.doc.items].at(-1)!.anchor?.path), `[data-sheet="${key}"]`, `${edge}, ${by} inside it`); await p.keyboard.press('Control+z'); await pause(120)
+    }
   }
 })
 

@@ -144,7 +144,7 @@ export const setPrint = (p: Print | null) => { print = p }
  * stroke that marks the words it lies on, and the height of their line.
  */
 export function makeAnchor(x: number, y: number, origin: Pt, slides = false, around: Element | null = null, home: Element | null = null, marks: { r: Rect; line: number | null } | null = null): Anchor | undefined {
-  const page = elementsAt(x, y).map(sheetUnder).find(Boolean) ?? nearest('[data-sheet]', x, y)
+  const page = elementsAt(x, y).map(sheetUnder).find(Boolean) ?? sheetUnder(nearest('[data-sheet], [data-own]', x, y, el => scrollerOf(el) === home))
   if (page) {
     const r = page.getBoundingClientRect()
     return { path: `[data-sheet="${page.getAttribute('data-sheet')}"]`, x: r.left - origin.x, y: r.top - origin.y, w: r.width }
@@ -510,15 +510,18 @@ export function locate(a: Anchor, origin: Pt, home: Element | null = null): { x:
   return { x: r.x - origin.x, y: r.y - origin.y, w: r.w, ...(clip && { clip: { ...clip, x: clip.x - origin.x, y: clip.y - origin.y } }) }
 }
 
-function nearest(what: string, x: number, y: number): Element | null {
+/** `fits` may rule some out. It is only asked about those that are nearer than any that fits. */
+function nearest(what: string, x: number, y: number, fits?: (el: Element) => boolean): Element | null {
   let best: Element | null = null, near = Infinity
   for (const el of document.querySelectorAll(what)) {
     const r = el.getBoundingClientRect()
     const d = Math.hypot(Math.max(r.left - x, 0, x - r.right), Math.max(r.top - y, 0, y - r.bottom))
-    if (d < near) { near = d; best = el }
+    if (d < near && (!fits || fits(el))) { near = d; best = el }
   }
   return best
 }
+/** The box that something is scrolled in, unless that is the page itself. A slide in the pane beside another is never the one meant by what is written next to that. */
+const scrollerOf = (el: Element) => homesOf(above(el)).find(h => h.how === 'in')?.el ?? null
 
 function caretAt(x: number, y: number, el: Element): { node: Text; offset: number } | null {
   const d = document as Document & {
