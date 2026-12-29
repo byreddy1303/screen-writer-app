@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { after, before, test } from 'node:test'
 import type { Page } from 'playwright'
-import { OUT, pause, probe, rig, stroke, toggle, tool, wave, type Rig } from './helpers.ts'
+import { OUT, pause, pixels, probe, rig, stroke, toggle, tool, wave, type Rig } from './helpers.ts'
 
 type Box = { x: number; y: number; w: number; h: number }
 type Lay = { key: string; drift: { x: number; y: number }; n: number }
@@ -200,6 +200,23 @@ test('ink stuck to the screen stays while the page moves', async () => {
   near((await boxes())[0].y, was.y, 0.5, 'did not move')
   await page.getByRole('button', { name: 'More' }).click()
   await page.getByRole('button', { name: 'The page', exact: true }).click(); await page.keyboard.press('Escape')
+})
+
+test('ink is painted under the pen on a page that was zoomed, and on one that enlarges itself', async () => {
+  const p = await open('article.html?large'); await pause(700); if ((await probe(r, p, 'mode')) !== 'draw') await toggle(r, p)
+  const size = async (z: number) => { await r.sw.evaluate(async ([url, z]) => { const t = (await chrome.tabs.query({})).find(t => t.url === url)!; await chrome.tabs.setZoom(t.id!, z) }, [p.url(), z] as const); await pause(900) }
+  /** Everything on the screen that a stroke changed, above the tray, against where the pen went. */
+  const lands = async (what: string, y: number) => {
+    const was = pixels(await p.screenshot()); await stroke(p, wave(600, y, 120, 6)); await pause(400)
+    const { w, ch, out } = pixels(await p.screenshot()), [wide, tall] = await p.evaluate(() => [innerWidth, innerHeight]), k = w / wide
+    let x0 = 1e9, y0 = 1e9, x1 = -1, y1 = -1
+    for (let j = 0; j < (tall - 150) * k; j++) for (let i = 0; i < w; i++) { const at = (j * w + i) * ch; if (Math.abs(out[at] - was.out[at]) > 60) { x0 = Math.min(x0, i / k); x1 = Math.max(x1, i / k); y0 = Math.min(y0, j / k); y1 = Math.max(y1, j / k) } }
+    near(x0, 600, 5, `${what}, its left`); near(x1, 720, 5, `${what}, its right`); near(y0, y - 6, 6, `${what}, its top`); near(y1, y + 6, 6, `${what}, its foot`)
+  }
+  await lands('as it is', 120); await size(1.25); await lands('zoomed in', 160); await size(0.8); await lands('zoomed out', 200); await size(1)
+  const css = await p.addStyleTag({ content: 'html{zoom:1.2}' }); await pause(1300); await lands('enlarged by itself', 240)
+  await css.evaluate(e => { (e as HTMLElement).textContent = 'html{zoom:.85}' }); await pause(1300); await lands('made smaller by itself', 280)
+  await clear(p); await p.close()
 })
 
 test('pen pressure is used when the pad sends it, and replaced by speed when it does not', async () => {

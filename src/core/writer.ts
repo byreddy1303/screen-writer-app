@@ -2,7 +2,7 @@ import { chooseHome, darkAt, homesOf, keepOnly, locate, lookAgain, makeAnchor, m
 import { InkDoc } from './doc'
 import { above, foreign, innerDoc, meet, rectOf, setCovered, windowOf } from './frames'
 import { bounds, dist, inPolygon, layText, lettering, overlaps, piece, rub, sag, samples, segDist, needs, noteFont, textFont, textWidth, touches, transform, union, LINE, NOTE_FONT, NOTE_PAD } from './geometry'
-import { Bars, BLEND, elementFor, Layer, makeHost, STILL, TOP, type Sight, type Tf } from './layers'
+import { Bars, BLEND, elementFor, even, Layer, makeHost, STILL, TOP, type Sight, type Tf } from './layers'
 import { Steady } from './steady'
 import { shape, type Sample } from './hand'
 import { darkSpot, mostly, type Tones } from './dark'
@@ -231,7 +231,7 @@ export class Writer {
       else home = f
       break
     }
-    for (const { host } of this.hosts) if (host.parentNode !== home) home.append(host)
+    for (const { host } of this.hosts) { if (host.parentNode !== home) home.append(host); even(host) }
     if (home.ownerDocument.defaultView !== this.keysFrom) {
       // The keyboard goes to whichever page is full screen.
       if (this.keysFrom !== window) this.keysFrom.removeEventListener('keydown', this.key, true)
@@ -818,6 +818,7 @@ export class Writer {
     requestAnimationFrame(() => { this.queued = false; this.relayout() })
   }
   relayout() {
+    for (const { host } of this.hosts) even(host)
     this.spread()
     for (const l of this.layers.values()) { l.measure(); l.sync() }
     this.editor?.place(); this.drawLiveSoon()

@@ -5,7 +5,7 @@ import { InkDoc } from '../core/doc'
 import { finishOf, ownColours, standIn } from '../core/finish'
 import { innerDoc, OURS } from '../core/frames'
 import { bounds, union } from '../core/geometry'
-import { makeHost, TOP } from '../core/layers'
+import { even, makeHost, TOP } from '../core/layers'
 import { alsoPictures, atNight, isMarker, loadPictures, luminance, paint } from '../core/paint'
 import css from '../core/style.css'
 import type { Item, Rect, Stroke } from '../core/types'
@@ -505,13 +505,8 @@ export class Pad {
       default: return { x: m + clamp(p.box.x, 0, 1) * (W - w - 2 * m), y: m + clamp(p.box.y, 0, 1) * (H - t - 2 * m), w, h: t }
     }
   }
-  /** Some pages enlarge or shrink everything in them. The sheet doesn't go along. */
-  private even() {
-    const { host } = this.ui, by = (host.parentElement as { currentCSSZoom?: number } | null)?.currentCSSZoom ?? 1, z = Math.abs(by - 1) < 0.001 ? '' : String(1 / by)
-    if (host.style.zoom !== z) host.style.zoom = z
-  }
   private layout() {
-    this.even()
+    even(this.ui.host)
     const r = this.rect(), s = this.pad.style, open = this.state === 'open' && !this.away
     this.pad.hidden = !open; this.pill.hidden = this.state !== 'small' || this.away
     this.calc.el.hidden = !this.prefs.calc.open || this.state === 'shut' || this.away

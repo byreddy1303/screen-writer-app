@@ -14,6 +14,12 @@ export function makeHost(name: string, z: number): { host: HTMLElement; root: Sh
   return { host, root: host.attachShadow({ mode: 'open' }) }
 }
 
+/** Some pages enlarge or shrink everything in them. What is ours doesn't go along, or ink would land beside the pen. */
+export function even(host: HTMLElement) {
+  const by = (host.parentElement as { currentCSSZoom?: number } | null)?.currentCSSZoom ?? 1, z = Math.abs(by - 1) < 0.001 ? '' : String(1 / by)
+  if (host.style.zoom !== z) host.style.zoom = z
+}
+
 const div = (css: string) => { const d = document.createElement('div'); d.style.cssText = css; return d }
 
 /**

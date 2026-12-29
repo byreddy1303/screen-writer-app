@@ -132,7 +132,7 @@ The format is the one the extension used in 1.3 and 1.4, so ink from there opens
 
 **As sharp as the screen.** The canvases have as many dots as the screen shows. Zooming the page, or taking the window to another screen, changes that number but not always the size of the sheet, so nothing announces it. Every way of painting checks first (`sharp` in `src/rough/board.ts`). Otherwise ink would land beside the pen, and jump to its place the next time everything was painted.
 
-**Pages that enlarge themselves.** Some sites set a zoom on the whole page, and the sheet would grow with it. It takes the opposite zoom (`even` in `src/rough/pad.ts`).
+**Pages that enlarge themselves.** Some sites set a zoom on the whole page, and the sheet would grow with it. It takes the opposite zoom (`even` in `src/core/layers.ts`), and so do the pens on the page.
 
 **Rolling on.** After a flick, a trackpad goes on scrolling by itself for a second or two. The first letter written ends that, or each one would land a little further along.
 
